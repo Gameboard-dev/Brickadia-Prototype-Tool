@@ -2572,6 +2572,16 @@ while plants are built), and it copied every form's settings to compare
 them: 0.56 ms a frame at 1001 forms. It now compares them where they
 are (`State::is_as`), 0.09 ms.
 
+### The landscape rework (2026-11-23)
+
+A Randomized landscape 1000 by 800, composed from seed 1 and built from
+nothing (`a_randomized_landscape_1000_by_800_is_built_in_its_time`, the
+processor time of every thread, least of two): 13.57 s before the wider
+rivers, larger ponds and hills (138 touches), 12.94 s after them (40
+touches), and 11.63 s after the falls were made as wide as their water
+and the Foliage Brush added (land68; 40 touches). The outflow as wide as
+a stream costs nothing measurable: a few hundred cells a basin.
+
 ### The plants built many at once
 
 Measured on 2026-11-21 on the same desktop (16 threads, release), by

@@ -1504,10 +1504,14 @@ the lattice always shows through.
 brush shapes, with water, reeds, cliffs and falls. Until 2026-11-18 it was
 the Plant form's grass; it became a form of its own, with settings of its
 own, and a save from before then is refused. It is the area inside its
-yellow dots, four to begin with, 158 by 106 microbricks apart, so that
-with its rounded edge it is about 144 by 96 and a hill raised in its
+yellow dots, four to begin with, 238 by 158 microbricks apart, so that
+with its rounded edge it is about 216 by 144 and a hill raised in its
 middle keeps its height under the slope at its edge. The
-dots sit on its edge as built: drag them to shape it. **Curviness** sets
+dots sit on its edge as built: drag them to shape it. **Area Size**
+grows or shrinks the whole landscape at once: its dots and the touches of
+its brush move out from their middle (or in) with their ranges, keeping
+its shape and its heights; 100% is the size it was laid out at, from 25%
+to 400%. **Curviness** sets
 how curvy the edge is: at 0% it runs straight from dot to dot with square
 corners; up to 30% the corners round off, the edge passing inside them,
 so a corner's dot sits in from where the square corner was; past that
@@ -1516,9 +1520,11 @@ lawn starts at 50%, rounded and a little irregular. (Until 2026-11-19 a lawn was
 each side** wide along a line of dots, or a filled outline with ticks for
 that and for sharp corners. A strip given to MCP, or another form's
 dots made a landscape, is the same area inside dots of its own round it.)
-**Blade length** is how long its blades are, **How thick it grows** and
-**Lean** how thickly they grow and how far they lean, and **Seed** which
-blades and stones it has on the same ground. Its ground is shaped with a
+**Grass coverage** is how much of its level grass has tufts of blades
+standing on the plates: 0% is bare studded plates, 100% a tuft at every
+place one can stand. **Blade length** is how long the blades are (shown
+while there are tufts), and **Seed** which tufts and stones it has on the
+same ground. Its ground is shaped with a
 brush:
 
 - Choose **Elevation** or **Flatten** and a **Range**, then Alt + click
@@ -1543,6 +1549,14 @@ brush:
   stroke: the same touch, at the height you dragged the first to, is made
   again every 0.4 of its range as you move.
 - A patch takes 240 touches.
+- **Foliage Brush** (tick it under the brush) makes Alt + drag paint
+  instead of shape, over the brush's **Range**: **Type** Grass thickens
+  the tufts to **Intensity** (a stroke of touches that leave the ground as
+  it is); Fungi, Tree and Flower set down plants of the **Climate**'s
+  kinds of that type as the brush passes, on the ground, spaced and
+  coloured as Randomize sets them, more densely at a higher Intensity.
+  **Remove** thins the tufts to none, or takes away the plants of the type
+  the brush reaches. Each stroke is one step to undo.
 - **Elevation** dragged down goes below the lawn's own level. A hollow deeper than
   **Water stands this far below it** is a pond: the grass thins at its
   bank, then sand, then the pond's bed with a few stones, and water to
@@ -1553,9 +1567,13 @@ brush:
   the landscape's foot, landing in white water and a small pool; down the
   wall to the foot where the edge is a wall; off the rock's edge into the
   air on a floating island. The ground dug from the pond to that point is
-  a channel three microbricks wide with the pond's water in it, level with
-  the pond, so the water is unbroken from the pond to the fall; where no
-  water reaches the edge, nothing falls. The beach goes down with the
+  a channel as wide as a stream (by **River width**) with the pond's water
+  in it, level with the pond, cut down where the ground is within two
+  microbricks of the water, so the water is unbroken from the pond to the
+  fall, and the fall is as wide as the water that reaches the edge, down
+  a slope as well; where no water reaches the edge, nothing falls. A
+  channel dug with the brush must go through a sloped edge's bank, which
+  otherwise holds the water in. The beach goes down with the
   water, and the grass and reeds round the hollow go by the water that is
   there. A hollow dug below the
   lawn's level takes the landscape's edge down with it: the edge comes down
@@ -1624,7 +1642,7 @@ brush:
   in. At 50% the bank keeps its grass; at 100% it is bare soil where
   **Cliffs** is 3. On a narrow strip the bank also limits how high the
   middle can be: a lawn 40 across holds a hill 10 high at 50%. A new
-  lawn is about 144 by 96, and keeps a hill 20 high in its middle at its full
+  lawn is about 216 by 144, and keeps a hill 20 high in its middle at its full
   height. Untick it to keep the ground at its height to the edge, as every
   lawn did before 2026-11-18.
 - **Randomize** makes the lawn a landscape in one press. Its ground is
@@ -1673,7 +1691,15 @@ brush:
   ground keep off a river or a pond. Each plant has its own seed,
   size, colours, fullness and count. **Trees**, **Bushes**, **Flowers**
   and **Fungi** set how thickly each group grows; a lawn saved with one
-  Foliage density gives it to all four. Up to 80 plants and about
+  Foliage density gives it to all four. **Grass** sets **Grass coverage**
+  at each press to about itself, up to ten either way (0 and 100
+  exactly). **Hill size** (50% to 200%) sets how large its hills are,
+  height, width and length together, each hill different about it; over
+  100% some are tables with cliffs and the waterfall's table is higher.
+  These, with **Pond size**, are under **Randomization
+  Settings** in the panel, since they change nothing until the next
+  press. Randomize digs its rivers and ponds as deep as **River depth**
+  and **Pond depth** say, and leaves those sliders as they are. Up to 80 plants and about
   260,000 bricks on a lawn of 50,000 cells (a lawn 180 by 120 has a
   little less), and in proportion on a larger one, so that a large lawn
   is planted as thickly. Where the plants found room for would be more
@@ -1700,7 +1726,7 @@ brush:
   landscape, which says which landscape it is of. A change of the
   landscape's settings that moves ground its plants stand on (**Floating
   island** on or off, **Sloped edge**, its steepness, **Curviness**,
-  **Roughness**, the seed, **Style**), or a stroke of the brush or a
+  **Roughness**, the seed, **Grass coverage**), or a stroke of the brush or a
   touch's dot dragged that does, plants it again on the new ground
   from the same seed once you let go of the control or the mouse, as a new climate
   does: the plants Randomize set that you have not changed are replaced,
@@ -1714,23 +1740,46 @@ brush:
   way it faces. The densities and climate, which landscape was made last and the
   way it faces are saved with the lawn, and a lawn opened again goes on
   from them.
-- **River width** and **Pond size**, 50% to 300%, make the rivers and
+- **River width** (50% to 690%) and **Pond size** (50% to 1200%) make the rivers and
   streams wider and the ponds larger, 100% being the sizes they always
-  had. Under Studded plates a river is 150% wide at the least, a stream
+  had on the lawn a landscape starts at; on a larger landscape the base
+  grows with it, as many times as it is larger across, and each press of
+  Randomize draws its river and ponds two thirds to half again as wide
+  about them. The edge's wobble and the river's winding grow with the
+  landscape's size too. A river is 150% wide at the least, a stream
   of water five microbricks (a stud) across, so that its bed is whole
   plates: a narrower width asked for is set to 150%, and a line under the
   slider says what was asked and why. River width widens the streams that run from raised ponds at once,
-  and Randomize's river (its hollows wider and further apart, so they
-  still join into one water) at the next press. Pond size enlarges the
+  and Randomize's river (its level bed wider) at the next press.
+  Randomize's river runs from the waterfall's lower pond, past a sill
+  that keeps the pond at its level, to the edge of the landscape and
+  over it, where it falls down the bank to the foot (or down a wall, or
+  off a floating island); a lawn whose pond is by the edge has none. Pond size enlarges the
   ponds Randomize digs: the waterfall's lower pond, the tarns on their
   hills and the meres in the low ground, each wider and as deep as
   before. The pond on the waterfall's table stays as it was, so that the
   fall still has its lip. A new lawn starts at 150% each.
-- **Shore width**, 0 to 20 microbricks, 4 for a new lawn, is how far the
+- **River depth** and **Pond depth**, 0 to 40 microbricks, are how deep
+  rivers and streams, and ponds, are in their middles (a player is 25
+  tall). A new lawn starts at 10 and 16; Randomize picks its own each
+  press, a river 8 to 14 deep and a pond 12 to 22, and sets the sliders
+  to them. Only the ground under the water moves: the surface and the
+  shore stay where they were, a cell beside the shore is a cell deep, and
+  the bank under the water goes down steeply to the depth, three cells in
+  for a river and six for a pond (a pond too small for that is as deep as
+  its banks reach). Narrow water is a river's: Randomize's river and the
+  streams from raised ponds. 0 leaves the water as deep as the ground was
+  dug. Neither is deeper than Max depth less where the water stands and
+  two more (the soil over the ground): a deeper one is set to that, and a
+  line under the sliders says what was asked and why. The landscape's
+  edge comes down to the deepest bed, and the plants Randomize set stand
+  again on the ground once the slider is let go. The
+  beds and banks are whole plates at any depth.
+- **Shore width**, 0 to 20 microbricks, 5 for a new lawn, is how far the
   sand reaches from ponds and streams. The sand rises gently from the
   water, about a third of a microbrick for each microbrick across, so a
   steep bank ends it sooner and a flat one lets it run the full width.
-  At 0 there is no dry sand, only the wet margin. Under Studded plates
+  At 0 there is no dry sand, only the wet margin. The
   it is whole studs, 0, 5, 10, 15 or 20: another width is set to the
   nearest, and a line under the slider says what was asked and why.
   Reeds keep to the water's edge, four microbricks out at the most,
@@ -1779,13 +1828,13 @@ collision off, so a player walks through the grass and stands on the
 soil. Untick it for solid blades. Grass that has been turned or flipped is
 written solid.
 
-### Style: blades or studded plates
+### The ground: studded plates with tufts of grass
 
-**Style**, at the top of the Landscape panel, is how the ground is built
-(the user, 2026-11-20). **Blades** is the ground described above, and
-what a new landscape is. **Studded plates** builds the ground of the game's studded plates
-on the stud grid instead, with its ramps between their levels, in about
-a fourteenth of the bricks:
+A landscape's ground is the game's studded plates on the stud grid, with
+its ramps between their levels, and tufts of blades on the level grass as
+thickly as **Grass coverage** says. (Until 2026-11-22 there were two
+styles, **Blades**, microbricks under blades, and **Studded plates**; the
+user merged them into this one.)
 
 - **Plates.** The ground is cut into squares a stud across (5
   microbricks), on the landscape's own stud grid. Each square is one
@@ -1836,18 +1885,22 @@ a fourteenth of the bricks:
 - **Plants.** Plants, reeds and stones stand on the plates, and in water
   on the bed: Randomize and the brush work as they do in Blades, and the
   plates follow the ground they shape.
-- **The panel.** **Blade length**, **How thick it grows**, **Lean** and
-  **Blades can be walked through** are for blades and are hidden.
-- **Where it stands.** A landscape of plates moves a stud across and a
-  plate up at a time, so its plates line up with any studded brick laid
-  beside it; choosing the style puts it on the nearest stud. A landscape
-  standing off the studs, from a save or the MCP, says so beside the
-  drop-down, and moving it puts it on them.
-
-Two more styles are read from a save or the MCP, and the panel does not
-offer them yet: `plates-fringe`, plates with blades on the grass of the
-shore and of the squares laid in microbricks, and `plates-tufts`, plates
-with a tuft of blades here and there.
+- **Floating island.** **Separation** pulls the underside's hanging
+  points apart, each narrower with shallower rock between them, so that
+  each reads on its own at a high Protrusion; **Points** is how many
+  there are, 1 to 12 (0 lets the seed choose one to three). **Fall
+  length** is how far a waterfall off the island's edge falls past its
+  lowest rock before it is spray, 4 to 125 microbricks (25 to begin
+  with). Randomize's river runs over its sill to the outline as wide as
+  it is and falls off there; a walled landscape's falls down its wall to
+  the foot, and a sloped one's runs across its sill and down the bank.
+- **Tufts.** A tuft stands only on a level plate of grass, never on a
+  ramp, sand or rock. **Blade length** and **Blades can be walked
+  through** are shown only while Grass coverage is over 0.
+- **Where it stands.** A landscape moves a stud across and a plate up at
+  a time, so its plates line up with any studded brick laid beside it. A
+  landscape standing off the studs, from a save or the MCP, says so at the
+  top of its panel, and moving it puts it on them.
 
 ## Furniture
 

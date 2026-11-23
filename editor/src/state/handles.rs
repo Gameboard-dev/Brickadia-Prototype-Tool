@@ -651,6 +651,9 @@ impl State {
         // A touch on grass's ground is dragged straight up and down, which
         // changes how far it raises or lowers the ground, or the height it
         // flattens to. Where it is and how far it reaches stay as they are.
+        if handle == Handle::Foliage {
+            return self.foliage_drag(origin, dir);
+        }
         if let (Handle::Pull(i), true) = (handle, self.is_grass()) {
             let Some(&(from, by)) = self.spec.pulls.get(i) else { return };
             // With Ctrl held it is a stroke: the brush is dragged over
@@ -659,7 +662,8 @@ impl State {
             // again there. A flattening stroke keeps the level it began
             // at, as such a tool does. The cursor's place is taken on
             // the level the last touch left its own middle at.
-            if self.lift {
+            // (and a touch of the Foliage Brush's tufts is always a stroke: it paints, and has no height to drag)
+            if self.lift || by.y >= brickloft_core::spec::TUFTS {
                 let Some(&(last, same)) = self.spec.pulls.last() else { return };
                 let level = last.z.floor() + brickloft_core::spec::grass_ground(&self.spec.snapped(), last) + self.standing().z;
                 if dir.z.abs() < 1e-6 || self.spec.pulls.len() >= brickloft_core::spec::MOST_TOUCHES {
@@ -816,7 +820,7 @@ impl State {
             Handle::Bricks => self.move_bricks(at, hit),
             Handle::Slide(_) | Handle::Spin(_) | Handle::Side(_) | Handle::Face(_) => unreachable!("answered above"),
             // (a lawn's touch is answered above too; no other form has added points to drag)
-            Handle::Pull(_) => {}
+            Handle::Pull(_) | Handle::Foliage => {}
             Handle::Radius => match self.form {
                 Menu::Plant | Menu::Landscape => {
                     let (foot, across) = self.tree_middle();

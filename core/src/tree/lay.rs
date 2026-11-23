@@ -32,8 +32,8 @@ pub struct Lay {
     pub rough: f64,
     /// grass: how far a stream's water reaches to each side of its middle, in cells; 0 for the usual 1.7
     pub stream: f64,
-    /// grass: a floating island's underside, how far it hangs as a share of the island's narrower width; `None` for no island (see `grass::underside`)
-    pub island: Option<f64>,
+    /// grass: a floating island's underside, how far it hangs as a share of the island's narrower width, how far apart its hanging points are pulled (0 to 1) and how many there are (0 for by the seed); `None` for no island (see `grass::underside`)
+    pub island: Option<[f64; 3]>,
     /// grass: the smooth curve through its dots, which `curvy` blends its straight outline towards; empty for none
     pub curve: Vec<DVec3>,
     /// grass: how far its outline is from the straight one towards `curve`, 0 to 1, and how far it wobbles in and out, in cells
@@ -59,6 +59,10 @@ pub struct Sculpt {
     pub flatten: bool,
     /// do all of it out to near the edge of its range and fall away over a narrow band there (see [`ground`]), where otherwise it eases off from its middle
     pub sharp: bool,
+    /// a stroke of the Foliage Brush's Grass: no change to the ground, but
+    /// the tufts within its range as thick as `amount` says, 0 to 100 (see
+    /// `crate::grass::Grass::coverage`); later strokes over earlier ones
+    pub tufts: bool,
 }
 
 /// The least a brush reaches: under this a push is a spike.
@@ -106,7 +110,7 @@ pub fn ground(touches: &[Sculpt], p: DVec3) -> f64 {
 /// ([`crate::grass`]) and still be, bit for bit, the lawn built whole.
 pub fn ground_on(height: f64, touches: &[Sculpt], p: DVec3) -> f64 {
     let mut height = height;
-    for touch in touches {
+    for touch in touches.iter().filter(|touch| !touch.tufts) {
         let range = touch.range.max(LEAST_RANGE);
         let d = touch.at.truncate().distance(p.truncate());
         if d >= range {

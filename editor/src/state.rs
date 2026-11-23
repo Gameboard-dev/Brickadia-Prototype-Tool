@@ -17,6 +17,7 @@ mod build;
 mod drawing;
 mod group;
 pub use drawing::Drawing;
+pub use foliage::{Foliage, FoliageKind};
 pub(crate) use drawing::drawn_colour;
 mod handles;
 pub mod turning;
@@ -24,6 +25,7 @@ mod scale;
 mod history;
 mod imported;
 mod joins;
+mod foliage;
 mod landscape;
 mod plant;
 mod randomize;
@@ -395,6 +397,8 @@ pub enum Handle {
     Spin(usize),
     /// a control point
     Point(usize),
+    /// the Foliage Brush dragged over a lawn, painting plants (see `foliage`)
+    Foliage,
     /// pulls a circle, sphere or torus wider or narrower
     Radius,
     /// pulls an arch's crown up or down
@@ -738,6 +742,13 @@ pub struct State {
     /// `brickloft_core::tree::Sculpt`): how far it reaches and what it
     /// does. Alt + click touches the ground with it.
     pub brush: Brush,
+    /// The Foliage Brush (see `foliage`): on, what it paints, how thickly,
+    /// and whether it clears instead.
+    pub foliage: Foliage,
+    /// The plants of a Foliage Brush stroke under way still to be set down.
+    foliage_stroke: Option<foliage::Stroke>,
+    /// How many strokes of plants the Foliage Brush has made, each found from a seed of its own.
+    foliage_strokes: u64,
     /// A touch of Elevation just made, while the mouse button is still
     /// down: its number, and how far above its foot the grass was clicked.
     /// It is raised or lowered by how far the cursor has risen or fallen
@@ -774,6 +785,11 @@ pub struct State {
     /// `brickloft_core::grass::settings`). Shown under Shore width while it
     /// is still that width in a plated style.
     pub shore_note: Option<(i32, String)>,
+    /// Why a landscape's River depth or Pond depth is not what was asked,
+    /// with the two it was set to: no deeper than Max depth less where the
+    /// water stands (see `brickloft_core::grass::settings`). Shown under
+    /// them while they are still those depths.
+    pub water_depth_note: Option<([i32; 2], String)>,
     /// which touch of the brush the panel's sliders are changing, if any: the one last made or dragged
     pub touched: Option<usize>,
     /// what the last best-fit search did
@@ -1251,6 +1267,9 @@ impl State {
             floor_gap: 0.0,
             auto_best: false,
             brush: Brush { range: 24.0, action: Action::Elevation, sharp: false },
+            foliage: Foliage::default(),
+            foliage_stroke: None,
+            foliage_strokes: 0,
             held_touch: None,
             touch_anchor: None,
             camera_up: DVec3::Z,
@@ -1262,6 +1281,7 @@ impl State {
             plant_bricks_by_launch: false,
             river_note: None,
             shore_note: None,
+            water_depth_note: None,
             touched: None,
             best_note: String::new(),
             search: None,
@@ -1961,24 +1981,20 @@ mod tests;
 #[cfg(test)]
 mod studs_tests {
     use super::*;
-    use brickloft_core::grass::style::Style;
 
-    /// A landscape of studded plates stands on the world's stud grid, a
+    /// A landscape, of studded plates, stands on the world's stud grid, a
     /// stud (10 units) across and a plate (4) up, to the nearest; any other
-    /// form, and a landscape of blades, where it was put.
+    /// form where it was put.
     #[test]
     fn a_plated_landscape_stands_on_the_studs() {
-        let lawn = Spec { form: Form::Landscape, ..Spec::default() };
-        let plates = Spec { grass: brickloft_core::grass::Grass { style: Style::Plates, ..lawn.grass }, ..lawn.clone() };
+        let plates = Spec { form: Form::Landscape, ..Spec::default() };
         assert_eq!(on_studs(&plates, [14, -16, 7]), [10, -20, 8]);
         assert_eq!(on_studs(&plates, [20, 30, -4]), [20, 30, -4]);
-        assert_eq!(on_studs(&lawn, [14, -16, 7]), [14, -16, 7]);
         assert_eq!(on_studs(&Spec { form: Form::Sphere, ..plates.clone() }, [14, -16, 7]), [14, -16, 7]);
         // and moved, it goes a stud at a time and stays on them
         let mut state = State::new();
         state.form = Menu::Landscape;
         state.preset();
-        state.spec.grass.style = Style::Plates;
         state.place = state.on_studs(state.place);
         state.grab = Some(DVec3::ZERO);
         for by in [[3, 0, 0], [4, 0, 0], [3, 7, 1], [0, 0, 2]] {

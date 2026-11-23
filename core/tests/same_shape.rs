@@ -17,7 +17,7 @@
 //! that changes shape prints its line of [`WERE`] as it now is, to paste
 //! in when the change is meant.
 
-use brickloft_core::grass::style::Style;
+
 use brickloft_core::occupied;
 use brickloft_core::report::parse_spec;
 use brickloft_core::spec::{build, Spec};
@@ -43,10 +43,10 @@ fn form(name: &str) -> Spec {
         "spline band" => spec("form = spline\npoints = 0.5,0.5,0.5;40.5,30.5,0.5;80.5,0.5,0.5;120.5,20.5,0.5\nthick = 4\ndepth = 3"),
         "cube with a texture" => spec("form = cube\npoints = 0.5,0.5,0.5\nradius = 30\nstretch = 1,0.7,0.1\nfill = true\nmosaic = bricks,3,1,2,41,0,50,1,40,30,0"),
         "oak six times" => spec("form = tree\ntree = oak,2\npoints = 0.5,0.5,0\nradius = 186\nrise = 660"),
-        "landscape blades" => spec(LAND),
+        "landscape tufts" => spec(LAND),
         "landscape plates" => {
             let mut s = spec(LAND);
-            s.grass.style = Style::Plates;
+            s.grass.coverage = 0;
             s
         }
         "maze" => spec("form = maze\npoints = 0.5,0.5,0.5\nradius = 144"),
@@ -81,7 +81,10 @@ const WERE: [(&str, usize, usize, u64); 21] = [
     ("spline band", 97, 2220, 17955497838716974551),
     ("cube with a texture", 519, 14920, 7946111306454582181),
     ("oak six times", 325266, 10936626, 1452968049520532701),
-    ("landscape blades", 5550, 13931, 5207859957325177790),
+    // A landscape of blades until 2026-11-22, when the ground became plates
+    // under tufts of grass, one style (the user): the blades' microbrick soil
+    // is gone, so this is another shape on purpose, taken then.
+    ("landscape tufts", 659, 16705, 4399199039920271980),
     ("landscape plates", 248, 16141, 16771107444131335773),
     ("maze", 1361, 229620, 5267922475844494373),
     ("pyramid 240", 29, 1793370, 16807877322513774436),
@@ -132,7 +135,7 @@ held! {
     a_spline_band_keeps_its_shape: "spline band",
     a_cube_with_a_texture_keeps_its_shape: "cube with a texture",
     an_oak_six_times_its_size_keeps_its_shape: "oak six times",
-    a_landscape_of_blades_keeps_its_shape: "landscape blades",
+    a_landscape_of_tufts_keeps_its_shape: "landscape tufts",
     a_landscape_of_plates_keeps_its_shape: "landscape plates",
     a_maze_keeps_its_shape: "maze",
     a_pillar_keeps_its_shape: "pillar",

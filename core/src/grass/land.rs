@@ -48,21 +48,32 @@
 //! says there is none.
 
 use super::Ground;
-use crate::spec::{Spec, SHARP};
+use crate::spec::{Spec, FLATTENS, SHARP};
 use crate::tree::{Kind, LIANA_WALL};
 use glam::{DVec2, DVec3};
 use std::f64::consts::TAU;
 
 // A tree's age, a kind's limits, and what a tree is made by its age and
 // where it stands: the variety of a landscape's plants (`variety`).
+mod layout;
 mod thinning;
 mod variety;
+pub use layout::{compose, cover, drawn, fall_of};
 use thinning::{keeping, thinning};
 pub use variety::*;
 
 /// How many cells the water must come down, from the level it falls from
 /// to the level it lands at, for a landscape to have its fall.
 pub const TALL: i32 = 6;
+
+/// How far each touch that lays Randomize's river reaches: a cell, and
+/// three and a half more for each 100% of its River width ([`Sizes::river`]).
+/// A touch with a sharp edge does all it does to within a fifth of its
+/// reach of its edge, two cells at the least, so the river's level bed is
+/// about 7 cells across at 100% and 10 at 150%, a little more than the
+/// streams (five cells of water at 150%, see `super::water::STREAM_WIDE`):
+/// a river and not a pond, which `super::water::narrow_water` tells by its width.
+const RIVER_REACH: (f64, f64) = (1.0, 3.5);
 
 /// How many times the fall is composed before the last is kept.
 pub const TRIES: u32 = 10;
@@ -156,6 +167,8 @@ struct Touch {
     range: f64,
     amount: f64,
     sharp: bool,
+    /// brings the ground to `amount`, where otherwise it pushes it up or down by it
+    flatten: bool,
 }
 
 /// A landscape composed for a lawn (see [`compose`]).
@@ -182,230 +195,6 @@ pub fn settings(lawn: &Spec) -> Spec {
         lawn.grass.water = 3;
     }
     lawn
-}
-
-/// How far the water of a ground's falls comes down, from the highest
-/// level any falls from to the lowest any lands at: `None` if no stream
-/// drops two cells at a step anywhere.
-pub fn fall_of(ground: &Ground) -> Option<i32> {
-    let (lo, hi) = ground.cells();
-    let mut span: Option<(i32, i32)> = None;
-    for y in lo[1]..hi[1] {
-        for x in lo[0]..hi[0] {
-            let Some(place) = ground.at(x, y) else { continue };
-            if let (Some(from), Some(level)) = (place.falls_from, place.water) {
-                if from - level >= 2 {
-                    span = Some(span.map_or((from, level), |(top, foot)| (top.max(from), foot.min(level))));
-                }
-            }
-        }
-    }
-    span.map(|(top, foot)| top - foot)
-}
-
-/// The landscape `seed` gives the lawn `lawn`: its touches, in place of
-/// any the lawn has. The lawn's outline, where it stands and how far
-/// below it water stands are the lawn's; its touches and the rest of its
-/// settings are not read. The same on any machine and any number of
-/// threads: the ground it looks at is ([`Ground`]), and the rest is one
-/// run of numbers.
-///
-/// `facing` is the way the fall is to face, in degrees round from the x
-/// axis: the way the editor's view looks, so that its fall faces the
-/// camera (the user's request, docs/plan/plants.md §5.3.1). Uphill is
-/// that way, so the table is beyond the fall and its cliff faces back.
-/// The first tries keep within 25 degrees of it and the later ones go
-/// round, so a patch with room one way only still gets its fall. `None`
-/// leaves the way to the seed.
-///
-/// No touches for a patch too small for any; an error for a lawn whose
-/// ground could not be made, one over the most cells as its build is
-/// ([`crate::spec::try_lawn_ground`]).
-pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Result<Landscape, crate::spec::BuildError> {
-    let lawn = settings(lawn);
-    let flat = Spec { pulls: Vec::new(), ..lawn.clone() }.snapped();
-    let none = Landscape { pulls: Vec::new(), ponds: 0, fall: None, tries: 0 };
-    // (a lawn with no ground says why: one over the most cells is not "too small", see `try_lawn_ground`)
-    let ground = crate::spec::try_lawn_ground(&flat)?;
-    let patch = Patch::of(&ground);
-    let Some(floor) = flat.points.first().map(|p| p.z) else { return Ok(none) };
-    if patch.cells < 1.0 {
-        return Ok(none);
-    }
-    let water = flat.grass.water.max(1) as f64;
-    // (how many cells across the bank at the edge takes for each cell of height, if the ground slopes down there: see `laid_out`)
-    let bank = if flat.grass.edge { 100.0 / flat.grass.slope.clamp(super::LEAST_SLOPE, super::MOST_SLOPE) as f64 } else { 0.0 };
-    // (how much wider the river and larger the ponds are than they were before there were settings for them)
-    // (Pond size is of a pond's area, so its reach goes by the square root: at 250% a pond reached two and a half times as far, and the fall's lower pond took the low side of a lawn 180 by 120 with no room left for the river or another pond)
-    let sizes = Sizes { river: flat.grass.clamped().river as f64 / 100.0, pond: (flat.grass.pond as f64 / 100.0).sqrt() };
-    let mut best: Option<Landscape> = None;
-    for tries in 0..TRIES {
-        let (touches, ponds) = laid_out(&patch, water, bank, sizes, seed, tries, facing);
-        // (as a form keeps a touch: where, on the lawn's own level, and its range, what it does and its amount, in whole and half cells)
-        let half = |v: f64| (v * 2.0).round() / 2.0;
-        let pulls: Vec<(DVec3, DVec3)> = touches.iter().map(|touch| (DVec3::new(touch.at.x.floor() + 0.5, touch.at.y.floor() + 0.5, floor), DVec3::new(half(touch.range).max(crate::tree::LEAST_RANGE), if touch.sharp { SHARP } else { 0.0 }, half(touch.amount)))).collect();
-        let fall = crate::spec::lawn_ground(&Spec { pulls: pulls.clone(), ..flat.clone() }).as_ref().and_then(fall_of);
-        let made = Landscape { pulls, ponds, fall: fall.filter(|tall| *tall >= TALL), tries };
-        if made.fall.is_some() {
-            return Ok(made);
-        }
-        // (kept if it is the tallest so far, to have something to give a patch no fall fits on)
-        if best.as_ref().is_none_or(|was| fall.unwrap_or(0) > was.fall.unwrap_or(0)) || best.is_none() {
-            best = Some(Landscape { fall: None, ..made });
-        }
-    }
-    Ok(best.unwrap_or(none))
-}
-
-/// How much wider a landscape's river is and how much larger its ponds
-/// are than they were before the user asked for them wider and larger
-/// (2026-11-19), 1 for as they were: [`super::Grass::river`] as a fraction,
-/// which is how much wider; and the square root of [`super::Grass::pond`]
-/// as one, which is how much further a pond reaches for that much more
-/// water.
-#[derive(Clone, Copy)]
-struct Sizes {
-    river: f64,
-    pond: f64,
-}
-
-/// The touches of try `tries` at a landscape for `patch`, and how many ponds they dig.
-///
-/// `sizes` widens the river and enlarges the ponds: the fall's lower pond,
-/// the tarns' hollows and the meres by `sizes.pond` across, and the river's
-/// hollows by `sizes.river` across and apart, each pushed down as deep as
-/// before. Wider and not deeper, since a pond's depth is what its bowl
-/// needs to hold water at its middle and a wider bowl with the same depth
-/// is a wider pond; and the fall's upper pond is left as it was, since it
-/// must fit on the table by its rim for the stream to go over it.
-///
-/// `bank` is how many cells across the slope at the patch's edge takes
-/// for each cell of height ([`super::edged`]), or 0 where the ground keeps
-/// its height to the outline. The ground under that slope is brought
-/// down, so the upper pond is kept off it: its hollow and the table round
-/// it stand at their full height only a bank's width in from the outline.
-/// The fall is set no further uphill than leaves that room, and to the
-/// side where there is room; where there is none, on a patch too small
-/// for the table's height, the table is made lower to fit. Without this
-/// the slope at the edge took the upper pond's rim away on every try at a
-/// patch 80 by 60 and on most at one 180 by 120, and there was no fall.
-fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries: u32, facing: Option<i32>) -> (Vec<Touch>, usize) {
-    let u = patch.cells.sqrt();
-    // (the fall from numbers of its own, one run for each try; the rest from one run whatever the try, so that a second try moves the fall and leaves the hills)
-    let mut fall = Numbers::new(seed, 1 + tries as u64);
-    let mut rest = Numbers::new(seed, 0);
-    let mut touches: Vec<Touch> = Vec::new();
-    // Which way is uphill: any way at first, and after two tries with a
-    // higher table, round by a little over a third of a turn each try,
-    // which goes through every side of a patch that has room one way only.
-    // Or, facing the camera, near its way first and round it after.
-    let seeded = TAU * Numbers::new(seed, 0x51DE).next() + (tries.saturating_sub(2) as f64) * 2.4;
-    const AROUND: [f64; TRIES as usize] = [0.0, 25.0, -25.0, 50.0, -50.0, 80.0, -80.0, 180.0, 130.0, -130.0];
-    let turn = facing.map_or(seeded, |facing| (facing as f64 + AROUND[tries as usize % AROUND.len()]).to_radians());
-    let up = DVec2::from_angle(turn);
-    let across = DVec2::new(-up.y, up.x);
-    let (low, high) = patch.reach(up);
-    let (left, right) = patch.reach(across);
-    // The fall: smaller on later tries, to fit where the first did not.
-    let shrink = 1.0 - 0.07 * tries.saturating_sub(4) as f64;
-    let table = (0.2 * u).clamp(11.0, 40.0) * shrink;
-    let lower = (0.17 * u).clamp(9.0, 30.0) * shrink * sizes.pond;
-    let upper = (0.36 * table).clamp(5.5, 11.0);
-    let band = (0.2 * table).max(2.0);
-    let mut tall = (0.7 * table).clamp(10.0, 30.0) + 2.0 * tries.min(3) as f64;
-    let tilt = (0.05 * u).clamp(3.0, 8.0);
-    // (how far in from the outline the upper pond's hollow must be for the table round it to stand at its full height: see above)
-    let clear = |tall: f64| upper + bank * (tall + tilt + super::KNEE);
-    // along the way uphill, from the low end: the lower pond, a little flat, the table's edge, and the whole of the table, which has the upper pond on it by that edge
-    let long = lower * 1.6 + 3.0 + 2.0 * table + 2.0;
-    let to_upper = 0.6 * lower + 3.0 + band + 1.5 + upper;
-    let slack = (high - low - 4.0 - long).max(0.0).min((high - low - 2.0 - lower - to_upper - clear(tall)).max(0.0));
-    let foot = low + 2.0 + lower + slack * fall.between(0.3, 1.0);
-    let edge = foot + 0.6 * lower + 3.0;
-    let (at_table, at_upper) = (edge + table, edge + band + 1.5 + upper);
-    // (to one side or the other of the middle, where the table and both ponds are on the lawn, and the upper pond off the bank at the edge: a few places are tried)
-    let room = ((right - left) / 2.0 - table.max(lower) - 3.0).max(0.0);
-    let aside = (0..8).map(|_| (left + right) / 2.0 + room * fall.between(-1.0, 1.0)).find(|aside| patch.holds(patch.middle + up * foot + across * *aside, lower * 0.8) && patch.holds(patch.middle + up * at_table + across * *aside, table) && (bank == 0.0 || patch.holds(patch.middle + up * at_upper + across * *aside, clear(tall)))).unwrap_or((left + right) / 2.0);
-    let on = |along: f64, aside: f64| patch.middle + up * along + across * aside;
-    let (pool, tarn) = (on(foot, aside), on(at_upper, aside));
-    if bank > 0.0 {
-        tall = tall.min(((patch.room(tarn) - upper) / bank - tilt - super::KNEE).max(water + 6.0));
-    }
-    // the tilt first, under everything: a broad hill beyond the high edge
-    touches.push(Touch { at: on(high + 0.2 * (high - low), (left + right) / 2.0), range: 1.2 * (high - low), amount: tilt, sharp: false });
-    touches.push(Touch { at: on(at_table, aside), range: table, amount: tall, sharp: true });
-    touches.push(Touch { at: tarn, range: upper, amount: -(water + 3.0 + fall.between(0.0, 2.0)), sharp: false });
-    // (deep for its width: water stands where the hollow is more than a cell under the level, and a shallow bowl is a wide ring of sand round a puddle)
-    touches.push(Touch { at: pool, range: lower, amount: -(water + 8.0 + fall.between(0.0, 4.0)), sharp: false });
-    let mut ponds = 2;
-    // What is there already, as round places to keep clear of: the table, the pool, and the way between them.
-    let mut taken: Vec<(DVec2, f64)> = vec![(on(at_table, aside), table), (pool, lower), (on(edge, aside), 6.0)];
-    // the furthest of a dozen places from everything there, for something `range` across; `None` if none of them is on the lawn
-    let place = |numbers: &mut Numbers, taken: &[(DVec2, f64)], range: f64, lowest: f64, highest: f64| {
-        (0..12)
-            .map(|_| on(numbers.between(lowest, highest), numbers.between(left, right)))
-            .filter(|p| patch.holds(*p, range * 0.5))
-            .map(|p| (taken.iter().map(|(at, r)| p.distance(*at) - r - 0.8 * range).fold(f64::MAX, f64::min), p))
-            .filter(|(clear, _)| *clear > 1.0)
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, p)| p)
-    };
-    // the river, from the pool down to the low edge: one small hollow every four and a half cells along a winding line
-    // (wider: each hollow wider by the river's width and as far again from the next, so that they still overlap into one water; the river keeps a hollow's width clear of the edge)
-    let (mut along, phase, swing) = (foot - 0.6 * lower, rest.between(0.0, TAU), (0.04 * u).min(6.0));
-    let mut river = 0;
-    let (reach, apart) = (9.0 * sizes.river, 5.0 * sizes.river);
-    while along > low + 5.0 * sizes.river && touches.len() < 150 {
-        let p = on(along, aside + swing * ((foot - along) * TAU / 40.0 + phase).sin() * ((foot - along) / 12.0).min(1.0));
-        if !patch.holds(p, 6.0 + 3.0 * (sizes.river - 1.0)) {
-            break;
-        }
-        touches.push(Touch { at: p, range: reach, amount: -(water + 3.0), sharp: false });
-        taken.push((p, 7.0 * sizes.river));
-        along -= apart;
-        river += 1;
-    }
-    let _ = river;
-    // the ridge: two or three hills on the high side, to the other side of the middle from the table
-    let side = if aside > (left + right) / 2.0 { -1.0 } else { 1.0 };
-    let hills = 2 + (rest.next() * 2.0) as usize;
-    for hill in 0..hills {
-        let range = rest.between(0.14, 0.22) * u;
-        let at = on(low + (high - low) * rest.between(0.5, 0.9), (left + right) / 2.0 + side * (right - left) * (0.12 + 0.13 * hill as f64) + rest.between(-0.05, 0.05) * u);
-        if taken[..2].iter().all(|(p, r)| at.distance(*p) > r + 0.6 * range) && patch.covers(at) {
-            touches.push(Touch { at, range, amount: range * rest.between(0.3, 0.5), sharp: false });
-            taken.push((at, 0.6 * range));
-        }
-    }
-    // the other ponds: by turns a tarn on a hill of its own and a mere in the low ground
-    let wanted = ((patch.cells / 9000.0).round() as usize + 1).clamp(2, 6);
-    for pond in 2..wanted {
-        if pond % 2 == 0 {
-            let range = (0.16 * u).clamp(14.0, 34.0) * rest.between(0.85, 1.1);
-            let Some(at) = place(&mut rest, &taken, range, low + 0.25 * (high - low), high) else { continue };
-            let hollow = 0.42 * range * sizes.pond.min(1.6);
-            // (the hill is 0.376 of its height lower at the hollow's rim than at its middle: the hollow is dug that much deeper, and as deep again as a pond need be)
-            touches.push(Touch { at, range, amount: 0.5 * range, sharp: false });
-            // (a wider hollow's rim is lower down the hill: (1 - cos(pi f)) / 2 of its height lower, for a hollow f of the hill's range across, which is 0.376 at 0.42)
-            let drop = (1.0 - (std::f64::consts::PI * hollow / range).cos()) / 2.0;
-            touches.push(Touch { at, range: hollow, amount: -(drop * 0.5 * range + water + 3.5), sharp: false });
-            taken.push((at, range));
-        } else {
-            let range = (0.13 * u).clamp(9.0, 26.0) * rest.between(0.8, 1.2) * sizes.pond;
-            let Some(at) = place(&mut rest, &taken, range, low, low + 0.55 * (high - low)) else { continue };
-            touches.push(Touch { at, range, amount: -(water + rest.between(7.0, 11.0)), sharp: false });
-            taken.push((at, range));
-        }
-        ponds += 1;
-    }
-    // the mounds, of differing sizes, wherever there is most room left
-    for _ in 0..((patch.cells / 6000.0).round() as usize).clamp(1, 7) {
-        let range = (rest.between(0.08, 0.16) * u).max(7.0);
-        let Some(at) = place(&mut rest, &taken, range, low, high) else { continue };
-        touches.push(Touch { at, range, amount: range * rest.between(0.28, 0.48), sharp: false });
-        taken.push((at, 0.7 * range));
-    }
-    (touches, ponds)
 }
 
 /// One plant of a landscape: which, where it stands on the lawn, how
@@ -1248,11 +1037,14 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
     // (Each its own width for its height, about its kind's proportions, as a tree is.)
     let small = |numbers: &mut Numbers, kind: Kind, bush: bool| {
         let (tall, wide) = usual(kind);
-        let size = 0.4 * u * if bush { numbers.between(0.3, 0.5) } else { numbers.between(0.16, 0.26) };
+        // (a flower a little smaller than it was, 0.13 to 0.22 for 0.16 to 0.26: the user, 2026-11-22, "flowers slightly smaller by default")
+        let size = 0.4 * u * if bush { numbers.between(0.3, 0.5) } else { numbers.between(0.13, 0.22) };
         // (and no wider than 9 cells to a side for a bush or 6 for a flower: an agave or a prickly pear is wider than it is tall, and one as tall as a boxwood reached 20 cells, too wide for a clump to close up round it)
         let most = if bush { 9.0 } else { 6.0 };
-        let height = size.min(tall * most / wide).clamp(9.0, tall).round();
         let aspect = numbers.between(0.82, 1.2);
+        // (and no shorter than its least width, 2 cells, gives it room in its kind's proportions: a slim kind is held to the height at which 2 cells across is its width for that height. The first try at smaller flowers left a tulip 11 tall and 2 wide, which its kind is not)
+        let slim = 2.0 * tall / (wide * aspect);
+        let height = size.max(slim).min(tall * most / wide).clamp(9.0, tall).round();
         (height, (wide * height / tall * aspect).min(most.max(wide * height / tall)).round().max(2.0))
     };
     // (the jungle's own kinds at their real heights beside a player, whatever the patch: see `jungle_heights`)

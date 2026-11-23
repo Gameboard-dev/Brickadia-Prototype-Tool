@@ -47,6 +47,23 @@ pub fn stream_wide(grass: &Grass) -> f64 {
     STREAM_WIDE * grass.clamped().river as f64 / 100.0
 }
 
+/// How wide water must be to be a pond's and not a river's (see
+/// [`deepened`]), in cells: the widest Randomize's river is at this River
+/// width, and three cells more. Its bed is level out to within two cells of
+/// the reach of the touches that lay it, which is a cell and 3.5 for each
+/// 100% (`land::RIVER_REACH`), and its water a cell or two wider than the
+/// bed: 7 cells for each 100% and a cell or two, 10 at 150% (seeds 1 to 6
+/// of a lawn 180 by 120). A pond is rounder and wider than that, and a
+/// stream from a raised pond narrower. Since 2026-11-22 the river is laid
+/// as wide as its landscape's size and the press's seed say
+/// (`land::drawn`): the seed is the landscape's ([`Grass::landscape`]), and
+/// `cells` how many the landscape covers.
+pub(super) fn narrow_water(grass: &Grass, cells: f64) -> f64 {
+    let river = if grass.landscape == 0 { grass.river.max(RIVER.0) as f64 / 100.0 * crate::grass::grown_by(cells) } else { super::land::drawn(grass, grass.landscape, cells).0 };
+    // (three cells more and not four: a pool by the edge whose river is its sill alone stands a cell lower, over the sill, and its middle was fifteen cells from its shore against the 15.1 that four gave, so it was dug as a river; seed 1, 2026-11-23. The river's own water is a cell or two wider than its bed, so three still keeps the widest river's middle under the mark.)
+    7.0 * river + 3.0
+}
+
 /// How much a stream's water drops from one place to the next before the
 /// drop is a fall: bare rock about it, and white water where a run of
 /// such drops lands if they are [`LANDS`] in all.
@@ -446,10 +463,186 @@ pub(super) struct Spilled {
     pub(super) skin: u8,
 }
 
-/// How far a fall off a floating island's edge drops into the air before
-/// it is spray, in cells: a fall to nothing would be a column hanging from
-/// the lip to the world's floor.
-pub(super) const ISLAND_FALL: i32 = 8;
+/// A raised pond's water held in at its edge: a cell of a pond's water
+/// (not a stream's, which runs) beside dry soil lower than the water is
+/// made the pond's rim, its soil brought up to the water's top. The flood
+/// that finds a raised pond's level is on a grid 2.4 cells apart
+/// ([`Waters`]), and where a cliff stands within a step of the pond's
+/// edge, a cell between them was given the pond's water with the foot of
+/// the cliff beside it, water standing in the air (a lawn 80 by 60 from
+/// Randomize, seed 3, under the table's fall). Made dry, its neighbours'
+/// water would stand beside it in turn, and the pond drain away cell by
+/// cell; a rim a cell wide holds it, as the ground the flood saw did.
+/// Returns what it changed, as [`spill`] does.
+pub(super) fn rimmed(made: &mut Ground) -> Vec<Spilled> {
+    let n = made.n;
+    let mut changed = Vec::new();
+    for c in 0..n[0] * n[1] {
+        if made.flags[c] & (WET | STREAM | COVERED) != (WET | COVERED) || made.over[c] != made.level[c] {
+            continue;
+        }
+        let (i, j) = ((c % n[0]) as i64, (c / n[0]) as i64);
+        let leaks = [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)].iter().any(|(di, dj)| {
+            let (i, j) = (i + di, j + dj);
+            if i < 0 || j < 0 || i >= n[0] as i64 || j >= n[1] as i64 {
+                return false;
+            }
+            let m = j as usize * n[0] + i as usize;
+            made.flags[m] & (WET | COVERED) == COVERED && made.top[m] < made.level[c]
+        });
+        if leaks {
+            changed.push(Spilled { c: c as u32, top: made.top[c], level: made.level[c], over: made.over[c], flags: made.flags[c], skin: made.skin[c] });
+            made.top[c] = made.level[c];
+            made.flags[c] &= !(WET | POOL);
+        }
+    }
+    changed
+}
+
+/// What a new lawn's River depth and Pond depth start at, and the most
+/// either may be, in cells ([`Grass::river_depth`], [`Grass::pond_depth`]).
+/// A player is 25 cells tall: a river 10 deep is to its waist and a pond
+/// 16 to its chest, where Randomize dug water one to nine cells deep and a
+/// stream's was one or two (the user, 2026-11-22: "the water depth
+/// (compared to player size) is always really shallow"). 40 is the most
+/// water may stand under the lawn ([`MOST_WATER`]), and half again a
+/// player's height; 80 since 2026-11-22 (the user: water depth up to twice
+/// as deep), three players, which Max depth must have room for. Randomize digs its water as deep as these say (the
+/// user, 2026-11-22: it picked its own until then, and set the sliders).
+pub const WATER_DEPTH: (i32, i32, i32) = (10, 16, 80);
+
+/// Puts back the beds a ground's last build set (`list`, see
+/// [`deepened`]), before the next is made from it; and says what each was
+/// set to, to find the cells whose bed is other this time.
+pub(super) fn undeepened(ground: &mut Ground, list: &[Deepened]) -> Vec<(u32, i32)> {
+    let mut were = Vec::with_capacity(list.len());
+    for d in list.iter().rev() {
+        let c = d.c as usize;
+        // (a plated ground's own tops are in `raw`: its `top` is its plates')
+        were.push((d.c, ground.plated.raw.get(c).copied().unwrap_or(ground.top[c])));
+        (ground.top[c], ground.high[c]) = (d.top, d.high);
+        if !ground.hang.is_empty() {
+            ground.hang[c] = d.hang;
+        }
+        if let Some(raw) = ground.plated.raw.get_mut(c) {
+            *raw = d.top;
+        }
+    }
+    were
+}
+
+/// What [`deepened`] changed of one cell, as it was before: put back before
+/// the next build, as [`Spilled`] is, so that a ground made from one kept is
+/// the ground made whole.
+#[derive(Clone, Copy)]
+pub(super) struct Deepened {
+    pub(super) c: u32,
+    pub(super) top: i32,
+    pub(super) high: f64,
+    pub(super) hang: i32,
+}
+
+/// How many cells in from its shore a pond's bed reaches the Pond depth,
+/// and a river's the River depth. A stream is five cells of water across
+/// at the least a plated style builds (`PLATE_RIVER`), three cells from its
+/// shore to its middle, so a river reaches its depth there; a pond's bank
+/// goes down over twice that, a bowl with a level floor where a river is a
+/// channel. Steeper than the ground was dug where the depth is more than
+/// the bank's width, which is what holds a pond 30 deep in a hollow 20
+/// across: a bank no steeper than the brush's bowl (at most a cell down for
+/// a cell across, near its rim) would reach 30 cells down only 30 cells
+/// from the shore.
+pub(super) const BANK: [f64; 2] = [3.0, 6.0];
+
+/// The water of a lawn set as deep as its River depth and Pond depth say
+/// (`depths`, 0 for one left as the ground was dug), by moving the bed of
+/// every cell of water that stands level (not falling: a fall's cells reach
+/// up to the level they fall from) up or down. The water's surface, and so
+/// its shore, is where it was: only the bed moves. Run after [`spill`],
+/// over the water as it finally stands.
+///
+/// How deep a cell is goes by how far it is from the shore (a [chamfer
+/// distance](https://en.wikipedia.org/wiki/Distance_transform), 1 for a
+/// cell of water beside dry ground or none): a cell beside the shore a
+/// cell deep, and deeper by an equal step a cell further in until the
+/// depth is reached [`BANK`] cells in. Not by how deep the ground was dug
+/// there: a hollow dug as a shallow bowl is a deep pond all the same,
+/// which is what a depth asked for means, and a slider at 3 makes the
+/// deepest pond 3 deep.
+///
+/// Which water is a river's and which a pond's: a stream's (the cells
+/// marked [`STREAM`]) is a river's; of the rest, water too narrow to hold
+/// a disc `narrow` cells across is a river's, and the rest a pond's (a
+/// [morphological opening](https://en.wikipedia.org/wiki/Opening_(morphology))
+/// of the water by that disc). So Randomize's river, a chain of hollows at
+/// the lawn's level that runs out of a pond, is a river's from where it
+/// leaves the pond, and the pond's middle is not.
+///
+/// `least` is the lowest a bed's top may be (on the cell over the
+/// landscape's foot, and no deeper than Max depth); a floating island's
+/// rock reaches at least four cells under the bed, as the rows lay it.
+pub(super) fn deepened(made: &mut Ground, floor: i32, depths: [i32; 2], narrow: f64, least: i32) -> Vec<Deepened> {
+    let mut changed = Vec::new();
+    if depths == [0, 0] {
+        return changed;
+    }
+    let n = made.n;
+    let cells = n[0] * n[1];
+    let level = |made: &Ground, c: usize| made.flags[c] & (WET | COVERED) == (WET | COVERED) && made.over[c] == made.level[c];
+    let wet: Vec<bool> = (0..cells).map(|c| level(made, c)).collect();
+    if !wet.iter().any(|w| *w) {
+        return changed;
+    }
+    // How far each cell of water is from the shore: a chamfer distance of
+    // two passes, a step along a row or column 1 and one along a diagonal
+    // 1.4 (Borgefors 1986), from 0 at every cell that is not water and
+    // past the table's edge.
+    // (`past`, what the cells past the table's edge are)
+    let distance = |sources: &dyn Fn(usize) -> bool, past: f32| {
+        let mut d: Vec<f32> = (0..cells).map(|c| if sources(c) { 0.0 } else { f32::INFINITY }).collect();
+        let at = |d: &[f32], i: i64, j: i64| if i < 0 || j < 0 || i >= n[0] as i64 || j >= n[1] as i64 { past } else { d[j as usize * n[0] + i as usize] };
+        for pass in 0..2 {
+            for jj in 0..n[1] as i64 {
+                for ii in 0..n[0] as i64 {
+                    let (i, j, s) = if pass == 0 { (ii, jj, -1) } else { (n[0] as i64 - 1 - ii, n[1] as i64 - 1 - jj, 1) };
+                    let c = j as usize * n[0] + i as usize;
+                    if d[c] == 0.0 {
+                        continue;
+                    }
+                    let best = (at(&d, i + s, j) + 1.0).min(at(&d, i, j + s) + 1.0).min(at(&d, i + s, j + s) + 1.4).min(at(&d, i - s, j + s) + 1.4);
+                    d[c] = d[c].min(best);
+                }
+            }
+        }
+        d
+    };
+    let shore = distance(&|c| !wet[c], 0.0);
+    // the pond's water: within the disc's reach of a cell at least that far from the shore
+    let half = (narrow / 2.0) as f32;
+    let core = distance(&|c| wet[c] && shore[c] >= half, f32::INFINITY);
+    for c in (0..cells).filter(|c| wet[*c]) {
+        let pond = made.flags[c] & STREAM == 0 && core[c] < half;
+        let (depth, bank) = if pond { (depths[1], BANK[1]) } else { (depths[0], BANK[0]) };
+        if depth == 0 {
+            continue;
+        }
+        // (a cell deep at the shore, `depth` at `bank` cells in, and as deep from there)
+        let deep = (1.0 + (shore[c] as f64 - 1.0) * (depth as f64 - 1.0) / (bank - 1.0)).min(depth as f64).round() as i32;
+        let top = (made.level[c] - deep.max(1)).max(least);
+        if top == made.top[c] {
+            continue;
+        }
+        let hang = made.hang.get(c).copied().unwrap_or(i32::MAX);
+        changed.push(Deepened { c: c as u32, top: made.top[c], high: made.high[c], hang });
+        made.top[c] = top;
+        made.high[c] = (top - floor) as f64 - SOIL_OVER;
+        if hang != i32::MAX {
+            made.hang[c] = hang.min((top - 4).div_euclid(2) * 2);
+        }
+    }
+    changed
+}
+
 
 /// How high over its water a shore [`Grass::shore`] cells wide reaches,
 /// in cells: a beach rises gently, three tenths of a cell for each cell
@@ -505,19 +698,29 @@ pub(super) fn shore_rise(shore: i32) -> f64 {
 /// few cells round. (Marked as a stream's water, which runs: it is not
 /// held in as a pond is.) Where the edge is a wall, the fall stands against the
 /// wall in the cell outside it, down to the foot, white at the bottom;
-/// off a floating island, it drops [`ISLAND_FALL`] cells into the air and
+/// off a floating island, it drops into the air past the island's lowest
+/// rock, as far as [`Grass::fall`] says, and
 /// ends in spray.
 ///
 /// `floor` is the lawn's level as a cell's floor; `still`, the top of the
 /// lawn's own water; `drained`, the cells whose water drains to the edge;
 /// `foot`, the landscape's foot as a cell's floor (`None` for an island);
+/// `sheer`, whether the edge is a wall or an island's, with nothing beyond;
 /// `shore`, how wide the beach is round a new level ([`Grass::shore`]).
+/// `deep`, the deeper of River depth and Pond depth, which the beds are dug
+/// to after this (see [`deepened`]); `fall`, how far a fall off a floating
+/// island drops past its lowest rock ([`Grass::fall`]); `wide`, how far
+/// a stream's water reaches to each side of its middle (`STREAM_WIDE` or
+/// River width's), which the outflow does too.
 /// Returns what it changed (see [`Made::spilled`]).
-pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>, shore: i32) -> Vec<Spilled> {
+pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>, sheer: bool, shore: i32, deep: i32, fall: i32, wide: f64) -> Vec<Spilled> {
     use std::{cmp::Reverse, collections::BinaryHeap};
     let n = made.n;
     let cells = n[0] * n[1];
     let mut changed: Vec<Spilled> = Vec::new();
+    // (the floor of a floating island's lowest rock, which its falls drop past: see `Grass::fall`)
+    // (and under the beds that River depth and Pond depth dig after this, `deepened`, which take the rock under them down with them: the lowest that can be, under the lawn's own water that deep, a plate under its bed)
+    let lowest = made.hang.iter().copied().filter(|h| *h != i32::MAX).min().unwrap_or(i32::MAX).min(if made.hang.is_empty() { i32::MAX } else { still - deep.max(1) - 6 });
     if !drained.iter().any(|d| *d) {
         return changed;
     }
@@ -525,11 +728,6 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
     let around4 = |c: usize| {
         let (i, j) = ((c % n[0]) as i64, (c / n[0]) as i64);
         [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)].into_iter().map(move |(di, dj)| (i + di, j + dj)).map(move |(i, j)| (i >= 0 && j >= 0 && i < n[0] as i64 && j < n[1] as i64).then(|| j as usize * n[0] + i as usize))
-    };
-    // (the cells to each side of `c` across the way from `was` to it)
-    let across = |c: usize, was: usize| {
-        let side = if (c as i64 - was as i64).abs() == 1 { n[0] as i64 } else { 1 };
-        [c as i64 - side, c as i64 + side].into_iter().filter(move |m| *m >= 0 && (*m as usize) < cells && (side != 1 || (*m as usize) / n[0] == c / n[0])).map(|m| m as usize)
     };
     // the flood, from the covered cells at the edge of what is covered inwards
     let key = |h: f64| (h * 1024.0).round() as i64;
@@ -630,6 +828,11 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
     // basin as its lip is looked for, where looking in the basin's list of
     // cells was a search as long as the basin for each)
     let mut basin_of = vec![u32::MAX; cells];
+    // (which basin's sill each cell is on, by number, as `basin_of`: see the lip below)
+    let mut sill_of = vec![u32::MAX; cells];
+    // (for the way down across level ground, below: which search reached each cell, and from where; made when first wanted)
+    let mut level_way: Option<(Vec<u32>, Vec<u32>)> = None;
+    let mut searches = 0u32;
     for start in 0..cells {
         if !under(start) || basin_of[start] != u32::MAX {
             continue;
@@ -655,9 +858,54 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         // beside ground that drains on out without climbing back to it.
         let in_basin = |c: usize| basin_of[c] == start as u32;
         let outward = |c: usize| around4(c).any(|m| m.is_none_or(|m| !covered(made, m) || fill[m] < spill_at - 1e-6));
-        let lip = basin.iter().flat_map(|c| around4(*c).flatten()).find(|c| !in_basin(*c) && covered(made, *c) && (made.high[*c] - spill_at).abs() < 1e-6 && outward(*c));
+        // (Or, where the ground at the spill height is a level sill some cells
+        // across, as a river's is at the edge (see `crate::grass::land`), the
+        // first cell on the way out of the ground at that height reached from
+        // beside the basin, by steps side by side. Looked for beside the
+        // basin only, the cell there was not on the way out, the sill's other
+        // cells being at its height too, and there was no lip: the river's
+        // water stood in its bed and went nowhere, short of the edge by the
+        // sill's width, on five seeds in eight; the user, 2026-11-22, "the
+        // river just seems to stop at the edge and doesn't run off as a
+        // waterfall". The cells beside the basin come first, so a lip beside
+        // it is the one it was.)
+        // (at the spill height within a twentieth of a cell, the same soil top: the touches that level a sill ease into one another, and left its cells a hundred-thousandth of a cell apart, which stopped the search at the first)
+        // (and of the water that drains, under the lawn's own level, straight to the edge and in no basin: so the search keeps to the sill, and not to dry ground that happens to be at its height)
+        // (On a sheer edge, a wall's or an island's, on through that ground a cell and a half under the spill height as well, to the outline, where nothing is beyond and the water falls off at once. A pool by the edge spilled over its own rim a little over the river's sill below it, and the way down from there ran along the edge, to stand in a pool and fall nowhere; seed 2. Not on a sloped edge, whose bank is ground under the spill height to its foot, down which the fall runs from the lip, below.)
+        // (On a sloped edge, at the spill height to a millionth, as the lip was: within a twentieth there, the lip was found on a level shelf over the bank a hair over the ground beside it, whose way down went nowhere, and its channel stood outside the outline.)
+        let flat = if sheer { 0.05 } else { 1e-6 };
+        let at_spill = |made: &Ground, c: usize| !in_basin(c) && drained[c] && !under(c) && covered(made, c) && made.high[c] < spill_at + flat && made.high[c] > spill_at - if sheer { 1.5 } else { flat };
+        let at_outline = |made: &Ground, c: usize| sheer && around4(c).flatten().any(|m| !covered(made, m));
+        let mut sill: Vec<usize> = Vec::new();
+        for m in basin.iter().flat_map(|c| around4(*c).flatten()) {
+            if sill_of[m] != start as u32 && at_spill(made, m) {
+                sill_of[m] = start as u32;
+                sill.push(m);
+            }
+        }
+        let (mut lip, mut at_edge) = (None, None);
+        let mut k = 0;
+        while k < sill.len() {
+            let c = sill[k];
+            if lip.is_none() && (made.high[c] - spill_at).abs() < flat && outward(c) {
+                lip = Some(c);
+            }
+            if at_edge.is_none() && at_outline(made, c) {
+                at_edge = Some(c);
+            }
+            // (the whole sill, to lay the water over it below)
+            for m in around4(c).flatten() {
+                if sill_of[m] != start as u32 && at_spill(made, m) {
+                    sill_of[m] = start as u32;
+                    sill.push(m);
+                }
+            }
+            k += 1;
+        }
         // the water's top: the lip's soil top (or, with no lip, where soil at the spill height would be)
         let surface = lip.map_or(floor + (spill_at + SOIL_OVER).round() as i32, |lip| made.top[lip]);
+        // (and the water goes over at the outline, where the search came to it with the water's top over the soil)
+        let lip = at_edge.filter(|c| made.top[*c] <= surface).or(lip);
         // (the same as a height of the ground, as a pond's level is: see `Ground::after`)
         let level = (surface - floor) as f64;
         // the water: from the basin, every cell inside the rim whose soil is under its top
@@ -708,8 +956,9 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         // The outflow: the shortest way from the water to the lip over the
         // ground inside the rim that is level with the water's top (by steps
         // side by side, https://en.wikipedia.org/wiki/Breadth-first_search),
-        // three cells wide, cut a cell down with the pond's water in it.
-        let level_with = |made: &Ground, c: usize| covered(made, c) && made.flags[c] & WET == 0 && inside(c) && made.top[c] <= surface;
+        // as wide as a stream (below), cut a cell down with the pond's water in it.
+        // (or on the sill, whose cells at the far side are a little under the spill height, outside the rim as the flood found it)
+        let level_with = |made: &Ground, c: usize| covered(made, c) && made.flags[c] & WET == 0 && (inside(c) || sill_of[c] == start as u32) && made.top[c] <= surface;
         let mut back = vec![usize::MAX; cells];
         let mut queue: std::collections::VecDeque<usize> = wet.iter().copied().collect();
         wet.iter().for_each(|c| back[*c] = *c);
@@ -732,12 +981,32 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         while !is_wet[*way.last().unwrap()] {
             way.push(back[*way.last().unwrap()]);
         }
+        // (As wide as a stream, `wide` to each side of the way, across ground no more than two cells over the water's top, cut down under
+        // it: across only ground level with the water, a channel dug by hand with the round brush, a cell wide at its bottom, carried a
+        // thread of water to the edge and a fall a cell wide off it; the user, 2026-11-23, "They're also very thin, even when I manually
+        // dig them". The cells each way in turn, stopping at the first that is not so, so that the water is one.)
+        let cut = |made: &Ground, m: usize| covered(made, m) && made.flags[m] & WET == 0 && (inside(m) || sill_of[m] == start as u32) && made.top[m] <= surface + 2;
+        let side = wide.round().max(1.0) as usize;
+        let mut outflow: Vec<usize> = Vec::new();
         for pair in way.windows(2) {
             let (c, was) = (pair[0], pair[1]);
-            for m in std::iter::once(c).chain(across(c, was)) {
-                if made.flags[m] & WET != 0 || (m != c && !level_with(made, m)) {
+            let step = if (c as i64 - was as i64).abs() == 1 { n[0] } else { 1 };
+            let mut wanted = vec![c];
+            for toward in [-1i64, 1] {
+                for k in 1..=side as i64 {
+                    let m = c as i64 + toward * k * step as i64;
+                    // (in the grid, and on the same row where the steps go along one)
+                    if m < 0 || m as usize >= cells || (step == 1 && m as usize / n[0] != c / n[0]) || !cut(made, m as usize) {
+                        break;
+                    }
+                    wanted.push(m as usize);
+                }
+            }
+            for m in wanted {
+                if made.flags[m] & WET != 0 {
                     continue;
                 }
+                outflow.push(m);
                 note(made, m, &mut changed, &mut noted);
                 made.top[m] = made.top[m].min(surface - 1);
                 made.flags[m] = (made.flags[m] | WET | POOL | STREAM) & !(DRAIN | REED);
@@ -746,26 +1015,87 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
                 rim_of[m] = spill_at;
             }
         }
+        // (and over the rest of the sill, the same, on a sheer edge, so that a river's water runs over the whole of its sill to the edge as wide as it is and falls off it, and not in a channel three cells wide across dry ground; not on a sloped edge, where the sill reaches out over the bank until the bank is under the water, and its water was a sheet standing outside the outline)
+        let mut over_sill = vec![lip];
+        if sheer {
+            for &m in &sill {
+                if made.flags[m] & WET != 0 || !level_with(made, m) {
+                    continue;
+                }
+                note(made, m, &mut changed, &mut noted);
+                made.top[m] = made.top[m].min(surface - 1);
+                made.flags[m] = (made.flags[m] | WET | POOL | STREAM) & !(DRAIN | REED);
+                (made.level[m], made.over[m]) = (surface, surface);
+                made.skin[m] = SAND;
+                rim_of[m] = spill_at;
+                over_sill.push(m);
+            }
+        }
         // the fall, down the steepest way from the lip and away from the basin (where the flood says the ground drains on out), a sheet a cell thick each cell of which reaches up to the one before
+        // (and off the outline where it comes to it on the way and there is a drop beyond, on a floating island or a walled landscape: the way down over the cells at the outline that a river's round touches left under its sill took it along the edge, to stand in a pool there, and nothing fell off; and not where the ground is the foot of a sloped edge, with nothing to fall to)
+        let bottom = match foot {
+            // (down the wall to the foot, a cell of white water on it)
+            Some(foot) => foot + 1,
+            // (into the air past the island's lowest rock, ending in spray)
+            None => lowest.min(surface) - fall,
+        };
+        let off = |made: &Ground, c: usize| (sheer || c == lip) && bottom < made.top[c] && around4(c).flatten().any(|m| !covered(made, m));
         let mut at = lip;
         let mut from = surface;
         let mut path = Vec::new();
-        loop {
+        while !off(made, at) {
             let next = around4(at).flatten().filter(|m| covered(made, *m) && fill[*m] < spill_at - 1e-6 && made.high[*m] < made.high[at]).min_by(|a, b| made.high[*a].total_cmp(&made.high[*b]));
-            let Some(next) = next else { break };
+            // (Where nothing beside it is lower, on across the level ground there to the nearest of it beside lower ground, by steps side by side, and down from there: on the level shelf a river's sill makes through a sloped edge's bank, until the bank is under its water, the way down stopped at the first cell, and its water stood outside the outline with no fall; 80 by 60, seed 3. A shelf is a few hundred cells; past 4,096 it is no shelf, and the way stops.)
+            let Some(next) = next else {
+                let (seen, back) = level_way.get_or_insert_with(|| (vec![0; cells], vec![0; cells]));
+                searches += 1;
+                let level = made.high[at];
+                let (mut queue, mut reached, mut found) = (std::collections::VecDeque::from([at]), 1, None);
+                seen[at] = searches;
+                while let Some(c) = queue.pop_front() {
+                    if around4(c).flatten().any(|m| covered(made, m) && fill[m] < spill_at - 1e-6 && made.high[m] < level - 0.05) {
+                        found = Some(c);
+                        break;
+                    }
+                    for m in around4(c).flatten() {
+                        if seen[m] != searches && reached < 4096 && covered(made, m) && fill[m] < spill_at - 1e-6 && (made.high[m] - level).abs() <= 0.05 {
+                            (seen[m], back[m]) = (searches, c as u32);
+                            queue.push_back(m);
+                            reached += 1;
+                        }
+                    }
+                }
+                let Some(found) = found.filter(|found| *found != at) else { break };
+                let mut across = vec![found];
+                while back[*across.last().unwrap()] as usize != at {
+                    across.push(back[*across.last().unwrap()] as usize);
+                }
+                path.extend(across.into_iter().rev());
+                at = found;
+                continue;
+            };
             path.push(next);
             at = next;
             if path.len() > 4 * (n[0] + n[1]) {
                 break;
             }
         }
-        // (three cells wide: the path, and a cell to each side of it across its way, which a fall a cell wide was lost among the grass beside it)
+        // (as wide as the outflow: the path, and `side` cells to each side of it across its way, while they are covered, dry and outside the
+        // rim; a cell to each side before, 2026-11-23, and a fall a cell wide before that was lost among the grass beside it)
         let mut was = lip;
         for (k, &c) in path.iter().enumerate() {
-            for m in std::iter::once(c).chain(across(c, was)) {
-                if m != c && (!covered(made, m) || made.flags[m] & WET != 0 || fill[m] >= spill_at - 1e-6) {
-                    continue;
+            let step = if (c as i64 - was as i64).abs() == 1 { n[0] } else { 1 };
+            let mut wanted = vec![c];
+            for toward in [-1i64, 1] {
+                for j in 1..=side as i64 {
+                    let m = c as i64 + toward * j * step as i64;
+                    if m < 0 || m as usize >= cells || (step == 1 && m as usize / n[0] != c / n[0]) || !covered(made, m as usize) || made.flags[m as usize] & WET != 0 || fill[m as usize] >= spill_at - 1e-6 {
+                        break;
+                    }
+                    wanted.push(m as usize);
                 }
+            }
+            for m in wanted {
                 note(made, m, &mut changed, &mut noted);
                 let level = made.top[m] + 1;
                 made.flags[m] = (made.flags[m] | WET | POOL | ROCKY | STREAM) & !(DRAIN | REED);
@@ -782,7 +1112,8 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         let end = path.last().copied().unwrap_or(lip);
         let (ei, ej) = ((end % n[0]) as i64, (end / n[0]) as i64);
         let landed = made.top[end];
-        if !path.is_empty() {
+        let fell = off(made, end);
+        if !path.is_empty() && !fell {
             for dj in -2i64..=2 {
                 for di in -2i64..=2 {
                     let (i, j) = (ei + di, ej + dj);
@@ -800,25 +1131,24 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
                 }
             }
         }
-        // Off the edge at once: the lip at the outline of a lawn whose edge is
-        // a wall or an island's, the fall in the cell beyond it.
-        if path.is_empty() {
-            let Some(out) = around4(lip).flatten().find(|m| !covered(made, *m)) else { continue };
-            let bottom = match foot {
-                // (down the wall to the foot, a cell of white water on it)
-                Some(foot) => foot + 1,
-                // (into the air, ending in spray)
-                None => surface - ISLAND_FALL,
-            };
-            if bottom >= surface {
-                continue;
+        // Off the edge: the lip, or the way down from it, at the outline of
+        // a lawn whose edge is a wall or an island's, the fall in the cell
+        // beyond it.
+        // (From every cell of the water over the sill at the outline, so that the fall is as wide as the river where it goes over: from the lip alone it was a cell wide, a thread off a river eight cells across.)
+        if fell {
+            // (and from the outflow's cells there, which reach it where a channel dug by hand comes to the edge with no sill: from the lip alone the fall was a cell wide)
+            let sources: Vec<usize> = if path.is_empty() { over_sill.into_iter().chain(outflow).collect() } else { vec![end] };
+            for (out, source) in sources.iter().flat_map(|c| around4(*c).flatten().map(move |m| (m, *c))).collect::<Vec<_>>() {
+                if covered(made, out) || bottom >= made.level[source] {
+                    continue;
+                }
+                note(made, out, &mut changed, &mut noted);
+                made.flags[out] = (made.flags[out] | COVERED | WET | POOL | ROCKY | FOAMS | STREAM) & !(DRAIN | REED);
+                made.top[out] = bottom;
+                (made.level[out], made.over[out]) = (bottom + 1, made.level[source]);
+                // (what the cell stands on, the cells under the water: white water at the foot, spray in the air)
+                made.skin[out] = FOAM;
             }
-            note(made, out, &mut changed, &mut noted);
-            made.flags[out] = (made.flags[out] | COVERED | WET | POOL | ROCKY | FOAMS | STREAM) & !(DRAIN | REED);
-            made.top[out] = bottom;
-            (made.level[out], made.over[out]) = (bottom + 1, surface);
-            // (what the cell stands on, the cells under the water: white water at the foot, spray in the air)
-            made.skin[out] = FOAM;
         }
     }
     // The ground round the hollows that was by the lawn's own level (a

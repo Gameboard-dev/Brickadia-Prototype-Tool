@@ -581,7 +581,7 @@ fn one_dot_of_a_form_is_moved_added_and_taken_off() {
     assert_eq!(touched["forms"][0]["added_points"], json!([{ "at": rounded(foot), "pulled_by": [12.0, 0.0, 3.0] }]));
     assert_eq!(state.spec.pull_reach, 6.0);
     let high = state.built.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap();
-    apply(&mut state, "move_pull_point", &json!({ "index": 0, "added_point": 0, "pulled_by": [12, 0, 9] }), || 0.0).unwrap();
+    apply(&mut state, "move_pull_point", &json!({ "index": 0, "added_point": 0, "pulled_by": [12, 0, 15] }), || 0.0).unwrap();
     assert!(state.built.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap() > high, "pushing the touch further did not raise the ground");
     apply(&mut state, "remove_pull_point", &json!({ "index": 0, "added_point": 0 }), || 0.0).unwrap();
     assert!(state.spec.pulls.is_empty());

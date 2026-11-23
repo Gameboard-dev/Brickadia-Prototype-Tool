@@ -70,8 +70,9 @@ fn a_lawn_is_made_a_landscape_and_what_was_made_is_told() {
     assert!(said.get("forms_still_building").is_none() && forms.iter().all(|form| form["still_building"] == false));
     // (a troop of fungi may be a few dozen bricks)
     let built = forms.iter().filter(|form| form["settings"]["form"] == "tree" && form["bricks"].as_u64().is_some_and(|bricks| bricks > 10)).count();
-    // (its raised ponds on: the sixth of its own settings)
-    let raised = forms[0]["settings"]["grass"].as_str().and_then(|grass| grass.split(',').nth(5)) == Some("1");
+    // (its raised ponds on: found by its name in the line)
+    let at = brickloft_core::grass::Grass::FIELDS.iter().position(|f| f.name == "raised").unwrap();
+    let raised = forms[0]["settings"]["grass"].as_str().and_then(|grass| grass.split(',').nth(at)) == Some("1");
     assert!(raised && built == plants.len(), "{built} forms with bricks for {} plants", plants.len());
     // its fall faces the view: the camera's heading, rounded to 5 degrees, kept in the lawn for the next press
     assert!(made["facing"].as_i64().is_some_and(|facing| facing % 5 == 0), "{made}");
@@ -86,45 +87,41 @@ fn a_lawn_is_made_a_landscape_and_what_was_made_is_told() {
 
 /// The user, 2026-11-20: "To make shores and beds have plates, the
 /// minimum river width may be increased." A River width under the
-/// narrowest a plated style builds, asked for over MCP, is set to it
-/// and said why, as `river_set_because`; in Blades it is kept.
+/// narrowest the plates build, asked for over MCP, is set to it and said
+/// why, as `river_set_because`.
 #[test]
-fn a_plated_landscapes_river_too_narrow_is_set_to_a_stud_and_says_why() {
-    let mut state = State::new();
-    let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
-    let made = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape" } }), || 0.0).unwrap());
-    let mut line: Vec<String> = made["forms"][0]["settings"]["grass"].as_str().unwrap().split(',').map(str::to_string).collect();
-    // (River width is the sixteenth number of the line; the style is found by its name)
-    line[15] = "50".into();
-    let blades = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
-    assert_eq!((state.spec.grass.river, blades["forms"][0]["river_set_because"].is_null()), (50, true), "{}", blades["forms"][0]);
-    let style = brickloft_core::grass::Grass::FIELDS.iter().position(|f| f.name == "style").unwrap();
-    line[style] = "plates".into();
-    let plates = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
-    assert_eq!(state.spec.grass.river, brickloft_core::grass::PLATE_RIVER);
-    assert!(plates["forms"][0]["river_set_because"].as_str().is_some_and(|why| why.contains("50%") && why.contains("150%")), "{}", plates["forms"][0]);
-}
-
-/// A plated landscape's Shore width is whole studs: 7 asked is 5 built,
-/// and `shore_set_because` says so; under Blades 7 is 7, with no note.
-#[test]
-fn a_plated_landscapes_shore_is_whole_studs_and_says_why() {
+fn a_landscapes_river_too_narrow_is_set_to_a_stud_and_says_why() {
     let mut state = State::new();
     let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
     let made = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape" } }), || 0.0).unwrap());
     let mut line: Vec<String> = made["forms"][0]["settings"]["grass"].as_str().unwrap().split(',').map(str::to_string).collect();
     let at = |name: &str| brickloft_core::grass::Grass::FIELDS.iter().position(|f| f.name == name).unwrap();
+    line[at("river")] = "50".into();
+    let plates = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
+    assert_eq!(state.spec.grass.river, brickloft_core::grass::PLATE_RIVER);
+    assert!(plates["forms"][0]["river_set_because"].as_str().is_some_and(|why| why.contains("50%") && why.contains("150%")), "{}", plates["forms"][0]);
+}
+
+/// A landscape's Shore width is whole studs: 7 asked is 5 built, and
+/// `shore_set_because` says so; 10 is 10, with no note.
+#[test]
+fn a_landscapes_shore_is_whole_studs_and_says_why() {
+    let mut state = State::new();
+    let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+    let made = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape" } }), || 0.0).unwrap());
+    let mut line: Vec<String> = made["forms"][0]["settings"]["grass"].as_str().unwrap().split(',').map(str::to_string).collect();
+    let at = |name: &str| brickloft_core::grass::Grass::FIELDS.iter().position(|f| f.name == name).unwrap();
+    line[at("shore")] = "10".into();
+    let whole = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
+    assert_eq!((state.spec.grass.shore, whole["forms"][0]["shore_set_because"].is_null()), (10, true), "{}", whole["forms"][0]);
     line[at("shore")] = "7".into();
-    let blades = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
-    assert_eq!((state.spec.grass.shore, blades["forms"][0]["shore_set_because"].is_null()), (7, true), "{}", blades["forms"][0]);
-    line[at("style")] = "plates".into();
     let plates = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
     assert_eq!(state.spec.grass.shore, 5);
     assert!(plates["forms"][0]["shore_set_because"].as_str().is_some_and(|why| why.contains("7 was asked") && why.contains("5 is built")), "{}", plates["forms"][0]);
 }
 
 /// A landscape added at one point is the lawn the editor starts, four
-/// dots 158 by 106 round it (its edge rounded inside them, as the
+/// dots 238 by 158 round it (its edge rounded inside them, as the
 /// editor's lawn starts: see `state::lay_lawn`), and a strip, a line and
 /// a reach, the area it covers. (Read through a save's text before it
 /// was laid, the one point and a form's usual reach were taken for a
@@ -135,7 +132,7 @@ fn a_landscape_added_at_one_point_is_the_lawn_the_editor_starts() {
     apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": [[0.5, 0.5, 0.5]] } }), || 0.0).unwrap();
     let p = &state.spec.points;
     let span = |k: usize| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max) - p.iter().map(|q| q[k]).fold(f64::MAX, f64::min);
-    assert!(p.len() == 4 && state.spec.closed && state.spec.radius == 0.0 && (span(0), span(1)) == (158.0, 106.0), "{p:?}");
+    assert!(p.len() == 4 && state.spec.closed && state.spec.radius == 0.0 && (span(0), span(1)) == (238.0, 158.0), "{p:?}");
     apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": [[-30.5, 0.5, 0.5], [0.5, 0.5, 0.5], [30.5, 0.5, 0.5]], "radius": 20, "protrude": false } }), || 0.0).unwrap();
     let p = &state.spec.points;
     let span = |k: usize| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max) - p.iter().map(|q| q[k]).fold(f64::MAX, f64::min);
