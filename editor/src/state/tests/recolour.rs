@@ -1,0 +1,201 @@
+//! Tests of the changes that leave every brick where it is: the Period
+//! and Colours of stained glass, which recolour the bricks in hand (see
+//! `State::recolour`), and a landscape's Climate, Frozen pond and
+//! Passable and a plant's leaves walked through, which no brick depends
+//! on (see `as_fitted`). None fits a brick or starts a build, and one
+//! Ctrl + Z takes it back the same way.
+
+use super::*;
+use brickloft_core::glass::{Glass, Kind, Pattern, Period, Subject};
+
+/// What the game's file is given of the workspace, brick by brick: its
+/// brick, place, colour, material and what it stops.
+pub(crate) fn exported(state: &State) -> Vec<String> {
+    let bricks = crate::brz::prefab(&state.painted_whole(), &state.forms()).unwrap().bricks;
+    bricks.iter().map(|b| format!("{:?} {:?} {:?} {:?} {} {} {} {} {:?}", b.asset, b.position, b.direction, b.rotation, b.color.r, b.color.g, b.color.b, b.material_intensity, b.collision) + &b.material.to_string()).collect()
+}
+
+/// What is seen of the workspace: each brick's colour, and each form's water.
+pub(crate) fn shown(state: &State) -> (Vec<Option<crate::paint::Rgba>>, Vec<Option<(crate::paint::Rgba, u8)>>) {
+    (state.painted().iter().map(|b| b.1).collect(), state.waters())
+}
+
+/// What the form being edited was built as, to tell whether it has been
+/// fitted again since: its bricks, and the hues its fitting kept (which a
+/// recolour keeps and a build makes anew), or for a form that keeps none
+/// the build itself.
+pub(crate) struct Fitted {
+    bricks: Vec<CellBrick>,
+    by: Result<Arc<brickloft_core::glass::hue::Tints>, Arc<Built>>,
+    shown: (Vec<Option<crate::paint::Rgba>>, Vec<Option<(crate::paint::Rgba, u8)>>),
+    exported: Vec<String>,
+}
+
+impl Fitted {
+    pub(crate) fn of(state: &State) -> Fitted {
+        let by = state.built.tints.clone().ok_or_else(|| state.built.clone());
+        Fitted { bricks: state.built.bricks.clone(), by, shown: shown(state), exported: exported(state) }
+    }
+
+    /// Whether `state`'s form is these bricks, not fitted again: the same
+    /// bricks in the same order, by the same fitting.
+    pub(crate) fn kept_by(&self, state: &State) -> bool {
+        let same = match (&self.by, &state.built.tints) {
+            (Ok(was), Some(now)) => Arc::ptr_eq(was, now),
+            (Err(was), None) => Arc::ptr_eq(was, &state.built),
+            _ => false,
+        };
+        same && state.built.bricks == self.bricks
+    }
+
+    /// That `state` is as these bricks were made for in every way, or else
+    /// otherwise in what is seen (`shows`) and what the game's file is
+    /// given (`writes`), as `what` says.
+    pub(crate) fn told(&self, state: &State, shows: bool, writes: bool, what: &str) {
+        assert_eq!(shown(state) != self.shown, shows, "{what}: what is seen");
+        assert_eq!(exported(state) != self.exported, writes, "{what}: what the game's file is given");
+    }
+}
+
+/// The frames after a change, as a form slow to build has them: a build
+/// would be made behind the window, with a bar. None is made.
+fn built_nothing(state: &mut State, fitted: &Fitted, what: &str) {
+    state.build_ms = 1000.0;
+    state.refresh_behind(|| 0.0);
+    assert!(!state.fitting() && state.jobs().is_empty() && state.build_ms == 1000.0, "{what}: built again");
+    assert!(state.built_as_asked() && fitted.kept_by(state), "{what}: fitted again");
+}
+
+/// `change` made as the panel makes it, and the frames after it: no
+/// brick is fitted or moved and no build begins, and what is seen and
+/// written is otherwise as `shows` and `writes` say. Then one Ctrl + Z,
+/// which puts it all back, building nothing.
+fn changes_no_brick(state: &mut State, change: impl FnOnce(&mut State), shows: bool, writes: bool, what: &str) {
+    state.refresh(|| 0.0);
+    state.record();
+    let fitted = Fitted::of(state);
+    change(state);
+    built_nothing(state, &fitted, what);
+    fitted.told(state, shows, writes, what);
+    state.record();
+    assert!(state.undo(), "{what}: no step to take back");
+    built_nothing(state, &fitted, &format!("{what}, taken back"));
+    fitted.told(state, false, false, &format!("{what}, taken back"));
+}
+
+/// A stained window of coloured pieces (no picture, so that its colours
+/// follow the settings: see `brickloft_core::glass::hue`).
+pub(crate) fn stained_window(pattern: Pattern) -> Spec {
+    let glass = Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern, ..Glass::DEFAULT };
+    Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 30.5, stretch: DVec3::new(1.0, 3.0 / 61.0, 41.0 / 61.0), fill: true, glass: Some(glass), ..Spec::default() }
+}
+
+/// The user, 2026-11-23: "When the edit is a colour change only it
+/// should not require refitting the bricks or rerunning the algorithm,
+/// only recolouring the existing bricks." A stained window's Period and
+/// Colours, random pieces and stripes, recolour the bricks it has.
+#[test]
+fn a_stained_windows_period_and_colours_recolour_its_bricks() {
+    for pattern in [Pattern::Random, Pattern::Striped] {
+        let mut state = State::new();
+        state.load_spec(stained_window(pattern));
+        state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::palette("stained glass"), ..Paint::default() };
+        state.refresh(|| 0.0);
+        assert!(state.built.tints.is_some(), "{pattern:?}: its hues were not kept");
+        let set = |state: &mut State, period: Period, colours: i32| state.spec.glass = Some(Glass { period, colours, ..state.spec.glass.unwrap() });
+        // (stripes go by the count and not the period: the period changes no colour of theirs, and nothing is seen or written otherwise)
+        let striped = pattern == Pattern::Striped;
+        changes_no_brick(&mut state, |s| set(s, Period::Thirteenth, 6), !striped, !striped, &format!("{pattern:?} Period"));
+        changes_no_brick(&mut state, |s| set(s, Period::Mixed, 4), true, true, &format!("{pattern:?} Colours"));
+    }
+}
+
+/// A Period on a stained window joined to the end of a wall, which cuts
+/// it: the window's bricks are recoloured, the join of the two is kept
+/// (it goes by the bricks), and the window is drawn in its new colours,
+/// its cut bricks among them, as a join made afresh draws it. Its drawing
+/// and its cut bricks coloured on the join's thread were kept with the
+/// join, in the old colours, until they were told by its glass (see
+/// `drawing::DrawnBy`).
+#[test]
+fn a_stained_window_joined_to_a_wall_keeps_the_join_and_is_drawn_in_its_new_colours() {
+    let mut state = State::new();
+    state.load_spec(Spec { form: Form::Cube, points: vec![DVec3::new(30.5, 0.5, 20.5)], radius: 10.0, ..Spec::default() });
+    state.refresh(|| 0.0);
+    state.add_form_at(stained_window(Pattern::Random), Some([0; 3]));
+    state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::palette("stained glass"), ..Paint::default() };
+    state.spec.blend = Some(0.0);
+    state.refresh(|| 0.0);
+    assert!(state.built.tints.is_some(), "its hues were not kept");
+    let before = state.painted();
+    let parts = state.joins.borrow().as_ref().unwrap().1.clone();
+    assert!(parts[0].pieces.iter().any(|p| p.loose) && state.painted_of(&|_| true).1[0].is_some(), "the window was not cut, or not drawn on its join's thread");
+    state.spec.glass = Some(Glass { period: Period::Thirteenth, ..state.spec.glass.unwrap() });
+    state.build_ms = 1000.0;
+    state.refresh_behind(|| 0.0);
+    assert!(!state.fitting() && state.built_as_asked());
+    let drawings = state.painted_of(&|_| true).1;
+    let now = state.joins.borrow().as_ref().unwrap().1.clone();
+    assert!(parts.iter().zip(&now).all(|(a, b)| Arc::ptr_eq(a, b)), "the join was put together again for a change of colour");
+    assert!(drawings[0].is_none(), "drawn as it was drawn in its old colours");
+    let painted = state.painted();
+    assert_ne!(painted, before);
+    *state.joins.borrow_mut() = None;
+    assert_eq!(state.painted(), painted, "not drawn as a join made afresh draws it");
+}
+
+/// A landscape's Climate (its ground's colours, on a lawn with no plants
+/// to plant again) and its Frozen pond (the water drawn and written as
+/// ice) change no brick of it, and are not built.
+#[test]
+fn a_landscapes_climate_and_frozen_pond_build_nothing() {
+    use brickloft_core::grass::land::Climate;
+    let mut state = State::new();
+    state.form = Menu::Landscape;
+    state.preset();
+    // (a hollow dug, which water stands in)
+    state.spec.pulls.push((DVec3::new(4.5, 0.5, 0.5), DVec3::new(10.0, 0.0, -8.0)));
+    state.refresh(|| 0.0);
+    assert!(state.built.shades.contains(&brickloft_core::tree::WATER) && state.waters()[0].is_some(), "no pond");
+    changes_no_brick(&mut state, |s| s.set_climate(Climate::Desert), true, true, "Climate");
+    changes_no_brick(&mut state, |s| s.spec.grass.frozen = true, true, true, "Frozen pond");
+    // what is walked through is written to the game's file, and not seen
+    state.spec.grass.coverage = 100;
+    changes_no_brick(&mut state, |s| s.spec.grass.passable = !s.spec.grass.passable, false, true, "Passable");
+}
+
+/// A plant's leaves walked through are written to the game's file, and
+/// change none of its bricks.
+#[test]
+fn a_plants_leaves_walked_through_build_nothing() {
+    let mut state = State::new();
+    state.form = Menu::Plant;
+    state.preset();
+    state.usual_tree(brickloft_core::tree::Kind::Banana);
+    changes_no_brick(&mut state, |s| s.spec.tube = true, false, true, "Leaves walked through");
+}
+
+/// The settings `as_fitted` leaves out change no brick of the form, built
+/// afresh with each: so a form kept under the key without them is the
+/// form with them. A plant in a pot is built by its furniture's code,
+/// which is given the leaves walked through (`tree::Pot::furniture`).
+#[test]
+fn what_no_brick_depends_on_changes_no_brick() {
+    use brickloft_core::grass::land::Climate;
+    use brickloft_core::tree::{Kind, Tree};
+    let mut lawn = State::new();
+    lawn.form = Menu::Landscape;
+    lawn.preset();
+    let lawn = lawn.full_spec();
+    let grass = |climate, frozen, passable| Spec { grass: brickloft_core::grass::Grass { climate, frozen, passable, ..lawn.grass }, ..lawn.clone() };
+    let plants = [Kind::Banana, Kind::FlyAgaric, Kind::Potted, Kind::Basket, Kind::WindowBox, Kind::Trellis].map(|kind| {
+        let (tall, wide) = Tree::usual_size(kind);
+        let spec = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: wide.round(), rise: Some(tall), tree: Tree::of(kind), ..Spec::default() };
+        (spec.clone(), Spec { tube: true, ..spec })
+    });
+    for (one, other) in [(grass(Climate::Temperate, false, true), grass(Climate::Winter, true, false))].into_iter().chain(plants) {
+        assert_eq!(as_fitted(&one), as_fitted(&other));
+        let (a, b) = (build(&one).unwrap(), build(&other).unwrap());
+        assert!(a.bricks == b.bricks && a.shades == b.shades, "{:?} {:?}", one.form, one.tree.kind);
+    }
+}

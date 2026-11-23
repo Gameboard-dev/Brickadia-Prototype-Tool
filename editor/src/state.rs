@@ -930,7 +930,27 @@ type Snapshot = Vec<Placed>;
 
 /// What a join was put together from: each form, where it stands, and
 /// enough of its bricks to tell a build from the one before it.
-type JoinKey = (Spec, [i32; 3], usize, bool);
+type JoinKey = (Spec, [i32; 3], usize, bool, Fitting);
+
+/// Which fitting of a glazed form its bricks are, for a [`JoinKey`] that
+/// leaves out the colours of its glass (see `State::pieces`): the hues
+/// the fitting kept (`Built::tints`), which the build and each recolour
+/// of it share and no other build does. A build of the same form afresh
+/// is the same bricks in another order (`core/tests/recolour.rs` compares
+/// them sorted), which the join's pieces, each the number of a brick of
+/// its form, would not then be. Held, and not its address, so that a build
+/// after this one is let go cannot come at the same address.
+#[derive(Clone, Debug)]
+struct Fitting(Option<Arc<brickloft_core::glass::hue::Tints>>);
+
+impl PartialEq for Fitting {
+    fn eq(&self, other: &Fitting) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        }
+    }
+}
 
 /// Whether the forms of join key `now` are those of `was`, the same but
 /// for some that had no bricks then: a form with none is no part of a
@@ -1090,7 +1110,31 @@ pub fn on_own_grid(spec: &Spec) -> bool {
 /// `rebuild` took it out, so a form cut out of another never matched and
 /// was built again after every undo, redo, open and change from MCP.
 pub(crate) fn as_fitted(spec: &Spec) -> Spec {
-    Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, group: 0, blend: None, carve: false, ..spec.clone() }
+    Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, group: 0, blend: None, carve: false, ..unbuilt(spec) }
+}
+
+/// `spec` with the settings no brick of it depends on set as they start:
+/// a landscape's Climate, Frozen pond and Passable, and a plant's leaves
+/// (or a mushroom's cap) walked through, `tube`. The core reads none of
+/// them in building (a pot's walked through is its furniture's `extra`,
+/// which no pot reads). What does read them reads the form as it is: the
+/// game's file what is walked through and frozen (`brz::stuff_of`), the
+/// view the pond's water (`painting::water_of`), Randomize the climate
+/// (`randomize::planting_of`). Kept in the key, each built the form
+/// again for nothing: a change of Climate or Frozen pond 35 ms for the
+/// lawn 1000 by 800, the tick a whole tree, and an undo of either whatever
+/// the form took to build.
+fn unbuilt(spec: &Spec) -> Spec {
+    let mut spec = spec.clone();
+    match spec.form {
+        Form::Landscape => {
+            let start = brickloft_core::grass::Grass::default();
+            (spec.grass.climate, spec.grass.frozen, spec.grass.passable) = (start.climate, start.frozen, start.passable);
+        }
+        Form::Tree => spec.tube = false,
+        _ => {}
+    }
+    spec
 }
 
 /// [`as_fitted`], held to `most` cells ([`State::most_cells`]): what every
@@ -1550,8 +1594,16 @@ impl State {
     // (the browser puts a join together here, and waits for nothing)
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
     fn pieces(&self, forms: &[Shown], patience_ms: f64) -> Vec<Arc<Part>> {
-        // (less than `as_fitted` strips: the blend and the cut change the join, and so does which grid)
-        let key: Vec<JoinKey> = forms.iter().map(|(built, _, _, place, spec)| (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: join_grid(spec), group: 0, ..(*spec).clone() }, *place, built.bricks.len(), built.unmeasured)).collect();
+        // (less than `as_fitted` strips: the blend and the cut change the join, and so does which grid; and more, the colours of a glass
+        // whose bricks were recoloured for them, since that left the bricks as they were (see `State::recolour`, `Fitting`), and with
+        // them the join: what they colour is drawn again by `drawing::DrawnBy`, as a change of paint is)
+        let key: Vec<JoinKey> = forms
+            .iter()
+            .map(|(built, _, _, place, spec)| {
+                let glass = if built.tints.is_some() { spec.glass.map(brickloft_core::glass::Glass::uncoloured) } else { spec.glass };
+                (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: join_grid(spec), group: 0, glass, ..unbuilt(spec) }, *place, built.bricks.len(), built.unmeasured, Fitting(built.tints.clone()))
+            })
+            .collect();
         // (a stand-in is asked again, since the join it stands in for may have come since; and is waited for only by a caller that must have the join, see `painted_whole`)
         let stand_in = match &*self.joins.borrow() {
             Some((from, parts, false)) if *from == key => return parts.clone(),
@@ -1983,7 +2035,7 @@ impl State {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod studs_tests {
