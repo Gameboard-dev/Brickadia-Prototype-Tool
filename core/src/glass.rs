@@ -203,11 +203,13 @@ impl Glass {
         if self.period == Period::Mixed { 1 + ((stained::mix(self.seed, 0x705e) + key) % self.colours as u64) as u8 } else { self.piece_colour(key) }
     }
 
-    /// The glass with the settings that only colour it, Period and
-    /// Colours, as glass starts: two glazings alike but for those are the
-    /// same bricks in the same places, coloured otherwise (see [`hue`]).
+    /// The glass with the settings that only colour it, Period, Colours
+    /// and Transparency, as glass starts: two glazings alike but for those
+    /// are the same bricks in the same places, coloured otherwise (see
+    /// [`hue`]). Transparency changes no colour number either: it is the
+    /// alpha the editor colours the panes in.
     pub fn uncoloured(self) -> Glass {
-        Glass { period: Glass::DEFAULT.period, colours: Glass::DEFAULT.colours, ..self }
+        Glass { period: Glass::DEFAULT.period, colours: Glass::DEFAULT.colours, transparency: Glass::DEFAULT.transparency, ..self }
     }
 }
 
@@ -263,9 +265,25 @@ pub fn intensity(alpha: u8) -> u8 {
 /// as a colour with alpha and goes out as the same glass. Never 255, which
 /// would be plastic: glass not seen through is 254.
 pub fn alpha_for(intensity: u8) -> u8 {
-    let clear = if CLEARER_AT_HIGHER { intensity.min(10) } else { 10 - intensity.min(10) } as u32;
-    (255 - (clear * 255 + 5) / 10).min(254) as u8
+    let clear = if CLEARER_AT_HIGHER { intensity.min(10) } else { 10 - intensity.min(10) };
+    alpha_clear(clear as i32)
 }
+
+/// An alpha of glass `clear` tenths of the way to clear (0 to 10, see
+/// [`tenths_clear`]), which [`tenths_clear`] takes back to `clear`: the
+/// alpha every pane of a glazed form is coloured in for its
+/// [`Glass::transparency`]. Never 255, which would be plastic.
+pub fn alpha_clear(clear: i32) -> u8 {
+    (255 - (clear.clamp(0, 10) as u32 * 255 + 5) / 10).min(254) as u8
+}
+
+/// How see-through a window's glass starts, [`Glass::transparency`]: 5,
+/// half way between glass not seen through and wholly clear. The panes
+/// were eight tenths clear, the alpha 51 their colour started at, which
+/// the user found too clear in the game (2026-11-23: "they are too
+/// transparent for the game right now"). One number, to change once it
+/// has been seen in the game.
+pub const USUAL_TRANSPARENCY: i32 = 5;
 
 #[test]
 fn every_intensity_comes_back_from_its_alpha() {

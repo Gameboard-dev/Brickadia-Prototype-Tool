@@ -42,6 +42,7 @@ fn a_stained_windows_period_and_colours_recolour_its_bricks_over_mcp() {
     let glass = |spec: &Spec, period: Period, colours: i32| Spec { glass: Some(Glass { period, colours, ..spec.glass.unwrap() }), ..spec.clone() };
     changes_no_brick(&mut state, "glass", |s| glass(s, Period::Fourteenth, 6), true, true);
     changes_no_brick(&mut state, "glass", |s| glass(s, Period::Mixed, 3), true, true);
+    changes_no_brick(&mut state, "glass", |s| Spec { glass: Some(Glass { transparency: 9, ..s.glass.unwrap() }), ..s.clone() }, true, true);
 }
 
 #[test]

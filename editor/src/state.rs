@@ -1114,12 +1114,13 @@ pub(crate) fn as_fitted(spec: &Spec) -> Spec {
 }
 
 /// `spec` with the settings no brick of it depends on set as they start:
-/// a landscape's Climate, Frozen pond and Passable, and a plant's leaves
-/// (or a mushroom's cap) walked through, `tube`. The core reads none of
-/// them in building (a pot's walked through is its furniture's `extra`,
+/// a landscape's Climate, Frozen pond and Passable, a plant's leaves (or
+/// a mushroom's cap) walked through, `tube`, and a window's Transparency.
+/// The core reads none of them in building (a pot's walked through is its furniture's `extra`,
 /// which no pot reads). What does read them reads the form as it is: the
 /// game's file what is walked through and frozen (`brz::stuff_of`), the
-/// view the pond's water (`painting::water_of`), Randomize the climate
+/// view the pond's water (`painting::water_of`) and the panes' alpha
+/// (`painting::glazed`), Randomize the climate
 /// (`randomize::planting_of`). Kept in the key, each built the form
 /// again for nothing: a change of Climate or Frozen pond 35 ms for the
 /// lawn 1000 by 800, the tick a whole tree, and an undo of either whatever
@@ -1133,6 +1134,10 @@ fn unbuilt(spec: &Spec) -> Spec {
         }
         Form::Tree => spec.tube = false,
         _ => {}
+    }
+    // (and how clear a window's panes are, the alpha they are coloured in: see `painting::glazed`)
+    if let Some(glass) = &mut spec.glass {
+        glass.transparency = brickloft_core::glass::USUAL_TRANSPARENCY;
     }
     spec
 }
@@ -1600,8 +1605,9 @@ impl State {
         let key: Vec<JoinKey> = forms
             .iter()
             .map(|(built, _, _, place, spec)| {
-                let glass = if built.tints.is_some() { spec.glass.map(brickloft_core::glass::Glass::uncoloured) } else { spec.glass };
-                (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: join_grid(spec), group: 0, glass, ..unbuilt(spec) }, *place, built.bricks.len(), built.unmeasured, Fitting(built.tints.clone()))
+                let own = unbuilt(spec);
+                let glass = if built.tints.is_some() { own.glass.map(brickloft_core::glass::Glass::uncoloured) } else { own.glass };
+                (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: join_grid(spec), group: 0, glass, ..own }, *place, built.bricks.len(), built.unmeasured, Fitting(built.tints.clone()))
             })
             .collect();
         // (a stand-in is asked again, since the join it stands in for may have come since; and is waited for only by a caller that must have the join, see `painted_whole`)

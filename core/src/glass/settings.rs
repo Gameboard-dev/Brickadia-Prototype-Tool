@@ -16,8 +16,8 @@ settings! {
     /// (`Glass::DEFAULT`): panes 16 each way, a little over half the 30 by
     /// 18 of the user's greenhouse, so that a dome of radius 30 has some
     /// forty of them; posts and rails 2 wide; and hexagons. How see-through
-    /// the panes are is not a setting of the glass but the alpha of the
-    /// panes' colour (see [`intensity`]).
+    /// the panes are is [`Glass::transparency`], one of the game's steps of
+    /// glass for every pane.
     ///
     /// Plain, as glass was before the stained kind. Stained starts with
     /// pieces of 8, half a plain pane, so that a round window of radius 12
@@ -189,6 +189,20 @@ settings! {
             unit: "%",
             help: "How high the two arches under the rose stand. Lower gives the rose more room, and more detail with it. 100: they spring where the main arch does, and the rose is as small as that leaves it. 0: the rose is as wide as the arch, the arches pushed down beneath it, cutting their lancets at the sill in a short window. The arches below them keep their own proportions.",
             mcp: "read for a filled arch glazed in `cathedral` with `lancets` and tall enough for them: how high the two arches under the rose stand, in percent; 100 springs them where the arch does, leaving the rose a third of the arch's half width on a round head, and lower pushes them down to give the rose room, until at 0 the rose is as wide as the arch (its middle on the arch's springing) and is planned with the detail a rose alone of that size has; in a short window the lancets under it may then spring below the sill, which cuts them; the smaller arches further down keep their own proportions",
+        }
+        /// How see-through every pane is, in the game's eleven steps of
+        /// glass ([`tenths_clear`]): 0 glass not seen through, 10 wholly
+        /// clear. The editor colours every pane of plain or stained glass
+        /// in the alpha of this step ([`alpha_clear`]), over its colour's
+        /// own; the lead and the frame stay opaque. It changes no brick
+        /// and no colour number, so a change of it builds nothing (see
+        /// [`Glass::uncoloured`]). The user, 2026-11-23: "there should be a
+        /// slider for transparency for windows because they are too
+        /// transparent for the game right now".
+        transparency: whole(0, 10) = USUAL_TRANSPARENCY => {
+            label: "Transparency",
+            help: "How see-through every pane is, in the game's steps of glass: 0 is glass you cannot see through, 10 wholly clear. It sets every pane of the window at once, over each colour's own alpha; the lead and the frame stay solid.",
+            mcp: "how see-through every pane of plain or stained glass is, in the game's steps of glass: 0 glass not seen through, 10 wholly clear; it sets the alpha every pane is drawn and written with, over each colour's own alpha, and the lead and frame stay opaque; a change of it builds nothing",
         }
     }
 }

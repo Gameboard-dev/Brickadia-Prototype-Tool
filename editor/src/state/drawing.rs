@@ -88,8 +88,10 @@ pub(super) fn cut(form: Shown, brick: &CellBrick, from: Option<usize>, colour: O
     let (axis, back) = grows_along(spec).unwrap_or((paint.axis.min(2), false));
     // (where it was joined from ramps that run on, if it is that brick whole)
     let seams = from.filter(|&n| built.bricks.get(n) == Some(brick)).map(|n| built.seams_of(n)).unwrap_or_default();
+    // (a glazed form's panes in its Transparency's alpha, as `colour_of` gives a brick whole)
+    let (alpha, shade) = (super::painting::pane_alpha(spec), from.and_then(|n| built.shades.get(n).copied()));
     for (piece, colour) in paint.cut_along(brick, lo, hi, axis, back, &seams) {
-        put(piece, colour);
+        put(piece, super::painting::glazed(alpha, shade, colour));
     }
 }
 

@@ -107,20 +107,60 @@ fn a_stained_windows_period_and_colours_recolour_its_bricks() {
         let striped = pattern == Pattern::Striped;
         changes_no_brick(&mut state, |s| set(s, Period::Thirteenth, 6), !striped, !striped, &format!("{pattern:?} Period"));
         changes_no_brick(&mut state, |s| set(s, Period::Mixed, 4), true, true, &format!("{pattern:?} Colours"));
+        changes_no_brick(&mut state, |s| s.spec.glass = Some(Glass { transparency: 8, ..s.spec.glass.unwrap() }), true, true, &format!("{pattern:?} Transparency"));
     }
 }
 
-/// A Period on a stained window joined to the end of a wall, which cuts
-/// it: the window's bricks are recoloured, the join of the two is kept
+/// The user, 2026-11-23: "there should be a slider for transparency for
+/// windows because they are too transparent for the game right now".
+/// Every pane of plain and of stained glass is drawn and written in the
+/// game's step of glass the Transparency says, whatever its colour's own
+/// alpha, and the lead and the frame are solid; a change of it builds
+/// nothing, and is taken back by one Ctrl + Z.
+#[test]
+fn a_windows_transparency_sets_every_pane_and_builds_nothing() {
+    use brickloft_core::glass::{alpha_clear, intensity, FRAME, USUAL_TRANSPARENCY};
+    for kind in [Kind::Plain, Kind::Stained] {
+        let window = stained_window(Pattern::Random);
+        let spec = Spec { glass: Some(Glass { kind, ..window.glass.unwrap() }), ..window };
+        let mut state = State::new();
+        let colours = crate::paint::palette(crate::paint::glass_texture(&spec));
+        state.load_spec(spec);
+        state.paint = Paint { mode: crate::paint::Mode::Pattern, colours, ..Paint::default() };
+        state.refresh(|| 0.0);
+        assert_eq!(state.spec.glass.unwrap().transparency, USUAL_TRANSPARENCY);
+        for step in [USUAL_TRANSPARENCY, 0, 10] {
+            state.spec.glass = Some(Glass { transparency: step, ..state.spec.glass.unwrap() });
+            state.refresh(|| 0.0);
+            let (painted, shades) = (state.painted(), state.built.shades.clone());
+            let world = crate::brz::prefab(&painted, &state.forms()).unwrap();
+            assert_eq!((painted.len(), world.bricks.len()), (shades.len(), shades.len()));
+            for ((brick, written), shade) in painted.iter().zip(&world.bricks).zip(&shades) {
+                let alpha = brick.1.unwrap()[3];
+                if *shade == FRAME {
+                    assert_eq!(alpha, 255, "{kind:?}: the frame or lead seen through");
+                } else {
+                    assert_eq!(alpha, alpha_clear(step), "{kind:?} at {step}: a pane of part {shade}");
+                    assert!(written.material == brdb::assets::materials::GLASS && written.material_intensity == intensity(alpha), "{kind:?} at {step}");
+                }
+            }
+            assert!(shades.iter().any(|s| *s != FRAME) && shades.contains(&FRAME));
+        }
+        changes_no_brick(&mut state, |s| s.spec.glass = Some(Glass { transparency: 2, ..s.spec.glass.unwrap() }), true, true, &format!("{kind:?} Transparency"));
+    }
+}
+
+/// A Period on a stained window joined to a pillar standing through its
+/// middle, which cuts its glass:the window's bricks are recoloured, the join of the two is kept
 /// (it goes by the bricks), and the window is drawn in its new colours,
 /// its cut bricks among them, as a join made afresh draws it. Its drawing
 /// and its cut bricks coloured on the join's thread were kept with the
 /// join, in the old colours, until they were told by its glass (see
 /// `drawing::DrawnBy`).
 #[test]
-fn a_stained_window_joined_to_a_wall_keeps_the_join_and_is_drawn_in_its_new_colours() {
+fn a_stained_window_joined_to_a_pillar_keeps_the_join_and_is_drawn_in_its_new_colours() {
     let mut state = State::new();
-    state.load_spec(Spec { form: Form::Cube, points: vec![DVec3::new(30.5, 0.5, 20.5)], radius: 10.0, ..Spec::default() });
+    state.load_spec(Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 8.0, ..Spec::default() });
     state.refresh(|| 0.0);
     state.add_form_at(stained_window(Pattern::Random), Some([0; 3]));
     state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::palette("stained glass"), ..Paint::default() };
@@ -139,9 +179,9 @@ fn a_stained_window_joined_to_a_wall_keeps_the_join_and_is_drawn_in_its_new_colo
     assert!(parts.iter().zip(&now).all(|(a, b)| Arc::ptr_eq(a, b)), "the join was put together again for a change of colour");
     assert!(drawings[0].is_none(), "drawn as it was drawn in its old colours");
     let painted = state.painted();
-    assert_ne!(painted, before);
+    assert!(painted != before, "not recoloured");
     *state.joins.borrow_mut() = None;
-    assert_eq!(state.painted(), painted, "not drawn as a join made afresh draws it");
+    assert!(state.painted() == painted, "not drawn as a join made afresh draws it");
 }
 
 /// A landscape's Climate (its ground's colours, on a lawn with no plants
