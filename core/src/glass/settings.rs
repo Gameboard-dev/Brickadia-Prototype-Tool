@@ -176,8 +176,8 @@ settings! {
         /// of the filled Arch, not a form of their own (2026-11-22).
         window: word(cathedral::Window, cathedral::WINDOWS) = cathedral::Window::Lancets => {
             label: "Window type",
-            help: "What a Cathedral arched window has below its rose. Lancets: a row of pointed lights under a stone transom, as under a great west rose. Rose: the rose alone, as large as the arch has room for, on glazed ground. A round window is a rose alone.",
-            mcp: "read for a filled arch glazed in `cathedral`: `lancets`, its rose in the head over a row of pointed lancets under a stone transom, or `rose`, the rose alone on glazed ground; a tall arch only (more than 2.2 half widths tall) has room for lancets",
+            help: "What a Cathedral arched window is. Lancets: Gothic tracery, the arch split into two arches and again, a roundel over each two, the rose in the first, pointed lancets the last, joined by the arches' bars with no transom. Rose: the rose alone, as large as the arch has room for, on glazed ground. A round window is a rose alone.",
+            mcp: "read for a filled arch glazed in `cathedral`: `lancets`, Gothic tracery (the arch split in two and again, a roundel over each two, the rose in the first, pointed lancets the last, no transom), or `rose`, the rose alone on glazed ground; a tall arch only (more than 2.2 half widths tall) has room for lancets",
         }
         /// How simple a picture from an image is made (see
         /// [`super::pictorial::colours`] and [`super::pictorial::options`]):

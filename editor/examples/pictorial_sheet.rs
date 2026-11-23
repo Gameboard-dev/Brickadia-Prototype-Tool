@@ -218,7 +218,7 @@ fn main() {
         // came through: each region of the picture between its lines (of at least four least pieces, its main shapes)
         // against the piece of the window most of it is in, as the share both cover of all either covers (IoU)
         let source = spec.picture.source.clone().unwrap();
-        let canvas = Canvas { w: picture.w, h: picture.h, inside: picture.piece.iter().map(|p| *p != OUTSIDE).collect(), outline: Outline::Square, size: design[0].min(design[1]) };
+        let canvas = Canvas { w: picture.w, h: picture.h, inside: picture.piece.iter().map(|p| *p != OUTSIDE).collect(), outline: Outline::Square, size: design[0].min(design[1]), orders: 1 };
         let map = brickloft_core::glass::pictorial::place(&source, &canvas).unwrap();
         let (iw, ih) = (source.image.w, source.image.h);
         let lines = lead_pixels(&source.image);

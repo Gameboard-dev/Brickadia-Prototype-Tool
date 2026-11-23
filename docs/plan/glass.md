@@ -863,11 +863,13 @@ agreed with the user:
    into one copy, the angle taken from the mirror image on the right, so
    the rose is exactly symmetric.
 2. **A grammar** (`Design`): spokes 8, 10, 12, 16 or 24; medallion
-   foiled, rosette or wheel; wheel or petal lights; heads; second ring
+   foiled, rosette or crown (roundels round a boss); wheel or petal lights; heads; second ring
    none, lights (twice the spokes, staggered) or roundels; spandrels glass,
    roundel or trefoil; rim tangent (roundels touching both circles and
    each other, `r = R sin(pi/n) / (1 + sin(pi/n))`, trefoils in the gaps),
-   spaced (roundels on glass) or arcade (small lights, heads outward);
+   chain (large roundels touching both circles, a small one between each
+   two, `G + S = 2 at sin(h/2)`, `S = 0.55 G`) or arcade (small lights,
+   heads outward);
    rim foil 0, 3, 4, 5 or 6. A choice a design cannot show is set to one
    value. In each block of 16 seeds a seed whose design differs from any
    earlier one of the block in fewer than two of the eight choices is
@@ -884,10 +886,25 @@ agreed with the user:
    them, `glass::detail_more` puts the list in the note's tooltip, and
    `glass::detail_note` says plainly that the window is too small and
    which control to set to what for it all ("Set Radius to 144 or
-   more"; the user, 2026-11-23). Inside an opening the glass is cut along circles about the rose
-   (rows of about three quarters of the Piece size), round a foil's
-   centre, down a light's middle where each half reads, with a medallion
-   in a long light; a foil's cusps are glass of their own. A piece with
+   more"; the user, 2026-11-23). Round forms throughout (round 3, the user: "I don't like the
+   equal-size squares in the cathedral window. The whole pattern should
+   use rounded forms even in the middle"): a light is one lancet, nesting
+   a roundel in its head over a smaller lancet (`Nest`: the roundel 3/4
+   of the half width resting on an equilateral head's springing, 0.6 in a
+   semicircle, a trefoil's top lobe) where the light is long enough at
+   any size (`room`, measured without the stone) and the roundel shows;
+   the smaller lancet is a slot glazed with `mosaic` (roundels on a
+   lattice of diamonds three quarters of the Piece size apart, whole ones
+   only, the ground between leaded into concave diamonds where two
+   corners are whole roundels, the rest one piece); a petal holds a
+   roundel touching both sides; a twin head is used only where its
+   lights are longer than twice their width (measured without stone),
+   else a pointed head with a roundel. Nothing is cut across in rows. A
+   foil's cusps are glass of their own. Test:
+   `no_piece_of_a_cathedral_window_is_a_near_rectangle` samples the
+   drawing four to a cell and finds no piece filling 85 per cent of its
+   least rectangle with all four corners reached (seen to fail with rows
+   restored). A piece with
    fewer than 3 cells clear of other pieces is made stone
    (`stone_slivers`). A round rose reaches the window's rim, which is its
    outer stone.
@@ -932,15 +949,36 @@ the other subjects are to follow. Sketches beside their bricks (and the
 editor's renders, given a folder of them):
 `editor/examples/cathedral_sketches.rs`.
 
-On a tall filled arch the rose is in the head over a row of lancets
-(Window type, `window`, `lancets` or `rose`), 2 to 4 of them or the
-spokes' half or third, as many as are 20 cells across where there is
-room, under a stone transom, two stones of mullion between: cathedral
-windows are types of the filled Arch, not a form. Each lancet has an
-equilateral pointed head and, once 14 across inside its mullions, a
-border inside a lead, a roundel or trefoil in its head, and a column of
-medallions touching the border, a roundel with a jewel and a quatrefoil
-in turn, two colours in turn, on a ground cut between them.
+On a tall filled arch (Window type `lancets`) the window is recursive
+geometric tracery (`Tracery`; Havemann and Fellner 2004), as the user
+asked of a real Gothic window: "the two 'parts' form mini-arches which
+further divide into more arches with their own circles at the top, in a
+recursive pattern". The arch (`Arch`, fitted to the canvas through its
+top and the row half as wide, `arch_of`) splits into two like arches on
+its springing, touching at its middle, and again, while each lancet is
+13 cells across or more, up to eight; over each two a roundel touching
+both their heads and the arch, `rho = (R^2 - a^2)/(2(R + R/2))` with
+`a = R - w`; the rose (planned at that roundel's size) in the first, a
+crown of roundels or a quatrefoil in the later ones; the spandrels left
+are curved triangles of glass; bars of two stones at the first split,
+one below; no transom. A lancet has a border and the mosaic. `Slot` and
+`cathedral::slots` give each lancet's region (its arch, border and sill
+in the canvas's cells, `contains`) for a Pictorial picture to fill, one
+scene across them all or one each; the rose's lights are slots in the
+drawing (the smaller lancet under each roundel) but not yet in the list.
+`window = rose` is the rose alone on a field of roundels on a lattice of
+triangles, the ground between leaded into curved triangles.
+
+Thickness (round 3, the user: "increasing thickness, for a stained glass
+window should lead to a 'stepped' tracing"): `forms::orders` is the
+slices standing proud of the glass each side (1 at the usual depth 3);
+`Canvas::orders` widens the Cathedral's stone by half a cell each side
+per order past the first, and `windowed` lays the `k`th slice out with
+the lead's layer at `dark + (k - 1) / 2`, so each slice out holds half a
+cell less of the stone and lead each side, in ramps. The window's own
+frame (the form's band outside the face) is not stepped yet, nor Plain
+glass (it has no lead layer). Test:
+`a_thick_cathedral_windows_tracery_steps_back_in_orders`.
 
 The original **Rose**'s blue ground was squares and rings (as at
 43a60bb); the user: "They should be voronoi segments. The symmetrical

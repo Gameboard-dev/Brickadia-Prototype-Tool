@@ -1146,7 +1146,7 @@ mod tests {
     }
 
     fn canvas(w: usize, h: usize) -> Canvas {
-        Canvas { w, h, inside: vec![true; w * h], outline: Outline::Square, size: w.min(h) as i32 }
+        Canvas { w, h, inside: vec![true; w * h], outline: Outline::Square, size: w.min(h) as i32, orders: 1 }
     }
 
     const OPTIONS: Options = Options { lead: 1.0, least: 3.0, tolerance: 0.6 };

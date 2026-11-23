@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 fn disc(r: usize) -> Canvas {
     let w = 2 * r;
     let inside = (0..w * w).map(|i| { let (x, y) = ((i % w) as f64 + 0.5 - r as f64, (i / w) as f64 + 0.5 - r as f64); x * x + y * y < (r * r) as f64 }).collect();
-    Canvas { w, h: w, inside, outline: Outline::Round, size: w as i32 + 4 }
+    Canvas { w, h: w, inside, outline: Outline::Round, size: w as i32 + 4, orders: 1 }
 }
 
 /// A round-headed lancet `w` across and `h` tall, as an arched window's face.
@@ -19,7 +19,7 @@ fn lancet(w: usize, h: usize) -> Canvas {
     let r = w as f64 / 2.0;
     let spring = h as f64 - r;
     let inside = (0..w * h).map(|i| { let (x, y) = ((i % w) as f64 + 0.5 - r, (i / w) as f64 + 0.5); y < spring || x * x + (y - spring).powi(2) < r * r }).collect();
-    Canvas { w, h, inside, outline: Outline::Arched, size: w as i32 + 4 }
+    Canvas { w, h, inside, outline: Outline::Arched, size: w as i32 + 4, orders: 1 }
 }
 
 fn stained_glass(period: Period) -> Glass {
@@ -625,4 +625,32 @@ fn a_cathedral_windows_bricks_are_as_dark_as_its_sketch() {
             assert!((bricks - sketch).abs() <= 0.04 && sketch < 0.4, "seed {seed} radius {r}: bricks {bricks:.3}, sketch {sketch:.3}");
         }
     }
+}
+
+/// A thick cathedral window's tracery is built in stepped orders (the
+/// user, 2026-11-23: "increasing thickness, for a stained glass window
+/// should lead to a 'stepped' tracing"): 7 deep, its stone and lead
+/// stand in three orders each side of the glass, each slice out from the
+/// glass holding less of them than the one inside it, the first as much
+/// as a window 3 deep has round its glass at most; and its bricks still
+/// share no cell.
+#[test]
+fn a_thick_cathedral_windows_tracery_steps_back_in_orders() {
+    let spec = Spec { depth: 7, ..round_window(40.0, Subject::Cathedral) };
+    let built = build_with(&spec, true, crate::par::Threads::ONE).unwrap();
+    let _ = cells(&built);
+    // (the window lies across y, plane 1: its slices are the y of each cell of lead and stone)
+    let mut per: HashMap<i32, usize> = HashMap::new();
+    for (brick, shade) in built.bricks.iter().zip(&built.shades) {
+        if *shade == FRAME {
+            for cell in brick.cells() {
+                *per.entry(cell[1]).or_default() += 1;
+            }
+        }
+    }
+    let mut slices: Vec<(i32, usize)> = per.into_iter().collect();
+    slices.sort_unstable();
+    assert_eq!(slices.len(), 7, "{slices:?}");
+    let n: Vec<usize> = slices.iter().map(|s| s.1).collect();
+    assert!(n[0] < n[1] && n[1] < n[2] && n[6] < n[5] && n[5] < n[4], "{n:?} cells of lead and stone by slice");
 }
