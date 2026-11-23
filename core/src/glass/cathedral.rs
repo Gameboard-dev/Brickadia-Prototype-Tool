@@ -542,7 +542,9 @@ pub fn plan(design: &Design, radius: f64, stone: f64) -> Plan {
             }
             if head == Head::Trefoil && w < LEAST_OPENING {
                 ring.kind = Kind::Lights(Head::Round);
-                missing.push("trefoil heads");
+                if !missing.contains(&"trefoil heads") {
+                    missing.push("trefoil heads");
+                }
             }
         }
         if matches!(ring.spandrel, Spandrel::Roundel | Spandrel::Foiled) {
@@ -1287,7 +1289,7 @@ pub fn slots(canvas: &Canvas, glass: &super::Glass) -> Vec<Slot> {
     if canvas.outline != Outline::Arched || place.tall <= 2.2 || glass.window != Window::Lancets {
         return Vec::new();
     }
-    let s = stone(glass.lead);
+    let s = stone(glass.lead) + (canvas.orders.max(1) - 1) as f64;
     Tracery::of(arch_of(canvas, &place), &Design::of(glass.seed), s, glass.piece.max(4) as f64).slots(place.centre, place.bottom)
 }
 
@@ -1297,7 +1299,8 @@ pub fn slots(canvas: &Canvas, glass: &super::Glass) -> Vec<Slot> {
 /// glazed ground, as `window` says.
 pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Drawn {
     let (w, h) = (canvas.w, canvas.h);
-    let s = stone(glass.lead);
+    // (half a cell more stone each side for each order past the first: see `Canvas::orders`)
+    let s = stone(glass.lead) + (canvas.orders.max(1) - 1) as f64;
     let piece = glass.piece.max(4) as f64;
     let design = Design::of(glass.seed);
     let nominal = reach(canvas.outline, canvas.size, glass.lead);

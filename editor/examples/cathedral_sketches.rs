@@ -233,6 +233,7 @@ fn main() {
     for seed in [1u64, 2, 3, 4, 5, 6] {
         let (drawn, _, _, _) = compare(&round(seed, 40.0), TILE, &|_, _| true);
         save(&format!("{dir}/seed-{seed}-r40.png"), TILE, TILE, &drawn);
+        beside(dir, renders, &format!("seed-{seed}-r40"), &drawn);
         println!("seed {seed}: design {:?}", brickloft_core::glass::cathedral::Design::of(seed));
         tiles.push(drawn);
     }
@@ -262,6 +263,9 @@ fn main() {
     // (one seed small and large)
     for r in [16usize, 90] {
         let (drawn, _, _, _) = compare(&round(1, r as f64), TILE, &|_, _| true);
+        if r == 16 {
+            beside(dir, renders, "seed-1-r16", &drawn);
+        }
         tiles.push(drawn);
     }
     // (the arch's tracery beside the reference of recursive tracery, if given: two sizes, each inside its frame,
@@ -280,6 +284,14 @@ fn main() {
         if half == 36.0 {
             tiles.push(built);
         }
+    }
+    // (thick windows, 7 deep: the tracery in three orders, its stone a cell wider each side for each past the first)
+    for (spec, name) in [(Spec { depth: 7, ..round(1, 40.0) }, "seed-1-r40-thick"), (Spec { depth: 7, ..arched(5, 36.0) }, "seed-5-arch-thick")] {
+        let (drawn, built, _, _) = compare(&spec, TILE, &|_, _| true);
+        let (sw, out) = pair(&drawn, &built);
+        save(&format!("{dir}/pair-{name}.png"), sw, TILE, &out);
+        beside(dir, renders, name, &drawn);
+        tiles.push(drawn);
     }
     // (three tiles to a row, a gutter of 8 between)
     let (cols, gutter) = (3, 8);
