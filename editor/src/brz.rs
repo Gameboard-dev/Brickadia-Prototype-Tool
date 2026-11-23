@@ -1095,7 +1095,7 @@ mod tests {
         let cells = |b: &CellBrick| -> Vec<[i32; 3]> { (0..b.ext[2]).flat_map(|z| (0..b.ext[1]).flat_map(move |y| (0..b.ext[0]).map(move |x| [b.min[0] + x, b.min[1] + y, b.min[2] + z]))).collect() };
         let usual = Furniture::usual_size(Piece::FourPoster);
         let small = [10.0, 30.0, 18.0];
-        for choice in 1..=4 {
+        for choice in 1..=5 {
             let curtained = Furniture { choice, extra: true, ..Furniture::of(Piece::FourPoster) };
             let bare = Furniture { extra: false, ..curtained };
             for size in [usual, small] {
@@ -1119,7 +1119,7 @@ mod tests {
                     // (curtains on a bed large enough for them; a valance on any but the Elizabethan as large; and on a small one only a half tester's cloth overhead)
                     let (least, most) = match (size == small, furniture.extra, choice) {
                         (false, true, _) => (20, usize::MAX),
-                        (false, false, 1) | (true, _, 1 | 2 | 4) => (0, 0),
+                        (false, false, 1 | 5) | (true, _, 1 | 2 | 4 | 5) => (0, 0),
                         _ => (1, usize::MAX),
                     };
                     assert!((least..=most).contains(&hung) && bed >= 3, "design {choice} at {size:?}, curtains {}: {hung} bricks of hanging cloth, {bed} of the bed's", furniture.extra);

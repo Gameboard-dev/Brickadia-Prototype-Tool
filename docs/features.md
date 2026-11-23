@@ -1916,7 +1916,7 @@ three settings of its own under its own names.
 | Tables | dining table, coffee table, side table, desk | square, tapered, turned or round legs, a trestle or a pedestal; a rectangular or round top; stretchers, a shelf or a drawer; a desk's drawers. A coffee table's top is a pane of glass in a wooden frame, and its legs are round unless another leg is chosen |
 | Seating | chair, bench, bar stool, sofa | a back of slats, a ladder, a panel or spindles; a cushion; arms; a bar stool's pedestal or four legs, and a low back; a sofa's seats (one is an armchair); square or rolled arms; legs or a skirt |
 | Lights | lamp, chandelier, wall sconce, Tiffany lamp | a drum, cone or globe shade; a chandelier's design and arms; a Tiffany lamp's shade and glass; **Lights shine in the game**. A lamp 24 microbricks tall or more is a standard lamp, and a chandelier under 10 across or 8 tall a single shade on a rod |
-| Beds | bed, four-poster bed | a panel, slatted or railed headboard; one or two pillows; a footboard; a four-poster's design, posts and curtains |
+| Beds | bed, four-poster bed | a bed's design: a panel, slatted or railed headboard, or a platform, upholstered, sleigh or metal-frame bed; one or two pillows; a footboard; a four-poster's design, posts and curtains |
 | Pictures | framed painting, framed portrait | the subject; what the sitter wears; a mount |
 | Stairs | staircase | straight, dog-leg, L-shaped or spiral; the riser; balusters, a hand rail and newels |
 
@@ -1948,11 +1948,22 @@ chandelier hangs at head height. With **Lights shine in the game** a
 chandelier carries 8 lights under 40 microbricks across, 16 under 80 and
 24 from 80, spread evenly over its flames; the other flames glow.
 
+A **bed**'s **Design** is a classic bed with a panel, slatted or railed
+headboard, or one of four modern beds: Platform (a low wide base on a
+plinth set back out of sight, the mattress set in so the base shows round
+it, and a plain board behind), Upholstered (a padded base on short legs
+and a tall padded headboard in upright channels), Sleigh (a head and a
+lower foot that curve out as they rise, on solid sides) or Metal frame
+(thin posts, rails and spindles, in the game's metal). The seed picks
+among the classic three, so a bed saved with its design left to the seed
+is built as before.
+
 A **four-poster bed** is the plain bed between four posts with a tester
 over it: Elizabethan (a wooden tester with coffers, a panelled headboard
 to the top, and foot posts with a carved bulb), Full tester (rails and a
 swagged valance), Half tester (a canopy over the head only, with no foot
-posts) or Canopy (arched rails and swags). **Posts** are turned, reeded
+posts), Canopy (arched rails and swags) or Modern (thin square posts and a
+plain frame of rails, with no valance). **Posts** are turned, reeded
 from 8 microbricks thick, or square. **Curtains** hang in panels about
 12 microbricks wide side by side along each side, each gathered by its
 own tie and flaring to the floor, with a headcloth; the valance's swags
