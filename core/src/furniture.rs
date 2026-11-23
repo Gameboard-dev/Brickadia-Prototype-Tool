@@ -1043,6 +1043,12 @@ pub struct Model {
     /// `bricks`: a lamp's bulb, each flame of a chandelier. No more than
     /// [`MOST_LIGHTS`] of them.
     pub lamps: Vec<usize>,
+    /// Which bricks are hanging cloth, by their place in `bricks`: a
+    /// four-poster's curtains, valance and tassels, a half tester's cloth
+    /// and the curtain behind the head. The game is told a player walks
+    /// through them (`editor/src/brz.rs`); the bed's own blanket, sheet
+    /// and pillows are of the same colours and are not among them.
+    pub drapes: Vec<usize>,
     lo: [i32; 3],
     hi: [i32; 3],
     index: OnceLock<Index>,
@@ -1070,12 +1076,13 @@ impl Model {
         let mut lay = Lay { bricks: Vec::new(), shades: Vec::new(), longest: longest.max(1) };
         let mut count = Count::default();
         let mut lamps = Vec::new();
+        let mut drapes = Vec::new();
         let mut grown = (0.0, 0.0, 0.0);
         if f.kind == Kind::Bookcase {
             count = bookcase(f, lo, hi, &mut lay)?;
         } else {
             let f = f.clamped();
-            let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, lamps: Vec::new(), grown: (0.0, 0.0, 0.0), refused: None };
+            let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, lamps: Vec::new(), drapes: Vec::new(), grown: (0.0, 0.0, 0.0), refused: None };
             match f.kind {
                 Kind::Cupboard | Kind::Drawers => storage::cupboard(&mut room, f.kind),
                 Kind::Dining | Kind::Coffee | Kind::Side | Kind::Desk => tables::table(&mut room, f.kind),
@@ -1102,10 +1109,11 @@ impl Model {
             grown = room.grown;
             lamps = room.lamps;
             lamps.truncate(MOST_LIGHTS);
+            drapes = room.drapes;
         }
         // (a fitted plant's volume is its shape's, as any fitted form's is, and the rest is its bricks')
         let volume = lay.bricks.iter().map(CellBrick::volume).sum::<f64>() - grown.2 + grown.0;
-        Ok(Model { bricks: lay.bricks, shades: lay.shades, volume, error: grown.1, count, lamps, lo, hi, index: OnceLock::new() })
+        Ok(Model { bricks: lay.bricks, shades: lay.shades, volume, error: grown.1, count, lamps, drapes, lo, hi, index: OnceLock::new() })
     }
 
     /// The box it fills: its low corner and its high one.

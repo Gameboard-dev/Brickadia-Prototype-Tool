@@ -1956,7 +1956,8 @@ posts) or Canopy (arched rails and swags). **Posts** are turned, reeded
 from 8 microbricks thick, or square. **Curtains** hang in panels about
 12 microbricks wide side by side along each side, each gathered by its
 own tie and flaring to the floor, with a headcloth; the valance's swags
-are as long as a panel. A longer bed has more panels and more swags, not
+are as long as a panel. The curtains and valance can be walked through
+in the game; the blanket, pillows and woodwork are solid. A longer bed has more panels and more swags, not
 wider ones, and a wider bed more pillows: as many as fit at 12
 microbricks and a gap of one (the plain bed's **Pillows** at "As its
 width has it" goes by the same rule, so a bed 26 to 28 wide now has one,

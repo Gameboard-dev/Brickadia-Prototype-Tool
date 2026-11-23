@@ -14,6 +14,8 @@ pub(super) struct Room<'a> {
     pub f: Furniture,
     /// the bricks that carry a light in the game (see `Model::lamps`), by their place in `lay`
     pub lamps: Vec<usize>,
+    /// the bricks of hanging cloth (see `Model::drapes`), by their place in `lay`
+    pub drapes: Vec<usize>,
     /// for a plant fitted into the piece (see `pots::grow`): the volume of its shape, the volume where its bricks disagree with it, and the volume of its bricks
     pub grown: (f64, f64, f64),
     /// why the piece cannot be built, if it cannot: too many cells drawn (see `cells::MOST_CELLS`)

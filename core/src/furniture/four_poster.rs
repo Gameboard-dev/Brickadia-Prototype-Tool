@@ -343,7 +343,14 @@ pub(super) fn four_poster(r: &mut Room) {
             hang(&mut c, (1, lo[1]), x0, x1 - x0, hem_z);
         }
     }
+    // The cloth hung here (curtains, valance, tassels, a half tester's
+    // cloth, the curtain behind the head) is walked through in the game
+    // (the user, 2026-11-23). It is every brick of the two cloth colours
+    // laid from these cells: the bed's blanket, sheet and pillows, of the
+    // same colours, were laid before them by `bed::bed` and stay solid.
+    let start = r.lay.bricks.len();
     c.lay(r);
+    r.drapes.extend((start..r.lay.bricks.len()).filter(|n| matches!(r.lay.shades[*n], FABRIC | ACCENT)));
 }
 
 /// How wide a curtain panel is, about, in cells: half a metre at furniture
