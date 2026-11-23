@@ -23,7 +23,8 @@
 //!   cloth swagged between the posts.
 //! - **Modern:** thin square posts, one cell or two, a plain frame of rails
 //!   one cell square and no valance; the bed under it has no footboard.
-//!   Chosen only: the seed picks among the four above.
+//!
+//! The seed picks among all five.
 //!
 //! Its parts other than the bed are drawn as cells (`cells`), kept out of
 //! the bed's own box. Curtains hang in the planes of the posts, outside
@@ -43,7 +44,7 @@ pub(super) enum Design {
     HalfTester,
     Canopy,
     /// thin square posts and a plain frame of rails, with no valance (the
-    /// user, 2026-11-23: more modern variations); chosen, never the seed's
+    /// user, 2026-11-23: more modern variations)
     Modern,
 }
 
@@ -55,11 +56,8 @@ pub(super) enum Posts {
 }
 
 pub(super) fn design(f: &super::Furniture) -> Design {
-    // (the seed picks among the first four, as before the modern one came, so that a saved bed is built as it was)
-    if f.choice == 5 {
-        return Design::Modern;
-    }
-    [Design::Elizabethan, Design::FullTester, Design::HalfTester, Design::Canopy][picked(f.choice, 4, f.seed, 0xBED4_9057_E125_0A11)]
+    // (the seed picks among all five, the modern one included: the user, 2026-11-23, "the seed should include the new designs")
+    [Design::Elizabethan, Design::FullTester, Design::HalfTester, Design::Canopy, Design::Modern][picked(f.choice, 5, f.seed, 0xBED4_9057_E125_0A11)]
 }
 
 pub(super) fn posts(f: &super::Furniture) -> Posts {
@@ -320,8 +318,18 @@ pub(super) fn four_poster(r: &mut Room) {
         let tie = lo[2] + share(h, 0.45, 2, h - 4);
         let thick = 2.min(s);
         let hang = |c: &mut Cells, plane: (usize, i32), from: i32, long: i32, top: i32| {
+            // (across the foot, an even number of panels over an odd width cannot be the same from each
+            // side, so the middle two part there by a cell, as bed curtains part: the user asked, 2026-11-23,
+            // that every bed be its own mirror image at odd widths and even)
+            let mut list = panels(long);
+            let parting = plane.0 == 1 && long % 2 == 1 && list.len() % 2 == 0;
+            if parting {
+                list = super::shared(long - 1, list.len() as i32, false);
+            }
+            let half = list.len() / 2;
             let mut at = from;
-            for wide in panels(long) {
+            for (i, wide) in list.into_iter().enumerate() {
+                at += (parting && i == half) as i32;
                 let waist = (wide / 4).max(1) as f64;
                 for z in lo[2]..top {
                     // (full a little below the tester, as cloth gathered at a point falls: the square root of the way up from the tie)

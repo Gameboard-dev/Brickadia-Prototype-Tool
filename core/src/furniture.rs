@@ -410,7 +410,9 @@ fn mask_of(keep: impl Fn(u8, u8, u8) -> bool) -> u8 {
 
 /// `total` cells shared among `n` parts as evenly as whole cells allow.
 /// Where they cannot be equal, the parts that are a cell larger are the
-/// first ones if `first`, and otherwise those nearest the middle.
+/// first ones if `first`, and otherwise those nearest the middle, in
+/// pairs either side of it: the same from each side but where an even
+/// number of parts have an odd number of cells over, which cannot be.
 ///
 /// The first are the lowest openings of a bookcase, which is where its
 /// tall books go. The middle is for its bays: a wider bay at one end only
@@ -421,6 +423,12 @@ fn shared(total: i32, n: i32, first: bool) -> Vec<i32> {
     let mut order: Vec<i32> = (0..n).collect();
     if !first {
         order.sort_by_key(|i| ((2 * i - (n - 1)).abs(), *i));
+        // (the rest go in pairs, one each side of the middle, so an odd number's middle part takes a
+        // cell only when an odd number are over: taking it for an even number split the last pair,
+        // and the parts were not the same from each side, which they can be)
+        if n % 2 == 1 && over % 2 == 0 {
+            order.remove(0);
+        }
     }
     let mut parts = vec![each; n as usize];
     for i in order.into_iter().take(over as usize) {

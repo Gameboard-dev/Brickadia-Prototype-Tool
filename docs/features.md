@@ -2006,10 +2006,9 @@ headboard, or one of four modern beds: Platform (a low wide base on a
 plinth set back out of sight, the mattress set in so the base shows round
 it, and a plain board behind), Upholstered (a padded base on short legs
 and a tall padded headboard in upright channels), Sleigh (a head and a
-lower foot that curve out as they rise, on solid sides) or Metal frame
-(thin posts, rails and spindles, in the game's metal). The seed picks
-among the classic three, so a bed saved with its design left to the seed
-is built as before.
+lower foot that curve out in ramps as they rise, on solid sides) or Metal
+frame (thin posts, rails and spindles, in the game's metal). The seed
+picks among all seven, and a four-poster's among all five.
 
 A **four-poster bed** is the plain bed between four posts with a tester
 over it: Elizabethan (a wooden tester with coffers, a panelled headboard
@@ -2020,7 +2019,9 @@ plain frame of rails, with no valance). **Posts** are turned, reeded
 from 8 microbricks thick, or square. **Curtains** hang in panels about
 12 microbricks wide side by side along each side, each gathered by its
 own tie and flaring to the floor, with a headcloth; the valance's swags
-are as long as a panel. The curtains and valance can be walked through
+are as long as a panel. Where an even number of panels hang across an
+odd width at the foot, the middle two part by a microbrick, so that the
+bed is its own mirror image. The curtains and valance can be walked through
 in the game; the blanket, pillows and woodwork are solid. A longer bed has more panels and more swags, not
 wider ones, and a wider bed more pillows: as many as fit at 12
 microbricks and a gap of one (the plain bed's **Pillows** at "As its

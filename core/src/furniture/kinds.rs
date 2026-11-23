@@ -194,8 +194,10 @@ impl Set {
                 }
             }
             Kind::Bed => {
-                if (1..=3).contains(&f.choice) {
-                    set.back = [Back::Panel, Back::Slats, Back::Ladder][pick(f.choice).min(2)];
+                // (the design asked for or the seed's: see `bed::chosen`; a classic bed's headboard is the first three)
+                let design = super::bed::chosen(f);
+                if (1..=3).contains(&design) {
+                    set.back = [Back::Panel, Back::Slats, Back::Ladder][pick(design)];
                 }
             }
             // (a plant in a pot reads its settings itself: see `pots` and `trellis`)

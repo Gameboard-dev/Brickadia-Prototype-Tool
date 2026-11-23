@@ -211,15 +211,22 @@ pub(super) fn back(r: &mut Room, x: (i32, i32), y: i32, z: (i32, i32), kind: Bac
     let rail = (tall / 6).clamp(1, 3) + (heavy && tall >= 10) as i32;
     // (how far above the seat the lowest member is: a gap to sit back into)
     let gap = if tall >= 5 { (tall / 5).max(1) } else { 0 };
-    // upright members a cell wide with gaps between, as many as leave each gap a cell at least
+    // upright members a cell wide with gaps between, as many as leave each gap a cell at least,
+    // and the same from each side: an odd number of them across an even width cannot be, so one
+    // fewer there, and a lone one there two cells wide (the user, 2026-11-23: a bed's slatted
+    // headboard was lopsided at an odd width, its gaps' odd cells at one side)
     let uprights = |r: &mut Room, z: (i32, i32), most: i32| {
-        let n = ((wide - 1) / 2).clamp(1, most);
-        let gaps = shared(wide - n, n + 1, false);
+        let mut n = ((wide - 1) / 2).clamp(1, most);
+        let mut one = 1;
+        if n % 2 == 1 && wide % 2 == 0 {
+            if n > 1 { n -= 1 } else { one = 2.min(wide) }
+        }
+        let gaps = shared(wide - n * one, n + 1, false);
         let mut at = x.0;
         for gap in &gaps[..n as usize] {
             at += gap;
-            r.block([at, y, z.0], [at + 1, y + 1, z.1], shade);
-            at += 1;
+            r.block([at, y, z.0], [at + one, y + 1, z.1], shade);
+            at += one;
         }
     };
     match kind {

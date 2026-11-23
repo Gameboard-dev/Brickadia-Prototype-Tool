@@ -5,12 +5,15 @@
 //! designs (the user, 2026-11-23: "add more variations to the bed i.e.,
 //! more modern variations") follow them in the same list: a low platform,
 //! an upholstered bed, a sleigh bed and a metal frame. The seed picks
-//! only among the classic three, as it did before these came, so that a
-//! bed saved with its headboard left to the seed is built as it was.
+//! among all seven (the user, 2026-11-23: "the seed should include the
+//! new designs"); a bed saved with its design left to the seed may build
+//! as another design than it did, which the user accepts ("don't
+//! sacrifice cleaning up the codebase for the sake of compatibility with
+//! older save formats").
 
 use super::parts::{back, share, Room};
 use super::kinds::Back;
-use super::{shared, Kind, ACCENT, FABRIC, LINEN, METAL, PANEL, WOOD};
+use super::{mask_of, shared, Kind, ACCENT, FABRIC, LINEN, METAL, PANEL, WOOD};
 
 /// What a bed is beyond its headboard: see the module's note.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,15 +25,24 @@ pub(super) enum Design {
     Metal,
 }
 
+/// Which of a bed's seven **Design** choices it is, from 1 as the panel
+/// numbers them: the one asked for, or the seed's pick among all seven.
+pub(super) fn chosen(f: &super::Furniture) -> i32 {
+    super::kinds::picked(f.choice, 7, f.seed, 0xBED0_DE51_6A7C_3E19) as i32 + 1
+}
+
 /// A bed's design: the fourth to seventh of its **Design** choices, and
-/// otherwise (a panel, slats or rails, or the seed's) the classic. A
-/// four-poster's own bed is always the classic: its choice is its design.
+/// otherwise (a panel, slats or rails) the classic. A four-poster's own
+/// bed is always the classic: its choice is its design.
 pub(super) fn design(f: &super::Furniture) -> Design {
-    match (f.kind, f.choice) {
-        (Kind::Bed, 4) => Design::Platform,
-        (Kind::Bed, 5) => Design::Upholstered,
-        (Kind::Bed, 6) => Design::Sleigh,
-        (Kind::Bed, 7) => Design::Metal,
+    if f.kind != Kind::Bed {
+        return Design::Classic;
+    }
+    match chosen(f) {
+        4 => Design::Platform,
+        5 => Design::Upholstered,
+        6 => Design::Sleigh,
+        7 => Design::Metal,
         _ => Design::Classic,
     }
 }
@@ -169,28 +181,9 @@ fn sleigh(r: &mut Room) {
     let base = lo[2] + share(h, 0.2, 2, 5);
     let top = base + share(h, 0.2, 2, 6).min(hi[2] - base - 2).max(1);
     let foot_top = (top + share(h, 0.2, 2, 6)).min(hi[2]);
-    // (how much further out a board's row at `z` is than its foot: a
-    // parabola from the mattress's top up, each step less than the board
-    // is thick, so that each row meets the one under it face to face; a
-    // board one cell thick stands upright)
-    let curve = |z: i32, up: i32, under: i32| -> i32 {
-        if z < top || up <= top {
-            return 0;
-        }
-        let t = (z - top + 1) as f64 / (up - top) as f64;
-        ((lean as f64 * t * t).round() as i32).min(under + thick - 1)
-    };
     let (head_in, foot_in) = (hi[1] - lean - thick, lo[1] + lean + thick);
-    let mut out = 0;
-    for z in lo[2]..hi[2] {
-        out = curve(z, hi[2], out);
-        r.block([lo[0], head_in + out, z], [hi[0], head_in + out + thick, z + 1], WOOD);
-    }
-    out = 0;
-    for z in lo[2]..foot_top {
-        out = curve(z, foot_top, out);
-        r.block([lo[0], foot_in - out - thick, z], [hi[0], foot_in - out, z + 1], WOOD);
-    }
+    sleigh_board(r, head_in, true, thick, lean, (lo[2], top, hi[2]));
+    sleigh_board(r, foot_in, false, thick, lean, (lo[2], top, foot_top));
     // the sides, a panel from the floor to the mattress, and a deck between them
     let side = (w / 12).clamp(1, 2);
     for x in [lo[0], hi[0] - side] {
@@ -198,6 +191,56 @@ fn sleigh(r: &mut Room) {
     }
     r.block([lo[0] + side, foot_in, base - 1], [hi[0] - side, head_in, base], WOOD);
     bedding(r, (lo[0] + side, hi[0] - side), (foot_in, head_in), base, top);
+}
+
+/// One board of a sleigh bed across the bed's width, `thick` deep, its
+/// face to the mattress at `y0` (the board lying on its high y side if
+/// `out`, the head, and on its low side otherwise), upright from `z.0`
+/// to the top of the mattress at `z.1`, and from there to `z.2` leaning
+/// out as a parabola does from its vertex, `lean` cells by its top.
+///
+/// The curve is laid in ramps, not in rows stepped a cell out at a time
+/// (the user, 2026-11-23: "fix the sleigh with ramps"): between the
+/// heights at which the parabola is a whole cell further out, the board
+/// is a ramp under its inner face, a box, and a ramp over its outer face,
+/// a parallelogram in section whose corners lie on the curve. A step is
+/// one cell out for a cell up at the most, where the parabola is steeper
+/// than that, so that each length meets the one under it with the board's
+/// whole thickness and the two ramps never meet edge to edge alone; above
+/// the height where it can lean no further it stands upright. A board one
+/// cell thick stands upright the whole way, as a ramp each side would
+/// meet only along an edge, and so would a length a brick cannot be as tall
+/// as (`Room::sloped`), which is laid as the row it rises from.
+fn sleigh_board(r: &mut Room, y0: i32, out: bool, thick: i32, lean: i32, z: (i32, i32, i32)) {
+    let (x0, x1) = (r.lo[0], r.hi[0]);
+    // (the cells `long` deep from `at` cells out from the face)
+    let across = |at: i32, long: i32| if out { (y0 + at, y0 + at + long) } else { (y0 - at - long, y0 - at) };
+    let (outer, inner) = (out as u8, !out as u8);
+    let (y, yy) = across(0, thick);
+    r.block([x0, y, z.0], [x1, yy, z.1.min(z.2)], WOOD);
+    let (mut at, mut from) = (0, z.1);
+    if thick >= 2 && z.2 > z.1 {
+        for k in 1..=lean {
+            let to = ((z.1 as f64 + (z.2 - z.1) as f64 * (k as f64 / lean as f64).sqrt()).round() as i32).max(from + 1);
+            if to > z.2 {
+                break;
+            }
+            if r.sloped(1, to - from) {
+                let (y, yy) = across(at, 1);
+                r.lay.piece(mask_of(|_, y, z| z == 0 || y == outer), [x0, y, from], [x1, yy, to], WOOD, 0);
+                let (y, yy) = across(at + 1, thick - 1);
+                r.block([x0, y, from], [x1, yy, to], WOOD);
+                let (y, yy) = across(at + thick, 1);
+                r.lay.piece(mask_of(|_, y, z| z == 1 || y == inner), [x0, y, from], [x1, yy, to], WOOD, 0);
+            } else {
+                let (y, yy) = across(at, thick);
+                r.block([x0, y, from], [x1, yy, to], WOOD);
+            }
+            (at, from) = (k, to);
+        }
+    }
+    let (y, yy) = across(at, thick);
+    r.block([x0, y, from], [x1, yy, z.2], WOOD);
 }
 
 /// A metal frame: thin square posts, a head and a lower foot of a rail at
