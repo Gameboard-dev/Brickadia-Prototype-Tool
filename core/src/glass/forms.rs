@@ -453,7 +453,13 @@ pub(super) fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, ax
             let framed = |p: DVec3| stroke.eval(p) <= 0.0 || p.y < bottom + rail;
             let pitch = (glass.piece + glass.lead) as f64;
             let key = |p: DVec3| quarry(p, middle, bottom, pitch);
-            stained_roles(glass, flat, subject, stripes_of(spec), stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| glass.piece_colour(mirrored(k)))
+            // (the picture drawn on the box less the room it has past the band, the box a fill's outline has, so
+            // that a picture laid out by its canvas's size, a Floral or a Grisaille one, is where it was: the face
+            // is inside the fill, and the room is all frame; see `spec::band_room`)
+            let room = crate::spec::band_room(spec);
+            let canvas = Flat { min: [flat.min[0] + room, flat.min[1]], max: [flat.max[0] - room, flat.max[1] - room], ..flat };
+            let (roles, ridge) = stained_roles(glass, canvas, subject, stripes_of(spec), stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| glass.piece_colour(mirrored(k)));
+            widened(canvas, flat, roles, ridge)
         }
     };
     windowed(spec, axis, flat, &wall, &roles.0, roles.1.as_ref())
@@ -521,7 +527,7 @@ pub(super) fn windowed(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec
     // the step is half a cell, and a line of lead, a cell wide, is in the first alone; see `orders`)
     let n = orders(flat.depth) as usize;
     let decide = |i: usize, cell: &Cell| {
-        let layer = ridge.filter(|r| r.face[i]).map(|r| ((1..=n).map(|k| cell.fitted(&|p: DVec3| r.picture.dark(p.x - x0, p.y - y0).map_or(1.0, |d| d + 0.5 * (k - 1) as f64))).collect::<Vec<_>>(), r.glass[i]));
+        let layer = ridge.filter(|r| r.face[i]).map(|r| ((1..=n).map(|k| cell.fitted(&|p: DVec3| r.picture.dark(p.x - x0 - r.at[0] as f64, p.y - y0 - r.at[1] as f64).map_or(1.0, |d| d + 0.5 * (k - 1) as f64))).collect::<Vec<_>>(), r.glass[i]));
         (roles[i], cell.against(wall, faces), layer)
     };
     // (in a slice that stands proud of the glass, a cell that is not frame is empty)
@@ -564,6 +570,9 @@ pub(super) struct Ridge {
     picture: stained::Picture,
     face: Vec<bool>,
     pub(super) glass: Vec<u8>,
+    /// Where the picture's low corner is in the outline's box, in cells:
+    /// nothing but where it was drawn on a part of the box (see [`widened`]).
+    at: [i32; 2],
 }
 
 impl Ridge {
@@ -589,8 +598,32 @@ impl Ridge {
                 }
             })
             .collect();
-        Ridge { picture, face, glass }
+        Ridge { picture, face, glass, at: [0, 0] }
     }
+}
+
+/// The parts of a flat window's cells and its lead's layer, drawn on the
+/// part `canvas` of its box, as the whole box `whole` has them: frame
+/// outside `canvas`, and no face there. For an arched window, whose box
+/// reaches past its band's outer half (see `spec::band_room`) while its
+/// picture is drawn where it was before.
+pub(super) fn widened(canvas: Flat, whole: Flat, roles: Vec<u8>, ridge: Option<Ridge>) -> (Vec<u8>, Option<Ridge>) {
+    let (nu, nv) = ((whole.max[0] - whole.min[0]).max(0) as usize, (whole.max[1] - whole.min[1]).max(0) as usize);
+    let (cu, cv) = ((canvas.max[0] - canvas.min[0]).max(0) as usize, (canvas.max[1] - canvas.min[1]).max(0) as usize);
+    let at = [canvas.min[0] - whole.min[0], canvas.min[1] - whole.min[1]];
+    // (each cell of the whole box, as the index of the canvas's cell it is, where it is one)
+    let from = |i: usize| {
+        let (x, y) = ((i % nu) as i32 - at[0], (i / nu) as i32 - at[1]);
+        (x >= 0 && y >= 0 && (x as usize) < cu && (y as usize) < cv).then(|| x as usize + cu * y as usize)
+    };
+    let roles = (0..nu * nv).map(|i| from(i).map_or(FRAME, |j| roles[j])).collect();
+    let ridge = ridge.map(|r| Ridge {
+        face: (0..nu * nv).map(|i| from(i).is_some_and(|j| r.face[j])).collect(),
+        glass: (0..nu * nv).map(|i| from(i).map_or(FRAME, |j| r.glass[j])).collect(),
+        at: [r.at[0] + at[0], r.at[1] + at[1]],
+        picture: r.picture,
+    });
+    (roles, ridge)
 }
 
 thread_local! {

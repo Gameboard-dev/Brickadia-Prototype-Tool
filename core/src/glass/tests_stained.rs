@@ -298,7 +298,8 @@ fn stained_glass_of_before_is_unchanged() {
         ("greenhouse across", geometric(&greenhouse, Pattern::Striped, Direction::Across), 477, 0xa7a29830c037de91, (13312, 17518893965285028645)),
         ("round window striped", geometric(&round, Pattern::Striped, Direction::Diagonal), 282, 0x1acb071ece50ce2d, (2245, 15805184839238376728)),
         ("round window random", geometric(&round, Pattern::Random, Direction::Along), 302, 0xc67e73e5fc25b6a4, (2439, 4008941381185702607)),
-        ("arched window random", geometric(&arched, Pattern::Random, Direction::Along), 103, 0x8d37b947413d0418, (3898, 8942199036001574033)),
+        // (pinned again, 2026-11-23: the box it was laid in cut its band's outer half; its pieces are as they were)
+        ("arched window random", geometric(&arched, Pattern::Random, Direction::Along), 112, 0x71f335c03cc65968, (4153, 14487196275390570770)),
         ("window random", geometric(&window, Pattern::Random, Direction::Along), 65, 0xbca19adac2c10e50, (3687, 9854728502076392102)),
         ("dome random", geometric(&dome, Pattern::Random, Direction::Along), 2573, 0x1fb599f11f32ee98, (12580, 8575611195768892986)),
         ("dome striped", geometric(&dome, Pattern::Striped, Direction::Along), 2573, 0xae6b8efd26c04ecc, (12580, 1575697970511260093)),
@@ -365,10 +366,11 @@ fn the_rose_is_built_as_before() {
     let pins: [Pin; 7] = [
         ("round window", 388, 0x65a3ae5a45911e43, (2839, 2199738281115830702)),
         ("large round window", 1774, 0x76c0776da5aa8026, (12605, 7994241604541485058)),
-        ("tall arched window", 436, 0x309480690b6a6fd4, (4588, 12947313716086391661)),
+        // (the tall arched windows pinned again, 2026-11-23: the box they were laid in cut their band's outer half; the picture is as it was)
+        ("tall arched window", 445, 0x6a90e6ef9bd41e28, (4843, 5133504218084458510)),
         ("box window", 551, 0xde8cfffe85a96927, (4749, 16470306012905162739)),
         ("large round window, piece 12, lead 2, no border, seed 7", 1220, 0x92b1174595947ca8, (13463, 18191381030499973684)),
-        ("tall arched window, piece 12, lead 2, no border, seed 7", 338, 0xc4717647f7617c2e, (4906, 4881238414341512383)),
+        ("tall arched window, piece 12, lead 2, no border, seed 7", 346, 0x525ebf4de368292a, (5161, 5485030604376979356)),
         ("box window, piece 12, lead 2, no border, seed 7", 418, 0x2d6d300aa0463028, (5523, 4239989109121951748)),
     ];
     let forms = picture_windows(Subject::Rose, Glass::DEFAULT).into_iter().chain(picture_windows(Subject::Rose, other).into_iter().skip(1));
@@ -398,7 +400,8 @@ fn the_rose_is_built_as_before() {
 fn the_floral_roses_are_unchanged_by_the_rose() {
     let pins = [
         ("large round window", 1838, 0x687e16922f8ba098, (14111, 15860868714523999828)),
-        ("tall arched window", 443, 0x1ceb149b1cbd236e, (4690, 17710048613196242135)),
+        // (pinned again, 2026-11-23: the box it was laid in cut its band's outer half; the picture is as it was)
+        ("tall arched window", 452, 0x3fcaee1cd27bac4, (4945, 2443826204368510388)),
     ];
     let mut pins = pins.into_iter();
     {

@@ -754,11 +754,32 @@ not touched. Now everything outside the opening is frame. The plain
 arched window's pinned bricks changed on purpose (102 to 76 at the
 pinned size); nothing else of plain glass changed.
 
+### An arched window cut flat at the top, fixed
+
+The user saw a pointed arch lose its point under any glass (2026-11-23:
+"The arch loses its shapes and becomes flat at the top when any glass
+texture is used"): its top a level row of cubes and its sides squared
+where the curve leaves the piers. An arched window is its band and all
+the band encloses, but the box `spec::planar` lays it in was padded as a
+fill's, a cell past the band's middle line, and a band more than 2 thick
+reaches half its thickness past that line, so the box cut it. It was so
+from the first arched window on legs (1e61339, 2026-11-18), and not from
+the Cathedral's later work. The box now reaches past the band on each
+side and above (`spec::band_room`); not below, where the band ends at its
+feet or on the ground, so a stripe counted from the box's bottom stays
+where it was; the face's size, which a picture is planned at, is measured
+as before, and the picture is drawn on the box it had, so every picture
+is cell for cell what it was. Under every glass the window is the same
+outline, its point and its ramps whole. The arched windows' pinned bricks
+changed on purpose (plain glass 62 to 71 at the pinned size, by the cells
+the box had cut); nothing else changed.
+
 ### The tests
 
 | Test | What it would catch |
 |---|---|
 | `plain_glass_is_unchanged` | plain glass's bricks changed on any glazed form, against the build of commit 3e7042d; the arched window pinned again on purpose with the fix below |
+| `an_arched_window_is_its_arch_at_any_thickness_and_glass` | a cell of an arched window's outline (the band and all it encloses, by cells' middles) not built, or an outline that differs between kinds of glass, on six arch types 2, 4 and 8 thick, under plain glass and five stained subjects (seen to fail before the fix above) |
 | `no_glass_lies_outside_a_glazed_arch` | glass outside a window's opening or a greenhouse's band, or any cell more than a cell past the plain arch's own cells, on every arch type at three sizes and three thicknesses, with and without legs and fill, plain and stained (seen to fail before the fix below) |
 | `stained_glass_keeps_the_plain_forms_outline_and_shapes` | a stained cell shaped otherwise than the plain one of the same part, a cell built in one kind alone that is not frame there, a window's outline changed in any slice, a stained dome not the plain dome cell for cell; on every offered form and subject (seen to fail with a round window's rim taken off) |
 | `lead_runs_round_every_colour` | two colours of glass side by side with no lead between, but at a ramp stretched over a gentle slope (shape first), on every offered form and subject, or a form of one colour |

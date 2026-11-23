@@ -11,6 +11,15 @@
 //! `OUT_DIR/render-arch-round-50-lowerL.png`; then quits it. RENDERER,
 //! `gl` or `vulkan`, is passed on as `--renderer`. Each request is plain
 //! HTTP to the editor's own port, as editor/tests/hidden.rs sends them.
+//!
+//!   cargo run --release -p brickloft-editor --example arch_renders -- EXE OUT_DIR RENDERER top TAG
+//!
+//! The top of a pointed arched window 8 thick, its point at 226, filled
+//! and on legs, built with no texture, with Plain glass and with stained
+//! Cathedral glass, straight on: `OUT_DIR/render-top-{none,plain,cathedral}-TAG.png`,
+//! to set a build before a change beside one after it (the user,
+//! 2026-11-23: "The arch loses its shapes and becomes flat at the top when
+//! any glass texture is used").
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -94,29 +103,10 @@ fn main() {
     };
     assert_ne!(port, 7878, "a hidden editor took the player's port");
     post(port, &serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}));
-    let half = 50.0;
-    let z = 3.0 * half + 0.5;
-    for lower in [0, 60, 100] {
-        let glass = format!("16,16,2,2,6,blocks,0,stained,cathedral,8,1,6,2,5,random,along,thirteenth,lancets,{lower}");
-        let settings = serde_json::json!({"form": "arch round", "points": format!("{},0.5,{z}; {},0.5,{z}", -half - 0.5, half + 0.5), "thick": 4, "depth": 3, "fill": true, "legs": "0,0,0,none", "glass": glass});
-        call(port, "add_form", serde_json::json!({"settings": settings}));
-        while said(port, "get_workspace")["forms"].as_array().map_or(0, Vec::len) > 1 {
-            call(port, "remove_form", serde_json::json!({"index": 1}));
-        }
-        settle(port);
-        let form = &said(port, "get_workspace")["forms"][0];
-        println!("lower {lower}: {} bricks, glass {}", form["bricks"], form["settings"]["glass"]);
-        let (lo, hi) = (&form["box_in_world"]["low"], &form["box_in_world"]["high"]);
-        let mid: Vec<f64> = (0..3).map(|k| (lo[k].as_f64().unwrap() + hi[k].as_f64().unwrap()) / 2.0).collect();
-        let size = (0..3).map(|k| hi[k].as_f64().unwrap() - lo[k].as_f64().unwrap()).fold(0.0, f64::max);
-        // (straight on from the side the glass faces, the camera moved left with its target so that the window
-        // stands in the middle of the view right of the panel)
-        let shift = 0.3 * size;
-        call(port, "move_camera", serde_json::json!({"path": [{"position": [mid[0] - shift, mid[1] - 2.1 * size, mid[2] + 0.05 * size], "look_at": [mid[0] - shift, mid[1], mid[2]]}]}));
-        settle(port);
-        let shot = call(port, "take_screenshot", serde_json::json!({"max_width": 1400}));
-        let png = shot.as_array().and_then(|parts| parts.iter().find(|p| p["type"] == "image")).and_then(|p| p["data"].as_str()).expect("no picture came");
-        std::fs::write(format!("{dir}/render-arch-round-50-lower{lower}.png"), unbase64(png)).unwrap();
+    if args.get(4).map(String::as_str) == Some("top") {
+        top(port, dir, args.get(5).map_or("now", String::as_str));
+    } else {
+        lower(port, dir);
     }
     call(port, "quit", serde_json::json!({}));
     let asked = Instant::now();
@@ -126,5 +116,73 @@ fn main() {
             break;
         }
         std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The one form in the workspace, built from `settings` and settled.
+fn only(port: u16, settings: serde_json::Value) -> serde_json::Value {
+    call(port, "add_form", serde_json::json!({"settings": settings}));
+    while said(port, "get_workspace")["forms"].as_array().map_or(0, Vec::len) > 1 {
+        call(port, "remove_form", serde_json::json!({"index": 1}));
+    }
+    settle(port);
+    said(port, "get_workspace")["forms"][0].clone()
+}
+
+/// The editor's view, as a picture, written to `path`.
+fn shoot(port: u16, path: &str) {
+    let shot = call(port, "take_screenshot", serde_json::json!({"max_width": 1400}));
+    let png = shot.as_array().and_then(|parts| parts.iter().find(|p| p["type"] == "image")).and_then(|p| p["data"].as_str()).expect("no picture came");
+    std::fs::write(path, unbase64(png)).unwrap();
+}
+
+/// The top of a pointed arched window, without glass and with each kind
+/// (see the module's notes).
+fn top(port: u16, dir: &str, tag: &str) {
+    // (springing at 139, so that the point, a pointed arch's rise being its half width times the root of 3, is at 226)
+    let (half, z) = (50.0, 138.5);
+    let glass = |kind: &str, subject: &str| format!("16,16,2,2,6,blocks,0,{kind},{subject},8,1,6,2,5,random,along,thirteenth,lancets,60");
+    // (the camera of the build without texture, kept for the others so that the three are seen alike)
+    let mut camera = None;
+    for (name, glass) in [("none", None), ("plain", Some(glass("plain", "any"))), ("cathedral", Some(glass("stained", "cathedral")))] {
+        let mut settings = serde_json::json!({"form": "arch pointed", "points": format!("{},0.5,{z}; {},0.5,{z}", -half - 0.5, half + 0.5), "thick": 8, "depth": 3, "fill": true, "legs": "0,0,0,none"});
+        if let Some(glass) = glass {
+            settings["glass"] = serde_json::json!(glass);
+        }
+        let form = only(port, settings);
+        let (lo, hi) = (&form["box_in_world"]["low"], &form["box_in_world"]["high"]);
+        println!("{name}: {} bricks, box from {lo} to {hi}", form["bricks"]);
+        // (straight on from the side the glass faces, at the point, the top third of the arch in view, moved left
+        // with its target so that the point stands in the middle of the view right of the panel; each form is
+        // placed where it does not overlap the last, so the camera is moved along with its middle)
+        let at = |b: &serde_json::Value, k: usize| b[k].as_f64().unwrap();
+        let mid = (at(lo, 0) + at(hi, 0)) / 2.0;
+        let &mut (y, look, wide) = camera.get_or_insert_with(|| ((at(lo, 1) + at(hi, 1)) / 2.0, at(hi, 2) - 0.2 * (at(hi, 0) - at(lo, 0)), at(hi, 0) - at(lo, 0)));
+        let shift = 0.16 * wide;
+        call(port, "move_camera", serde_json::json!({"path": [{"position": [mid - shift, y - 1.1 * wide, look], "look_at": [mid - shift, y, look]}]}));
+        settle(port);
+        shoot(port, &format!("{dir}/render-top-{name}-{tag}.png"));
+    }
+}
+
+/// The round Cathedral window at three Lower arches' heights (see the
+/// module's notes).
+fn lower(port: u16, dir: &str) {
+    let half = 50.0;
+    let z = 3.0 * half + 0.5;
+    for lower in [0, 60, 100] {
+        let glass = format!("16,16,2,2,6,blocks,0,stained,cathedral,8,1,6,2,5,random,along,thirteenth,lancets,{lower}");
+        let settings = serde_json::json!({"form": "arch round", "points": format!("{},0.5,{z}; {},0.5,{z}", -half - 0.5, half + 0.5), "thick": 4, "depth": 3, "fill": true, "legs": "0,0,0,none", "glass": glass});
+        let form = &only(port, settings);
+        println!("lower {lower}: {} bricks, glass {}", form["bricks"], form["settings"]["glass"]);
+        let (lo, hi) = (&form["box_in_world"]["low"], &form["box_in_world"]["high"]);
+        let mid: Vec<f64> = (0..3).map(|k| (lo[k].as_f64().unwrap() + hi[k].as_f64().unwrap()) / 2.0).collect();
+        let size = (0..3).map(|k| hi[k].as_f64().unwrap() - lo[k].as_f64().unwrap()).fold(0.0, f64::max);
+        // (straight on from the side the glass faces, the camera moved left with its target so that the window
+        // stands in the middle of the view right of the panel)
+        let shift = 0.3 * size;
+        call(port, "move_camera", serde_json::json!({"path": [{"position": [mid[0] - shift, mid[1] - 2.1 * size, mid[2] + 0.05 * size], "look_at": [mid[0] - shift, mid[1], mid[2]]}]}));
+        settle(port);
+        shoot(port, &format!("{dir}/render-arch-round-50-lower{lower}.png"));
     }
 }

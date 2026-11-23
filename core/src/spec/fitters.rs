@@ -91,9 +91,17 @@ pub(super) fn planar(
     let pad = if spec.fill { 1.0 } else { half + 1.5 };
     let lo = flat.iter().chain(&flat_reach).fold(DVec3::MAX, |a, p| a.min(*p)) - pad;
     let hi = flat.iter().chain(&flat_reach).fold(DVec3::MIN, |a, p| a.max(*p)) + pad;
+    // A glazed filled arch is its band and all the band encloses (see
+    // `glass::window`), and the band reaches half its thickness past the
+    // path, so a box padded as a fill's cut it: the top of a pointed
+    // arch over 2 thick was a flat row of cubes, and the curve's outer
+    // ramps near the piers were a straight side (the user, 2026-11-23: "The
+    // arch loses its shapes and becomes flat at the top when any glass
+    // texture is used"). The box reaches past it, as a band's does.
+    let grow = if matches!(region, Region::Both(..)) { band_room(spec) } else { 0 };
     let (min, max) = (
-        [lo.x.floor() as i32, lo.y.floor() as i32],
-        [hi.x.ceil() as i32, hi.y.ceil() as i32],
+        [lo.x.floor() as i32 - grow, lo.y.floor() as i32],
+        [hi.x.ceil() as i32 + grow, hi.y.ceil() as i32 + grow],
     );
     check_size(&[(max[0] - min[0]) as i64, (max[1] - min[1]) as i64], spec.most_cells)?;
     // pushed through the grid, centred on the cell the curve is in

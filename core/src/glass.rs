@@ -479,7 +479,12 @@ fn across(spec: &Spec, solid: Option<&Solid>) -> Option<i32> {
                 }
             };
             match solid {
-                Solid::Flat { region: Region::Fill(_) | Region::Both(..), min, max, .. } => Some((max[0] - min[0]).min(max[1] - min[1]) - 2),
+                Solid::Flat { region: Region::Fill(_), min, max, .. } => Some((max[0] - min[0]).min(max[1] - min[1]) - 2),
+                // (less the room the box has for the band's outer half, on each side and above: see `spec::band_room`)
+                Solid::Flat { region: Region::Both(..), min, max, .. } => {
+                    let room = crate::spec::band_room(&spec.snapped());
+                    Some((max[0] - min[0] - 2 * room).min(max[1] - min[1] - room) - 2)
+                }
                 _ => None,
             }
         }
