@@ -21,6 +21,36 @@ impl State {
         if let Some(behind) = self.behind.take() {
             behind.progress.cancel();
         }
+        // (a change of colour alone is no build owed: see `recolour`)
+        self.recolour();
+    }
+
+    /// Colour the bricks in hand as the form now asks, where it differs
+    /// from what they were built from only in the colours of its glass
+    /// (Period, Colours: see `brickloft_core::glass::hue`). Returns whether
+    /// it did.
+    ///
+    /// Built again, a large stained window took 0.5 to 3 seconds for a
+    /// change of Period, all of it fitting the same bricks to the same
+    /// places (the user, 2026-11-23: "When the edit is a colour change only
+    /// it should not require refitting the bricks or rerunning the
+    /// algorithm, only recolouring the existing bricks"). The bricks keep
+    /// their order and their box, so a join they are part of keeps its
+    /// pieces, and only its drawing is made again (see `drawing::DrawnBy`).
+    /// Not where the build failed: the bricks in hand are then an earlier
+    /// form's, kept to show under the message.
+    pub(super) fn recolour(&mut self) -> bool {
+        let Some(from) = self.built_from.as_ref().filter(|_| self.problem.is_none()) else { return false };
+        let now = fitted(self.most_cells, &self.full_spec());
+        if *from == now {
+            return false;
+        }
+        let Some(built) = self.built.recoloured(from, &now) else { return false };
+        self.built = Arc::new(built);
+        self.built_from = Some(now);
+        self.scene += 1;
+        self.note_shown();
+        true
     }
 
     /// [`State::refresh`] for the window: a form that is slow to build is
@@ -74,6 +104,8 @@ impl State {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
             }
         }
+        // (a change of colour alone, to the bricks in hand or to those just taken: see `recolour`)
+        self.recolour();
         let now = wanted(self);
         let owed = self.built.unmeasured && !self.busy;
         if self.built_from.as_ref() == Some(&now) && !owed {
@@ -547,6 +579,10 @@ impl State {
         // (see `brickloft_core::spec::build_as`): once the mouse is let go it is
         // built again, measured this time.
         let owed = self.built.unmeasured && !self.busy;
+        // (a change of colour alone: see `recolour`)
+        if self.recolour() && !owed {
+            return true;
+        }
         if self.built_from.as_ref() == Some(&spec) && !owed {
             return false;
         }

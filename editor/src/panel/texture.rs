@@ -391,9 +391,14 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // is gone until poles are built (the user, 2026-11-20), since a list
         // of one choice chooses nothing. A save or MCP asking for poles is
         // set to blocks with a note: see `brickloft_core::glass::settle`.)
-        // (How see-through the panes are is the alpha of their colour, the
-        // second, below; the Transparency slider that was here is gone, as
-        // the user asked when colours were given an alpha, 2026-11-18.)
+        // How see-through the panes are, plain or stained: one of the
+        // game's steps of glass for every pane, over each colour's own
+        // alpha. The slider that was here went when colours were given an
+        // alpha (2026-11-18), and each pane then took its colour's; the
+        // user, 2026-11-23: "there should be a slider for transparency for
+        // windows because they are too transparent for the game right
+        // now". A change of it builds nothing (see `state::unbuilt`).
+        slider(ui, &mut glass.transparency, &G.transparency);
         // (a box glazed as one window has no floor, so there the tick is greyed and keeps its value for when the box is large enough)
         if state.form == Menu::Cube {
             helped(ui, G.floor.help, |ui| ui.add_enabled(boxed, egui::Checkbox::new(&mut glass.floor, G.floor.label)));

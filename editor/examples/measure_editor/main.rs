@@ -11,6 +11,7 @@
 //! it is run here by name and `cargo test` never carries it. Run them with
 //! `--release`; the figures in docs/performance.md were taken so.
 
+mod colour;
 mod lawn;
 
 use brickloft_core::spec::{build, Form, Spec};
@@ -21,13 +22,14 @@ use brickloft_editor::tiles::{Drawn, Tiles};
 /// A measurement: its name, what it prints, and the function that runs it.
 type Measure = (&'static str, &'static str, fn());
 
-const ALL: [Measure; 6] = [
+const ALL: [Measure; 7] = [
     ("how_long_the_bits_take", "the visible-face bits of each tile of a lawn and of a large oak: time, and the faces and bricks left out", how_long_the_bits_take),
     ("how_long_taking_a_lawn_is", "taking a large lawn's bricks into tiles, and again after a touch", how_long_taking_a_lawn_is),
     ("timing_sculpting_a_lawn", "touches of the brush on a lawn while dragged and let go, and an oak joined into it", lawn::timing_sculpting_a_lawn),
     ("timing_a_touch_on_lawns_of_three_sizes", "a touch from the build to the tiles, on lawns of three sizes, with the last build kept and with none", lawn::timing_a_touch_on_lawns_of_three_sizes),
     ("timing_a_cube_on_a_lawn", "moving and reshaping a cube beside a lawn and among its blades, part by part", lawn::timing_a_cube_on_a_lawn),
     ("timing_the_plants_of_a_large_landscape", "the plants of a 1000 by 800 landscape built behind the window (BRICKLOFT_LAWN, BRICKLOFT_CEILING, BRICKLOFT_ALONE)", lawn::timing_the_plants_of_a_large_landscape),
+    ("timing_a_colour_change", "a change of colour alone on large stained-glass forms and a 1000 by 800 landscape: the time to the bricks coloured anew, and whether it built", colour::timing_a_colour_change),
 ];
 
 fn main() {
