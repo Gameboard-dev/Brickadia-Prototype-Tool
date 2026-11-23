@@ -219,6 +219,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                     Subject::Floral => "Floral",
                     Subject::Geometric => "Geometric",
                     Subject::Grisaille => "Grisaille",
+                    Subject::Rose => "Rose (the original flower)",
                 };
                 helped(ui, G.subject.help, |ui| {
                     ComboBox::from_label(G.subject.label).selected_text(named(glass.subject)).show_ui(ui, |ui| {

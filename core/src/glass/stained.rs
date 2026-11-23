@@ -77,14 +77,21 @@ pub enum Subject {
     /// Grisaille (see [`super::grisaille`]): white quarries with a scroll of
     /// foliage leaded over them and a little colour.
     Grisaille,
+    /// The original rose (see [`super::flower`]): a flower of petals about
+    /// a gold middle, drawn by rule, in its own colours and cut as it was
+    /// before the measured roses; in a tall window the flower at the head
+    /// over its stem and leaves. Kept beside them at the user's asking
+    /// (2026-11-23: "I liked the original stained glass design with the
+    /// rose flower. Can we keep it in addition to the new one?").
+    Rose,
 }
 
 /// The save words of the subjects, in the panel's order: Any first, the
 /// rest alphabetical.
-pub const SUBJECTS: [(Subject, &str); 4] = [(Subject::Any, "any"), (Subject::Floral, "floral"), (Subject::Geometric, "geometric"), (Subject::Grisaille, "grisaille")];
+pub const SUBJECTS: [(Subject, &str); 5] = [(Subject::Any, "any"), (Subject::Floral, "floral"), (Subject::Geometric, "geometric"), (Subject::Grisaille, "grisaille"), (Subject::Rose, "rose")];
 
 /// The subjects that are pictures, drawn on a face large enough for one.
-pub const PICTURES: [Subject; 2] = [Subject::Floral, Subject::Grisaille];
+pub const PICTURES: [Subject; 3] = [Subject::Floral, Subject::Grisaille, Subject::Rose];
 
 /// How coloured pieces ([`Subject::Geometric`]) are laid out. The user
 /// asked for stripes beside the random pieces, as a choice under Geometric
@@ -433,7 +440,7 @@ impl Picture {
 /// How far each cell of a canvas is from its edge, side to side: 1 for a
 /// cell beside a cell outside it or beside the canvas's own edge, and
 /// `u32::MAX` outside. One pass outward from the edge, as a flood is.
-fn from_edge(canvas: &Canvas) -> Vec<u32> {
+pub(super) fn from_edge(canvas: &Canvas) -> Vec<u32> {
     let (w, h) = (canvas.w, canvas.h);
     let mut d = vec![u32::MAX; w * h];
     let mut queue = std::collections::VecDeque::new();
@@ -474,14 +481,14 @@ pub(super) struct Place {
 }
 
 impl Place {
-    fn of(canvas: &Canvas) -> Option<Place> {
+    pub(super) fn of(canvas: &Canvas) -> Option<Place> {
         let (lo, hi) = canvas.bounds()?;
         let half = ((hi[0] - lo[0]) as f64 / 2.0).max(1.0);
         Some(Place { centre: (lo[0] + hi[0]) as f64 / 2.0, bottom: lo[1] as f64, half, tall: (hi[1] - lo[1]) as f64 / half })
     }
 
     /// The middle of cell `(x, y)` in the picture's units.
-    fn at(&self, x: usize, y: usize) -> DVec2 {
+    pub(super) fn at(&self, x: usize, y: usize) -> DVec2 {
         DVec2::new((x as f64 + 0.5 - self.centre) / self.half, (y as f64 + 0.5 - self.bottom) / self.half)
     }
 }
@@ -553,7 +560,8 @@ fn floral(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Drawn {
     };
     let nominal = rose_reach(outline, canvas.size, glass.lead, glass.border);
     let room = r * place.half - glass.border as f64;
-    let rose = Rose::new(glass.rose, glass.tracery, nominal, nominal.min(room).max(2.0), stone(glass.lead));
+    let reach = nominal.min(room).max(2.0);
+    let rose = Rose::new(glass.rose, glass.tracery, nominal, reach, stone(glass.lead));
     let parts = rose.parts();
     // the rose's parts, then the ground, the stem, the leaves and the corner flowers
     let (ground, stem, leaf, corner) = (parts.len() as u32, parts.len() as u32 + 1, parts.len() as u32 + 2, parts.len() as u32 + 3);
@@ -587,7 +595,8 @@ fn floral(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Drawn {
             continue;
         }
         let mut group = ground;
-        if tall && p.y < cy - r {
+        // (up to the rose as drawn, `reach`, which is inside the room `r` by the border and more: from `r` the stem stopped short of the head, the user, 2026-11-23: "the head is separated by a gap from the stem")
+        if tall && p.y < cy - reach / place.half {
             // a stem up the middle, with leaves on alternate sides, each a narrow ellipse tilted up
             let step = 0.7;
             let k = (p.y / step).floor();
@@ -620,10 +629,16 @@ fn floral(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Drawn {
 /// [`super::palette::colour_groups`]), and every part cut into pieces as
 /// real glass is (see [`super::cut`]), lead between every two.
 ///
+/// A Rose is the original rose, drawn, coloured and cut as before the
+/// measured roses (see [`super::flower`]).
+///
 /// The caller asks for a picture only of [`PICTURES`].
 pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64) -> Picture {
     use super::cut;
     use super::palette::{self, Group, Period};
+    if subject == Subject::Rose {
+        return super::flower::paint(canvas, seed, glass.piece, glass.border);
+    }
     let (w, h) = (canvas.w, canvas.h);
     let Some(place) = Place::of(canvas) else { return Picture::of(w, h, &vec![None; w * h], |_| 0) };
     let mut drawn = match subject {
@@ -706,7 +721,7 @@ fn despeck(w: usize, h: usize, drawn: &mut Drawn) {
 /// outline it is cut by the angle about the middle, as a rose window's
 /// outer ring is, counted from straight down both ways so that it is its
 /// own mirror image.
-fn bordered(canvas: &Canvas, place: &Place, x: usize, y: usize, border: i32, piece: f64) -> (u64, usize) {
+pub(super) fn bordered(canvas: &Canvas, place: &Place, x: usize, y: usize, border: i32, piece: f64) -> (u64, usize) {
     if canvas.outline == Outline::Square {
         let Some((lo, hi)) = canvas.bounds() else { return (0, 2) };
         let b = border.max(1) as usize;
@@ -812,6 +827,27 @@ mod tests {
             assert!(colours.len() >= if subject == Subject::Grisaille { 3 } else { 4 }, "{subject:?}: {colours:?}");
             let differs = (2..8).any(|seed| { let b = paint(subject, &canvas, &glass, seed); b.piece != a.piece || b.colour != a.colour });
             assert!(differs, "{subject:?}: every seed draws the same");
+        }
+    }
+
+    /// In a tall window the Floral stem runs up into the rose's head, with
+    /// no ground between them, at every border (the user, 2026-11-23: "the
+    /// head is separated by a gap from the stem").
+    #[test]
+    fn a_floral_stem_meets_its_head() {
+        let (w, h) = (40usize, 110usize);
+        let (r, spring) = (w as f64 / 2.0, (h - w / 2) as f64);
+        let inside = (0..w * h).map(|i| { let (x, y) = ((i % w) as f64 + 0.5 - r, (i / w) as f64 + 0.5); y < spring || x * x + (y - spring).powi(2) < r * r }).collect();
+        let canvas = Canvas { w, h, inside, outline: Outline::Arched, size: w as i32 + 4 };
+        let place = Place::of(&canvas).unwrap();
+        for border in [0, 2, 4] {
+            let drawn = floral(&canvas, &place, &super::super::Glass { kind: Kind::Stained, border, ..super::super::Glass::DEFAULT });
+            // (the groups: the rose's parts, then the ground, the stem, the leaves and the corner flowers)
+            let ground = (drawn.groups.len() - 4) as u32;
+            let x = w / 2;
+            let top = (0..h).filter(|&y| drawn.group[x + w * y] == ground + 1).max().unwrap();
+            let above = drawn.group[x + w * (top + 1)];
+            assert!(above != ground, "border {border}: ground above the stem's top at {top}");
         }
     }
 }
