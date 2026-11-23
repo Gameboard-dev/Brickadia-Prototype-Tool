@@ -709,9 +709,11 @@ pub(super) fn shore_rise(shore: i32) -> f64 {
 /// `shore`, how wide the beach is round a new level ([`Grass::shore`]).
 /// `deep`, the deeper of River depth and Pond depth, which the beds are dug
 /// to after this (see [`deepened`]); `fall`, how far a fall off a floating
-/// island drops past its lowest rock ([`Grass::fall`]).
+/// island drops past its lowest rock ([`Grass::fall`]); `wide`, how far
+/// a stream's water reaches to each side of its middle (`STREAM_WIDE` or
+/// River width's), which the outflow does too.
 /// Returns what it changed (see [`Made::spilled`]).
-pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>, sheer: bool, shore: i32, deep: i32, fall: i32) -> Vec<Spilled> {
+pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>, sheer: bool, shore: i32, deep: i32, fall: i32, wide: f64) -> Vec<Spilled> {
     use std::{cmp::Reverse, collections::BinaryHeap};
     let n = made.n;
     let cells = n[0] * n[1];
@@ -726,11 +728,6 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
     let around4 = |c: usize| {
         let (i, j) = ((c % n[0]) as i64, (c / n[0]) as i64);
         [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)].into_iter().map(move |(di, dj)| (i + di, j + dj)).map(move |(i, j)| (i >= 0 && j >= 0 && i < n[0] as i64 && j < n[1] as i64).then(|| j as usize * n[0] + i as usize))
-    };
-    // (the cells to each side of `c` across the way from `was` to it)
-    let across = |c: usize, was: usize| {
-        let side = if (c as i64 - was as i64).abs() == 1 { n[0] as i64 } else { 1 };
-        [c as i64 - side, c as i64 + side].into_iter().filter(move |m| *m >= 0 && (*m as usize) < cells && (side != 1 || (*m as usize) / n[0] == c / n[0])).map(|m| m as usize)
     };
     // the flood, from the covered cells at the edge of what is covered inwards
     let key = |h: f64| (h * 1024.0).round() as i64;
@@ -959,7 +956,7 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         // The outflow: the shortest way from the water to the lip over the
         // ground inside the rim that is level with the water's top (by steps
         // side by side, https://en.wikipedia.org/wiki/Breadth-first_search),
-        // three cells wide, cut a cell down with the pond's water in it.
+        // as wide as a stream (below), cut a cell down with the pond's water in it.
         // (or on the sill, whose cells at the far side are a little under the spill height, outside the rim as the flood found it)
         let level_with = |made: &Ground, c: usize| covered(made, c) && made.flags[c] & WET == 0 && (inside(c) || sill_of[c] == start as u32) && made.top[c] <= surface;
         let mut back = vec![usize::MAX; cells];
@@ -984,12 +981,32 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         while !is_wet[*way.last().unwrap()] {
             way.push(back[*way.last().unwrap()]);
         }
+        // (As wide as a stream, `wide` to each side of the way, across ground no more than two cells over the water's top, cut down under
+        // it: across only ground level with the water, a channel dug by hand with the round brush, a cell wide at its bottom, carried a
+        // thread of water to the edge and a fall a cell wide off it; the user, 2026-11-23, "They're also very thin, even when I manually
+        // dig them". The cells each way in turn, stopping at the first that is not so, so that the water is one.)
+        let cut = |made: &Ground, m: usize| covered(made, m) && made.flags[m] & WET == 0 && (inside(m) || sill_of[m] == start as u32) && made.top[m] <= surface + 2;
+        let side = wide.round().max(1.0) as usize;
+        let mut outflow: Vec<usize> = Vec::new();
         for pair in way.windows(2) {
             let (c, was) = (pair[0], pair[1]);
-            for m in std::iter::once(c).chain(across(c, was)) {
-                if made.flags[m] & WET != 0 || (m != c && !level_with(made, m)) {
+            let step = if (c as i64 - was as i64).abs() == 1 { n[0] } else { 1 };
+            let mut wanted = vec![c];
+            for toward in [-1i64, 1] {
+                for k in 1..=side as i64 {
+                    let m = c as i64 + toward * k * step as i64;
+                    // (in the grid, and on the same row where the steps go along one)
+                    if m < 0 || m as usize >= cells || (step == 1 && m as usize / n[0] != c / n[0]) || !cut(made, m as usize) {
+                        break;
+                    }
+                    wanted.push(m as usize);
+                }
+            }
+            for m in wanted {
+                if made.flags[m] & WET != 0 {
                     continue;
                 }
+                outflow.push(m);
                 note(made, m, &mut changed, &mut noted);
                 made.top[m] = made.top[m].min(surface - 1);
                 made.flags[m] = (made.flags[m] | WET | POOL | STREAM) & !(DRAIN | REED);
@@ -1063,13 +1080,22 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
                 break;
             }
         }
-        // (three cells wide: the path, and a cell to each side of it across its way, which a fall a cell wide was lost among the grass beside it)
+        // (as wide as the outflow: the path, and `side` cells to each side of it across its way, while they are covered, dry and outside the
+        // rim; a cell to each side before, 2026-11-23, and a fall a cell wide before that was lost among the grass beside it)
         let mut was = lip;
         for (k, &c) in path.iter().enumerate() {
-            for m in std::iter::once(c).chain(across(c, was)) {
-                if m != c && (!covered(made, m) || made.flags[m] & WET != 0 || fill[m] >= spill_at - 1e-6) {
-                    continue;
+            let step = if (c as i64 - was as i64).abs() == 1 { n[0] } else { 1 };
+            let mut wanted = vec![c];
+            for toward in [-1i64, 1] {
+                for j in 1..=side as i64 {
+                    let m = c as i64 + toward * j * step as i64;
+                    if m < 0 || m as usize >= cells || (step == 1 && m as usize / n[0] != c / n[0]) || !covered(made, m as usize) || made.flags[m as usize] & WET != 0 || fill[m as usize] >= spill_at - 1e-6 {
+                        break;
+                    }
+                    wanted.push(m as usize);
                 }
+            }
+            for m in wanted {
                 note(made, m, &mut changed, &mut noted);
                 let level = made.top[m] + 1;
                 made.flags[m] = (made.flags[m] | WET | POOL | ROCKY | STREAM) & !(DRAIN | REED);
@@ -1110,7 +1136,8 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         // beyond it.
         // (From every cell of the water over the sill at the outline, so that the fall is as wide as the river where it goes over: from the lip alone it was a cell wide, a thread off a river eight cells across.)
         if fell {
-            let sources: Vec<usize> = if path.is_empty() { over_sill } else { vec![end] };
+            // (and from the outflow's cells there, which reach it where a channel dug by hand comes to the edge with no sill: from the lip alone the fall was a cell wide)
+            let sources: Vec<usize> = if path.is_empty() { over_sill.into_iter().chain(outflow).collect() } else { vec![end] };
             for (out, source) in sources.iter().flat_map(|c| around4(*c).flatten().map(move |m| (m, *c))).collect::<Vec<_>>() {
                 if covered(made, out) || bottom >= made.level[source] {
                     continue;

@@ -129,8 +129,17 @@ fn max_depth_holds_the_water_and_the_setting_says_so() {
 fn under_plates_deep_water_has_beds_and_banks_of_whole_plates() {
     for seed in [1u64, 2] {
         let margin = |river: i32, pond: i32| {
-            let g = crate::spec::lawn_ground(&deep_landscape(seed, river, pond, 0)).unwrap();
-            let cells = g.plated.kind.iter().filter(|k| **k & plated::KIND == plated::MARGIN).count();
+            let spec = deep_landscape(seed, river, pond, 0);
+            let g = crate::spec::lawn_ground(&spec).unwrap();
+            // (Not the blocks at the outline nor where water falls, which are laid cell by cell at any depth: deeper water takes the
+            // landscape's foot down with its deepest bed, and the bank at its edge reaches out further, round a longer outline, which on
+            // seed 1 was 2,600 more cells of cut blocks at 30 deep and the fall down the bank 170 more, 2026-11-23; those are not the water's
+            // beds and banks. So the cells a stud or more from any cell with no ground, and not of falling water; and inside the outline,
+            // not on the bank, down which the water from the edge runs, the further the deeper.)
+            let (lo, hi) = g.cells();
+            let stud = crate::studded::STUD;
+            let open = |x: i32, y: i32| (y - stud..=y + stud).any(|y| (x - stud..=x + stud).any(|x| g.at(x, y).is_none_or(|p| !p.covered)));
+            let cells = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|(x, y)| g.plated.kind[((y - lo[1]) * (hi[0] - lo[0]) + (x - lo[0])) as usize] & plated::KIND == plated::MARGIN && g.at(*x, *y).is_some_and(|p| p.falls_from.is_none()) && !open(*x, *y) && far_and_raw(&spec, *x, *y).0 >= 0.0).count();
             let deepest = (0..g.top.len()).filter(|c| g.plated.kind[*c] & plated::KIND == plated::WATER).map(|c| g.level[c] - g.top[c]).max().unwrap_or(0);
             (cells, deepest)
         };

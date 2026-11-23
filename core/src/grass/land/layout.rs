@@ -70,23 +70,37 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Result<Landscape,
     // (as many times wider again as the landscape is larger across than the lawn a landscape starts at, see `grown_by`; and each press about the sliders, by two thirds to half again, so that one press's river and ponds are seen to differ from another's: the user, 2026-11-22, "Randomize draws widths from a perceptible spread". Not the depths, which are the sliders' own.)
     let (river, pond) = drawn(&flat.grass, seed, patch.cells);
     let sizes = Sizes { river, pond, hills: flat.grass.hills as f64 / 100.0 };
-    let mut best: Option<Landscape> = None;
+    let mut best: Option<(Landscape, bool)> = None;
+    let sheer = flat.grass.island || !flat.grass.edge;
     for tries in 0..TRIES {
         let (touches, ponds) = laid_out(&patch, water, bank, sizes, seed, tries, facing);
         // (as a form keeps a touch: where, on the lawn's own level, and its range, what it does and its amount, in whole and half cells)
         let half = |v: f64| (v * 2.0).round() / 2.0;
         let pulls: Vec<(DVec3, DVec3)> = touches.iter().map(|touch| (DVec3::new(touch.at.x.floor() + 0.5, touch.at.y.floor() + 0.5, floor), DVec3::new(half(touch.range).max(crate::tree::LEAST_RANGE), if touch.sharp { SHARP } else { 0.0 } + if touch.flatten { FLATTENS } else { 0.0 }, half(touch.amount)))).collect();
-        let fall = crate::spec::lawn_ground(&Spec { pulls: pulls.clone(), ..flat.clone() }).as_ref().and_then(fall_of);
+        let laid = crate::spec::lawn_ground(&Spec { pulls: pulls.clone(), ..flat.clone() });
+        let fall = laid.as_ref().and_then(fall_of);
+        // (And off a sheer edge, an island's or a wall's, the river's water falling over it, outside the flat lawn: on a rough lawn the
+        // terraces and lumps (`roughened`) may lift a river that is its sill alone over the lawn's water, the pool is held in, and nothing
+        // falls; 216 by 144, seed 2, as rough as a new lawn, an island with no waterfall, the user, 2026-11-23: "they don't seem to appear
+        // with randomization". Another try moves the pool and its river. Not on a sloped edge, whose fall runs down the bank inside it.)
+        let off_edge = !sheer || laid.as_ref().is_some_and(|g| falls_off(g, &ground));
         let made = Landscape { pulls, ponds, fall: fall.filter(|tall| *tall >= TALL), tries };
-        if made.fall.is_some() {
+        if made.fall.is_some() && off_edge {
             return Ok(made);
         }
-        // (kept if it is the tallest so far, to have something to give a patch no fall fits on)
-        if best.as_ref().is_none_or(|was| fall.unwrap_or(0) > was.fall.unwrap_or(0)) || best.is_none() {
-            best = Some(Landscape { fall: None, ..made });
+        // (kept if it is the tallest so far, to have something to give a patch no fall fits on; first one whose river falls off the edge)
+        if best.as_ref().is_none_or(|(was, was_off)| (off_edge, fall.unwrap_or(0)) > (*was_off, was.fall.unwrap_or(0))) {
+            best = Some((Landscape { fall: None, ..made }, off_edge));
         }
     }
-    Ok(best.unwrap_or(none))
+    Ok(best.map_or(none, |(made, _)| made))
+}
+
+/// Whether water falls in `laid` where `flat`, the same lawn with no
+/// touches, has no ground: off a sheer edge (see `water::spill`).
+fn falls_off(laid: &Ground, flat: &Ground) -> bool {
+    let (lo, hi) = laid.cells();
+    (lo[1]..hi[1]).any(|y| (lo[0]..hi[0]).any(|x| laid.at(x, y).is_some_and(|p| p.falls_from.is_some()) && flat.at(x, y).is_none_or(|p| !p.covered)))
 }
 
 /// How much wider than its base Randomize lays the river out, and how much

@@ -2049,21 +2049,23 @@ fn the_other_climates_plant_what_they_did_before_the_jungle() {
     // (and on 2026-11-23 (land66), when the river came to fall off the edge on every seed: its sill searched to the outline, the pool laid by the
     // middle line's extent and room given first to the river, a pool by the edge with no room for a bed let down a cell over a sill; every landscape's
     // ground moved, and with it every planting on it)
+    // (and on 2026-11-23 (land68), when the water running out of a pond to the edge came to be as wide as a stream and its fall down a bank
+    // as wide: seeds 1 and 2, whose water ran down the bank, plant round the wider water; seed 3's falls off a sheer stretch and is the same)
     let were: [(land::Climate, u64, u64); 21] = [
-        (land::Climate::Temperate, 1, 0xe641e9112007bc2d),
-        (land::Climate::Autumn, 1, 0xe641e9112007bc2d),
+        (land::Climate::Temperate, 1, 0xdc2d569b7308b9fb),
+        (land::Climate::Autumn, 1, 0xdc2d569b7308b9fb),
         (land::Climate::Desert, 1, 0xc697a000911637ce),
-        (land::Climate::Dry, 1, 0xe641e9112007bc2d),
-        (land::Climate::Meadow, 1, 0xe641e9112007bc2d),
-        (land::Climate::Mediterranean, 1, 0x7787291c1bd6cbde),
-        (land::Climate::Winter, 1, 0xe641e9112007bc2d),
-        (land::Climate::Temperate, 2, 0x469038e2b4e43b48),
-        (land::Climate::Autumn, 2, 0x469038e2b4e43b48),
-        (land::Climate::Desert, 2, 0x5ba940461d41d1a),
-        (land::Climate::Dry, 2, 0x469038e2b4e43b48),
-        (land::Climate::Meadow, 2, 0x469038e2b4e43b48),
+        (land::Climate::Dry, 1, 0xdc2d569b7308b9fb),
+        (land::Climate::Meadow, 1, 0xdc2d569b7308b9fb),
+        (land::Climate::Mediterranean, 1, 0x47aa504f25fa5ad),
+        (land::Climate::Winter, 1, 0xdc2d569b7308b9fb),
+        (land::Climate::Temperate, 2, 0x9eaae27f832ee099),
+        (land::Climate::Autumn, 2, 0x9eaae27f832ee099),
+        (land::Climate::Desert, 2, 0x237429e4bf18ae50),
+        (land::Climate::Dry, 2, 0x9eaae27f832ee099),
+        (land::Climate::Meadow, 2, 0x9eaae27f832ee099),
         (land::Climate::Mediterranean, 2, 0xef4983a04cb5d2be),
-        (land::Climate::Winter, 2, 0x469038e2b4e43b48),
+        (land::Climate::Winter, 2, 0x9eaae27f832ee099),
         (land::Climate::Temperate, 3, 0xe1f0dad05799696f),
         (land::Climate::Autumn, 3, 0xe1f0dad05799696f),
         (land::Climate::Desert, 3, 0xeba2b4a83a5e5fb2),
