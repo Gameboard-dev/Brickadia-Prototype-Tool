@@ -75,6 +75,7 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
         note_line(ui, note, T.depth.help);
     }
     brush(ui, &mut state.brush, &mut state.touched, s, largest);
+    foliage(ui, &mut state.foliage);
     let g = &mut s.grass;
     // (see `brz::stuff_of`)
     tick(ui, &mut g.frozen, &T.frozen);
@@ -197,6 +198,29 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     // (the plants Randomize set follow ground a change moved, once it is let go of: see `State::settle_ground`)
     state.settle_ground(!ui.input(|i| i.pointer.any_down()));
+}
+
+/// The Foliage Brush's settings (see `state::foliage`): on, Alt + drag
+/// paints what Type says over the landscape at the Brush's Range, as
+/// thickly as Intensity says, or with Remove clears it.
+fn foliage(ui: &mut Ui, foliage: &mut crate::state::Foliage) {
+    use crate::state::FoliageKind;
+    helped(ui, help("foliage_brush"), |ui| ui.checkbox(&mut foliage.on, "Foliage Brush: Alt + drag paints foliage"));
+    if !foliage.on {
+        return;
+    }
+    helped(ui, help("foliage_type"), |ui| {
+        ComboBox::from_label("Type")
+            .selected_text(foliage.kind.name())
+            .show_ui(ui, |ui| {
+                for kind in FoliageKind::ALL {
+                    ui.selectable_value(&mut foliage.kind, kind, kind.name());
+                }
+            })
+            .response
+    });
+    helped(ui, help("foliage_intensity"), |ui| ui.add(Slider::new(&mut foliage.intensity, 0..=100).text("Intensity")));
+    helped(ui, help("foliage_remove"), |ui| ui.checkbox(&mut foliage.remove, "Remove"));
 }
 
 /// The brush grass's ground is shaped with, and the touch last made with it.

@@ -1542,6 +1542,14 @@ brush:
   stroke: the same touch, at the height you dragged the first to, is made
   again every 0.4 of its range as you move.
 - A patch takes 240 touches.
+- **Foliage Brush** (tick it under the brush) makes Alt + drag paint
+  instead of shape, over the brush's **Range**: **Type** Grass thickens
+  the tufts to **Intensity** (a stroke of touches that leave the ground as
+  it is); Fungi, Tree and Flower set down plants of the **Climate**'s
+  kinds of that type as the brush passes, on the ground, spaced and
+  coloured as Randomize sets them, more densely at a higher Intensity.
+  **Remove** thins the tufts to none, or takes away the plants of the type
+  the brush reaches. Each stroke is one step to undo.
 - **Elevation** dragged down goes below the lawn's own level. A hollow deeper than
   **Water stands this far below it** is a pond: the grass thins at its
   bank, then sand, then the pond's bed with a few stones, and water to
@@ -1552,9 +1560,13 @@ brush:
   the landscape's foot, landing in white water and a small pool; down the
   wall to the foot where the edge is a wall; off the rock's edge into the
   air on a floating island. The ground dug from the pond to that point is
-  a channel three microbricks wide with the pond's water in it, level with
-  the pond, so the water is unbroken from the pond to the fall; where no
-  water reaches the edge, nothing falls. The beach goes down with the
+  a channel as wide as a stream (by **River width**) with the pond's water
+  in it, level with the pond, cut down where the ground is within two
+  microbricks of the water, so the water is unbroken from the pond to the
+  fall, and the fall is as wide as the water that reaches the edge, down
+  a slope as well; where no water reaches the edge, nothing falls. A
+  channel dug with the brush must go through a sloped edge's bank, which
+  otherwise holds the water in. The beach goes down with the
   water, and the grass and reeds round the hollow go by the water that is
   there. A hollow dug below the
   lawn's level takes the landscape's edge down with it: the edge comes down

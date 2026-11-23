@@ -1092,3 +1092,60 @@ fn a_stroke_of_the_brush_that_moves_ground_under_a_plant_plants_again() {
     state.record();
     assert!(state.undo() && state.forms() == before);
 }
+
+/// The Foliage Brush (the user, 2026-11-21: paint foliage onto a
+/// landscape). With it on, Alt + drag paints: Grass a stroke of touches of
+/// tufts at its Intensity (nothing else of the ground changes, see
+/// `brickloft_core::grass` tests of strokes of grass), Remove a stroke at
+/// none; Tree the Climate's trees as the brush comes within its range of
+/// them, on the ground and marked as Randomize's so that they follow it;
+/// Remove takes those it reaches away. A stroke is one step to undo.
+#[test]
+fn the_foliage_brush_paints_tufts_and_plants_where_it_goes_and_clears_them() {
+    use crate::state::{Foliage, FoliageKind};
+    let mut state = State::new();
+    state.form = Menu::Landscape;
+    state.preset();
+    state.refresh(|| 0.0);
+    state.record();
+    let lawn = state.place;
+    // (a press over the lawn at x, and the brush dragged on to each of `to`, looking straight down)
+    let stroke = |state: &mut State, from: f64, to: &[f64]| {
+        let handle = state.add_pull(state.standing() + DVec3::new(from, 0.0, 0.0)).expect("the brush took no hold");
+        for x in to {
+            state.drag(handle, state.standing() + DVec3::new(*x, 0.0, 80.0), DVec3::new(0.0, 0.0, -1.0), DVec3::new(0.0, 0.0, -1.0));
+        }
+        state.held_touch = None;
+        // (noted once the drag is let go of, as the window notes the workspace each frame no drag is under way)
+        state.record();
+    };
+    state.brush.range = 12.0;
+    state.foliage = Foliage { on: true, kind: FoliageKind::Grass, intensity: 80, remove: false };
+    let ground = state.spec.pulls.len();
+    stroke(&mut state, -30.0, &[-20.0, -10.0, 0.0, 10.0]);
+    let tufts: Vec<DVec3> = state.spec.pulls[ground..].iter().map(|(_, by)| *by).collect();
+    assert!(tufts.len() >= 5 && tufts.iter().all(|by| *by == DVec3::new(12.0, brickloft_core::spec::TUFTS, 80.0)), "{tufts:?}");
+    state.foliage.remove = true;
+    let more = state.spec.pulls.len();
+    stroke(&mut state, -30.0, &[-20.0]);
+    assert!(state.spec.pulls.len() > more && state.spec.pulls[more..].iter().all(|(_, by)| by.y == brickloft_core::spec::TUFTS && by.z == 0.0), "removing grass paints tufts at none");
+    // trees, of the climate's, along the stroke
+    state.foliage = Foliage { on: true, kind: FoliageKind::Tree, intensity: 100, remove: false };
+    let (pulls, before) = (state.spec.pulls.clone(), state.others.len());
+    stroke(&mut state, -40.0, &[-20.0, 0.0, 20.0, 40.0]);
+    assert_eq!(state.spec.pulls, pulls, "a stroke of plants touches the ground");
+    let trees: Vec<&Item> = state.others[before..].iter().collect();
+    assert!(!trees.is_empty() && trees.iter().all(|t| t.spec.form == Form::Tree && t.spec.tree.kind.plant().category == brickloft_core::tree::Category::Tree && State::marked_from(&t.spec, t.place, lawn)), "{} trees", trees.len());
+    for t in &trees {
+        let at = DVec3::new((t.place[0] - lawn[0]) as f64 / 2.0, (t.place[1] - lawn[1]) as f64 / 2.0, 0.0);
+        assert!(at.y.abs() <= 12.0 + 1e-9 && (-52.0..=52.0).contains(&at.x), "a tree at {at} off the stroke");
+    }
+    let with_trees = state.others.len();
+    // and taken away where Remove goes, and nowhere else
+    state.foliage.remove = true;
+    stroke(&mut state, -40.0, &[-20.0, 0.0]);
+    let left = state.others.len();
+    assert!(left < with_trees && state.others[before..].iter().all(|t| (t.place[0] - lawn[0]) as f64 / 2.0 > 0.0 - 12.0), "{with_trees} trees, {left} after Remove");
+    // each stroke one step to undo: the last first
+    assert!(state.undo() && state.others.len() == with_trees, "Remove's stroke is one step");
+}

@@ -17,6 +17,7 @@ mod build;
 mod drawing;
 mod group;
 pub use drawing::Drawing;
+pub use foliage::{Foliage, FoliageKind};
 pub(crate) use drawing::drawn_colour;
 mod handles;
 pub mod turning;
@@ -24,6 +25,7 @@ mod scale;
 mod history;
 mod imported;
 mod joins;
+mod foliage;
 mod landscape;
 mod plant;
 mod randomize;
@@ -395,6 +397,8 @@ pub enum Handle {
     Spin(usize),
     /// a control point
     Point(usize),
+    /// the Foliage Brush dragged over a lawn, painting plants (see `foliage`)
+    Foliage,
     /// pulls a circle, sphere or torus wider or narrower
     Radius,
     /// pulls an arch's crown up or down
@@ -738,6 +742,13 @@ pub struct State {
     /// `brickloft_core::tree::Sculpt`): how far it reaches and what it
     /// does. Alt + click touches the ground with it.
     pub brush: Brush,
+    /// The Foliage Brush (see `foliage`): on, what it paints, how thickly,
+    /// and whether it clears instead.
+    pub foliage: Foliage,
+    /// The plants of a Foliage Brush stroke under way still to be set down.
+    foliage_stroke: Option<foliage::Stroke>,
+    /// How many strokes of plants the Foliage Brush has made, each found from a seed of its own.
+    foliage_strokes: u64,
     /// A touch of Elevation just made, while the mouse button is still
     /// down: its number, and how far above its foot the grass was clicked.
     /// It is raised or lowered by how far the cursor has risen or fallen
@@ -1256,6 +1267,9 @@ impl State {
             floor_gap: 0.0,
             auto_best: false,
             brush: Brush { range: 24.0, action: Action::Elevation, sharp: false },
+            foliage: Foliage::default(),
+            foliage_stroke: None,
+            foliage_strokes: 0,
             held_touch: None,
             touch_anchor: None,
             camera_up: DVec3::Z,

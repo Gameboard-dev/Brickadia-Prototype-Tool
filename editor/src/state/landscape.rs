@@ -410,10 +410,10 @@ pub(super) fn season_sets(kind: brickloft_core::tree::Kind, season: usize) -> &'
 /// settings, marked as made ([`State::mark_of`]), its colours, where it
 /// stands from the lawn's place, in units, and what Randomize says of it.
 pub(super) struct Sown {
-    spec: Spec,
-    paint: Paint,
-    from_lawn: [i32; 3],
-    kind: brickloft_core::tree::Kind,
+    pub(super) spec: Spec,
+    pub(super) paint: Paint,
+    pub(super) from_lawn: [i32; 3],
+    pub(super) kind: brickloft_core::tree::Kind,
     height: f64,
     spread: f64,
 }
@@ -943,7 +943,14 @@ impl State {
     /// Returns its handle, or `None` if the form is not grass (see
     /// [`State::can_pull`]) or has as many touches as it may.
     pub fn add_pull(&mut self, at: DVec3) -> Option<Handle> {
-        if !self.can_pull() || self.spec.pulls.len() >= brickloft_core::spec::MOST_TOUCHES {
+        if !self.can_pull() {
+            return None;
+        }
+        // (the Foliage Brush paints instead, see `foliage`)
+        if self.foliage.on {
+            return self.foliage_press(at);
+        }
+        if self.spec.pulls.len() >= brickloft_core::spec::MOST_TOUCHES {
             return None;
         }
         // (where it was clicked, as it is in the form's own grid: on the ground, under the click)
