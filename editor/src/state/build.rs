@@ -355,8 +355,28 @@ impl State {
     /// `brickloft_core::glass::detail_note`). Held back by the size and not
     /// a fallback, so it sets nothing; asked of the form as it is built.
     pub fn detail_note(&self) -> Option<String> {
+        self.detail().map(|(note, _)| note)
+    }
+
+    /// The longer part of [`State::detail_note`], for its line's tooltip:
+    /// the parts a cathedral rose leaves out (see
+    /// `brickloft_core::glass::detail_more`).
+    pub fn detail_more(&self) -> Option<String> {
+        self.detail().and_then(|(_, more)| more)
+    }
+
+    /// The note and its tooltip, kept with the form they were said for and
+    /// said again only when it changes (see the `detail` field).
+    fn detail(&self) -> Option<(String, Option<String>)> {
         self.spec.glass.filter(|g| g.stained())?;
-        brickloft_core::glass::detail_note(&self.full_spec())
+        let spec = self.full_spec();
+        let mut kept = self.detail.borrow_mut();
+        if let Some((_, said)) = kept.as_ref().filter(|(said_for, _)| *said_for == spec) {
+            return said.clone();
+        }
+        let said = brickloft_core::glass::detail_note(&spec).map(|note| (note, brickloft_core::glass::detail_more(&spec)));
+        *kept = Some((spec, said.clone()));
+        said
     }
 
     /// Why the form was built in bricks larger than a microbrick. Every

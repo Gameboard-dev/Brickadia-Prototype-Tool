@@ -881,8 +881,10 @@ agreed with the user:
    never drawn smaller: foils, the spandrels' roundels and trefoils, twin
    and trefoil heads, the doubled lights, the second ring, a full rim
    (halved, and then without foils), half the spokes. `missing` lists
-   them and `glass::detail_note` says so with the size the design has all
-   from. Inside an opening the glass is cut along circles about the rose
+   them, `glass::detail_more` puts the list in the note's tooltip, and
+   `glass::detail_note` says plainly that the window is too small and
+   which control to set to what for it all ("Set Radius to 144 or
+   more"; the user, 2026-11-23). Inside an opening the glass is cut along circles about the rose
    (rows of about three quarters of the Piece size), round a foil's
    centre, down a light's middle where each half reads, with a medallion
    in a long light; a foil's cusps are glass of their own. A piece with
