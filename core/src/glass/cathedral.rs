@@ -598,7 +598,8 @@ mod role {
     pub const LANCET: u32 = 11;
     pub const MEDAL: u32 = 12;
     pub const CUSP: u32 = 13;
-    pub const COUNT: usize = 14;
+    pub const BORDER: u32 = 14;
+    pub const COUNT: usize = 15;
 }
 
 /// The colours the parts prefer, by role, a scheme to a design, each led
@@ -610,11 +611,11 @@ mod role {
 /// colour in it; the period's shares for a rose have the last word
 /// (`palette::rose_shares`), so a later century pales them. By role:
 /// boss, medallion, ground, light, head, oculus, spandrel, roundel, lobe,
-/// field, lancet, medal, cusp (0 for none).
+/// field, lancet, medal, cusp, border (0 for none).
 const SCHEMES: [[u8; role::COUNT]; 3] = [
-    [0, GOLD, RUBY, DEEP, BLUE, RUBY, GOLD, VIOLET, BLUE, RUBY, DEEP, DEEP, RUBY, VIOLET],
-    [0, RUBY, GOLD, VIOLET, BLUE, DEEP, RUBY, DEEP, RUBY, BLUE, VIOLET, VIOLET, GOLD, DEEP],
-    [0, GOLD, EMERALD, DEEP, BLUE, VIOLET, EMERALD, RUBY, BLUE, GOLD, DEEP, BLUE, RUBY, VIOLET],
+    [0, GOLD, RUBY, DEEP, BLUE, RUBY, GOLD, VIOLET, BLUE, RUBY, DEEP, DEEP, RUBY, VIOLET, RUBY],
+    [0, RUBY, GOLD, VIOLET, BLUE, DEEP, RUBY, DEEP, RUBY, BLUE, VIOLET, VIOLET, GOLD, DEEP, GOLD],
+    [0, GOLD, EMERALD, DEEP, BLUE, VIOLET, EMERALD, RUBY, BLUE, GOLD, DEEP, BLUE, RUBY, VIOLET, EMERALD],
 ];
 
 /// A part's colour group, preferring its role's colour in `scheme`.
@@ -868,18 +869,25 @@ fn field_hit(plan: &Plan, d: DVec2, piece: f64) -> Hit {
 }
 
 /// A place `(x, y)` cells across the lancets from their middle and up from
-/// the window's bottom: `count` lancets side by side, `s` of stone between,
-/// each with a pointed head reaching `top`; medallions stacked up a wide
-/// lancet, and its glass cut in rows a piece and a half apart.
+/// the window's bottom: `count` lancets side by side, a mullion of two
+/// stones between (the structure, wide enough to read as stone beside the
+/// lead's lines), each with an equilateral pointed head reaching `top`.
+/// A lancet wide enough is glazed as a 13th-century light is: a border
+/// round it, a foil in its head, and a column of medallions down it, a
+/// roundel with a jewel and a quatrefoil in turn, on a ground cut between
+/// them; a narrow one in rows a piece and a half apart.
 fn lancet_hit(x: f64, y: f64, half: f64, count: u32, s: f64, top: f64, piece: f64) -> Hit {
+    const RING: usize = 13;
     if count == 0 {
         return Hit { open: -1.0, lead: f64::INFINITY, code: code(role::FIELD, 14, 0, false), piece: key(14, role::FIELD, 0, 0, 0) };
     }
     let pitch = 2.0 * half / count as f64;
+    let mullion = 2.0 * s;
     // (from the place's mirror image on the right, so that a place and its mirror image are found alike to the last bit)
     let k = (((x.abs() + half) / pitch).floor().max(0.0) as u32).min(count - 1);
-    let u = (x.abs() + half - (k as f64 + 0.5) * pitch).abs();
-    let hw = pitch / 2.0 - s / 2.0;
+    let lx = x.abs() + half - (k as f64 + 0.5) * pitch;
+    let u = lx.abs();
+    let hw = pitch / 2.0 - mullion / 2.0;
     let spring = top - s / 2.0 - 3f64.sqrt() * hw;
     let head = if y > spring { DVec2::new(u + hw, y - spring).length() - 2.0 * hw } else { f64::NEG_INFINITY };
     let open = (u - hw).max(head).max(s / 2.0 - y);
@@ -888,18 +896,50 @@ fn lancet_hit(x: f64, y: f64, half: f64, count: u32, s: f64, top: f64, piece: f6
     }
     // (two colours in turn from the middle out, so that the row is its own mirror image)
     let k = k.min(count - 1 - k);
-    let odd = k % 2 == 1;
-    // (medallions a lancet's width and a quarter apart where the lancet is 8 across)
-    if hw >= 4.0 {
-        let step = 2.5 * hw;
-        let c = ((y - 0.6 * step) / step).round() * step + 0.6 * step;
-        let m = DVec2::new(u, y - c).length();
-        if c > 0.8 * hw && c + 0.8 * hw < spring && m < 0.72 * hw {
-            return Hit { open, lead: 0.72 * hw - m, code: code(role::MEDAL, 13, 0, false), piece: key(13, role::MEDAL, (c / step) as u32, k, (x > 0.0) as u32) };
-        }
+    let (odd, side) = (k % 2 == 1, (x > 0.0) as u32);
+    // the border, a band of glass round the light inside a lead, cut a piece and a half long up its sides
+    let border = if hw >= 7.0 { (0.25 * hw).clamp(3.0, 5.0) } else { 0.0 };
+    if border > 0.0 && open > -border {
+        let (j, cut) = if y > spring { (63, f64::INFINITY) } else { rows(y, s / 2.0, spring, 1.5 * piece) };
+        return Hit { open, lead: (open + border).min(cut), code: code(role::BORDER, RING, 0, odd), piece: key(RING, role::BORDER, j, k, side) };
     }
-    let (j, lead) = rows(y, s / 2.0, top, 1.5 * piece);
-    Hit { open, lead, code: code(role::LANCET, 13, 0, odd), piece: key(13, role::LANCET, j, k, (x > 0.0) as u32) }
+    if border == 0.0 {
+        let (j, lead) = rows(y, s / 2.0, top, 1.5 * piece);
+        return Hit { open, lead, code: code(role::LANCET, RING, 0, odd), piece: key(RING, role::LANCET, j, k, side) };
+    }
+    let inner = hw - border;
+    // a foil in the head, its lobes 6 across, else a roundel, else none: inside the head's border, above the springing
+    let (hc, hg) = (spring + 0.8 * hw, 0.72 * hw - border - s);
+    let mut lead = f64::INFINITY;
+    if shows(hg) {
+        let e = DVec2::new(lx, y - hc);
+        if e.length() < hg {
+            let k3 = if shows(lobe(hg, 3)) { 3 } else { 0 };
+            let found = roundel_hit(e, hg, k3, PI / 2.0, RING, (role::OCULUS, role::LOBE), 0, k, true, odd);
+            return Hit { open, lead: found.lead.min(hg - e.length()), ..found };
+        }
+        lead = e.length() - hg;
+    }
+    // the medallions, touching the border's lead either side, a roundel with a jewel and a quatrefoil in turn, two
+    // colours in turn up the light; the ground between, a piece to a gap
+    let bottom = s / 2.0 + border;
+    let gap = (0.5 * inner).max(LEAST_OPENING);
+    let n = ((spring - bottom) / (2.0 * inner + gap)).floor();
+    let mut j = 0;
+    if shows(inner) && n >= 1.0 {
+        let step = (spring - bottom) / n;
+        let i = ((y - bottom) / step).floor().clamp(0.0, n - 1.0);
+        let e = DVec2::new(lx, y - (bottom + step * (i + 0.5)));
+        let parity = (i as u32 + k) % 2 == 1;
+        if e.length() < inner {
+            let foil = if i as u32 % 2 == 1 && shows(lobe(inner, 4)) { 4 } else { 0 };
+            let found = roundel_hit(e, inner, foil, PI / 2.0, RING, (role::MEDAL, role::OCULUS), 32 * i as u32, k, true, parity);
+            return Hit { open, lead: found.lead.min(inner - e.length()), ..found };
+        }
+        lead = lead.min(e.length() - inner);
+        j = ((y - bottom) / step + 0.5).floor() as u32;
+    }
+    Hit { open, lead: lead.min(-open - border), code: code(role::LANCET, RING, 0, odd), piece: key(RING, role::LANCET, j, k, side) }
 }
 
 /// The radius, in cells, a cathedral rose is laid out at on a face `size`
@@ -932,9 +972,13 @@ pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Draw
     let plan = first.scaled(k);
     let foot = cy - radius / place.half;
     let transom = foot - s / place.half;
+    // (as many lancets as the rose's spokes divide into where each is 20 across, room for its border, a foil in its head
+    // and quatrefoils among its medallions;
+    // else as many as are 2 openings across)
     let count = {
+        let pick = |most: u32| [plan.spokes / 2, plan.spokes / 3, 4, 3, 2].into_iter().filter(|&c| c >= 2 && c <= most).max();
         let fit = ((2.0 * place.half - s) / (2.0 * LEAST_OPENING + 2.0 + s)).floor() as u32;
-        [plan.spokes / 2, plan.spokes / 3, 4, 3, 2].into_iter().filter(|&c| c >= 2 && c <= fit).max().unwrap_or(0)
+        pick((2.0 * place.half / 20.0).floor() as u32).or(pick(fit)).unwrap_or(0)
     };
     let hit = |at: DVec2| -> Hit {
         // (`at` in the canvas's cells; the picture's units and the rose's cells from it)

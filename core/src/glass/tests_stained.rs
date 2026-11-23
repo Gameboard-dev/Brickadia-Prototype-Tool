@@ -494,11 +494,12 @@ fn a_cathedral_window_has_no_piece_under_three_cells_and_more_as_it_grows() {
 /// strays up to 0.71 of a cell from its line at 45 degrees).
 #[test]
 fn a_cathedral_windows_lead_layer_covers_every_change_of_colour() {
-    for seed in 1..=8 {
-        let picture = cathedral(&disc(40), seed);
+    // (a rose, and a rose over lancets with their borders and medallions)
+    for (seed, canvas) in (1..=8).flat_map(|seed| [(seed, disc(40)), (seed, lancet(70, 180))]) {
+        let picture = cathedral(&canvas, seed);
         let (w, h) = (picture.w, picture.h);
         let inside: Vec<bool> = (0..w * h).map(|i| picture.piece[i] != OUTSIDE).collect();
-        let ridge = forms::Ridge::of(cathedral(&disc(40), seed), inside);
+        let ridge = forms::Ridge::of(cathedral(&canvas, seed), inside);
         for y in 0..h {
             for x in 0..w {
                 for (dx, dy) in [(1, 0), (0, 1)] {
