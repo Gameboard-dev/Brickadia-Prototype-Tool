@@ -897,8 +897,9 @@ of its own.
 
 The lead's own layer: the same distances give `Picture::ridge`, how far
 each place on a lattice of half cells is outside the stone and the lead
-(the lead 1.3 cells wide in it, enough to cover the glass's own step of a
-cell's middle either side of a curve). `forms::windowed` lays it in the
+(the lead a cell wide in it, as the lead is; the glass's own step, each
+cell its middle's piece, can show up to a fifth of a cell past it at 45
+degrees, where a wider 1.3 made a window of 80 cells more than half dark). `forms::windowed` lays it in the
 slices proud of the glass, fitted with `fit_volume`'s shapes, so curves
 and slopes are wedges and ramps, stretched along a run by `Laid::finish`;
 the glass slice under it is glass wherever the layer leaves a cell open

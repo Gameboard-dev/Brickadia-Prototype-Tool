@@ -238,7 +238,9 @@ pub struct Ring {
     pub inner_roundel: (f64, f64),
     /// the lobes of the foils in a spandrel's roundels (0 none)
     pub spandrel_foil: u32,
-    /// whether the spandrels are glass round their roundels, or stone
+    /// whether the spandrels are glass round their roundels, or stone (every
+    /// ring's are glass: a rose of unpierced stone was more stone than
+    /// glass at the sizes windows are built)
     pub ground: bool,
 }
 
@@ -358,7 +360,7 @@ pub fn plan(design: &Design, radius: f64, stone: f64) -> Plan {
     let edge = r - s / 2.0;
     let mut missing: Vec<&'static str> = Vec::new();
     let mut rings: Vec<Ring> = Vec::new();
-    let blank = Ring { inner: 0.0, outer: 0.0, count: 0, staggered: false, kind: Kind::Petals, spandrel: Spandrel::Stone, alternate: false, rim: true, at: 0.0, glass: 0.0, outer_roundel: (0.0, 0.0), inner_roundel: (0.0, 0.0), spandrel_foil: 0, ground: false };
+    let blank = Ring { inner: 0.0, outer: 0.0, count: 0, staggered: false, kind: Kind::Petals, spandrel: Spandrel::Stone, alternate: false, rim: true, at: 0.0, glass: 0.0, outer_roundel: (0.0, 0.0), inner_roundel: (0.0, 0.0), spandrel_foil: 0, ground: true };
     // the rim, from the window's edge in
     let mut outline = edge;
     let mut count = design.spokes;
@@ -698,7 +700,7 @@ fn rose_hit(plan: &Plan, d: DVec2, piece: f64) -> Hit {
                 }
                 let top = if headed { sp } else { ring.outer - s / 2.0 };
                 let half = |u: f64| u * h.tan() - s / 2.0 / h.cos();
-                let (j, mut lead) = rows(q.x, foot, top, 0.75 * piece);
+                let (j, mut lead) = rows(q.x, foot, top, piece);
                 if headed {
                     lead = lead.min(sp - q.x);
                 }
@@ -957,9 +959,10 @@ pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Draw
         }
     }
     // the lead's own layer: how far each place is outside the stone and the lead, on a lattice of half cells;
-    // a lead of 1 is 1.3 wide in it, so that it covers the glass's own step where two pieces meet (each cell
-    // is its middle's piece, so the step strays up to 0.71 of a cell from the line at 45 degrees)
-    let half_lead = 0.15 + glass.lead as f64 / 2.0;
+    // a lead of 1 is a cell wide in it (the brief: lead is 1 cell); the glass's own step where two pieces meet
+    // strays up to 0.71 of a cell from the line at 45 degrees, so a corner of a cell of 0.2 may show past it
+    // there (wider, 1.3, covered it all, but made a window of 80 cells more than half stone and lead)
+    let half_lead = glass.lead as f64 / 2.0;
     let (fw, fh) = (2 * w + 1, 2 * h + 1);
     let mut ridge = vec![0f32; fw * fh];
     for j in 0..fh {

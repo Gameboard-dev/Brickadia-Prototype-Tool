@@ -580,10 +580,10 @@ pub fn detail_note(spec: &Spec) -> Option<String> {
         }
         let from = (size..size + 4000).find(|&s| built(s).is_empty())?;
         let list = match missing.split_last() {
-            Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
             _ => missing.join(""),
         };
-        return Some(format!("The cathedral rose has no {list} here: {face} {size} microbricks across, and a piece of glass needs {} across inside its stone or lead. It has them all from {from} across.", cathedral::LEAST_OPENING));
+        return Some(format!("The cathedral rose leaves out {list} here: {face} {size} microbricks across, and a piece of glass needs {} across inside its stone or lead. It has them all from {from} across.", cathedral::LEAST_OPENING));
     }
     if subject_used(spec)? == Subject::Grisaille {
         if grisaille::has_scroll(outline, size, glass.lead, glass.piece) {
