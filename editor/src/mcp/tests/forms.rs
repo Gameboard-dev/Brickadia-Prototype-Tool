@@ -433,7 +433,7 @@ fn lower_arches_height_changes_a_cathedral_arched_window() {
     assert!(brickloft_core::glass::has_tracery(&state.full_spec()), "no tracery on a tall round arch");
     let usual = state.built.bricks.clone();
     let lowered = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": glass(0) } }), || 0.0).unwrap());
-    assert!(lowered["forms"][0]["settings"]["glass"].as_str().is_some_and(|g| g.ends_with(",lancets,0")), "{}", lowered["forms"][0]["settings"]);
+    assert!(lowered["forms"][0]["settings"]["glass"].as_str().is_some_and(|g| g.ends_with(",lancets,0,5")), "{}", lowered["forms"][0]["settings"]);
     assert_eq!(state.forms()[0].0.glass.map(|g| g.lower_arches), Some(0));
     assert_ne!(state.built.bricks, usual, "the window was built the same with the arches under the rose at their lowest");
     // (out of range, held to it)

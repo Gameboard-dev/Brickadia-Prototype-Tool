@@ -57,6 +57,7 @@ pub fn timing_a_colour_change() {
         let what = format!("{name}, {subject:?} {pattern:?}");
         say(&format!("{what}: Period to 13th century"), timed(&mut state, |s| s.spec.glass.as_mut().unwrap().period = Period::Thirteenth), bricks);
         say(&format!("{what}: Colours 6 to 4"), timed(&mut state, |s| s.spec.glass.as_mut().unwrap().colours = 4), bricks);
+        say(&format!("{what}: Transparency 5 to 8"), timed(&mut state, |s| s.spec.glass.as_mut().unwrap().transparency = 8), bricks);
         say(&format!("{what}: a colour of the Paint"), timed(&mut state, |s| s.paint.colours[2] = [200, 40, 40, 102]), bricks);
     }
     // A landscape 1000 by 800 microbricks, not planted: its climate, its frozen pond and a colour.

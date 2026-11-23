@@ -1024,12 +1024,16 @@ wide. About a cell's middle, which is where a circle's point usually is,
 that is an odd width, so a width of 2 asked there is built 3.
 
 Glass comes in its own sets of colours: the first colour is the frame
-and the second the glass. How see-through the panes are is the alpha of
-the second colour (see [Transparency](#transparency)), which starts at 51 of 255,
-eight tenths clear, the game's intensity 8. The panes are the game's
-Glass material whatever their alpha, and at 255 they are glass that is
-not seen through. The editor draws the panes seen through, more faintly
-the clearer they are. Glass is laid at single microbricks only, because
+and the second the glass. How see-through the panes are is the glass's
+**Transparency**, 0 to 10, the game's own steps of glass: 0 is glass
+that is not seen through, 10 wholly clear, and 5, the usual, half way.
+It sets every pane of the window, plain or stained, over the alpha of
+each colour (see [Transparency](#transparency)); the frame and the lead
+stay solid. The panes had been eight tenths clear, which the user found
+too clear in the game (2026-11-23). The panes are the game's Glass
+material whatever their Transparency. The editor draws the panes seen
+through, more faintly the clearer they are. A change of Transparency
+builds nothing: the bricks are the same, only coloured otherwise. Glass is laid at single microbricks only, because
 a bar one or two microbricks wide has no coarser form; a glazed form over
 **Most cells in one form** is refused, not built in larger bricks. A dome of radius 30 is about 2,600
 bricks and one of radius 60 about 10,700, each built in under a tenth of
@@ -1054,9 +1058,9 @@ and a stained form keeps the plain form's frame and outline cell for
 cell: its colours are chosen after its shape is fitted, so they never
 change it. Stained glass comes in its own sets of colours, the lead first
 and then eight glasses (a blue, a red, a green, a gold, a pale glass, a
-violet, a deep blue and a leaf green), each at an alpha of 102, the
-game's intensity 6, so that the colours are strong enough to read with
-light behind them. Changing the Kind brings that kind's colours, unless
+violet, a deep blue and a leaf green). How clear the glass is, the
+Transparency, is set as for plain glass, and its usual 5 leaves the
+colours strong enough to read with light behind them. Changing the Kind brings that kind's colours, unless
 the colours are your own. How stained glass is laid is in
 [algorithm.md](algorithm.md), section 7.14, Stained glass.
 
@@ -1158,6 +1162,16 @@ shape. It is in its own colours, so the panel shows no Period for it.
 | **Colours** | how many glasses of the set coloured pieces and stripes are drawn from, 2 to 8; the first four are blue, red, green and gold. Stripes use every one. Shown for stripes, and for random pieces in the Mixed period; a picture and the other periods colour by their shares. |
 | **Border** | how wide a picture's border of pieces is, 0 to 8 microbricks: square with gold corners on a box's face, cut by the angle round a round or arched window. Shown for a picture but Cathedral. |
 | **Seed** and **Another** | which pattern or picture; Another draws the next and moves the colours on to the next set |
+| **Transparency** | for plain and stained glass alike: how see-through every pane is, 0 (glass not seen through) to 10 (wholly clear), the game's steps of glass; 5 is the usual. It sets every pane over its colour's own alpha; the lead and the frame stay solid. |
+
+A change of **Period**, **Colours** or **Transparency** colours the
+bricks the window has and fits none: the pieces stay where they are and
+only their colours change, in a millisecond or so where fitting a large
+window again took up to three seconds. One Ctrl + Z puts the colours
+back the same way. A Cathedral, whose glass under its lead's own layer
+lies part to part, is built again for a Period or Colours, since two
+neighbouring parts of one colour join into fewer bricks; so is a change
+of **Seed**, which moves the pieces.
 
 On a sphere or a dome the plain kind's **Pane width**, **Post width**,
 **Rail width** and **Corners per window** still lay the frame, and there
@@ -1874,7 +1888,10 @@ replaced.)
 
 **Frozen pond** writes the water as ice: collision on, and less
 see-through. Choosing the **Winter** climate ticks it and any other
-climate unticks it. Each of grass's sets (one for each climate) has
+climate unticks it. Neither it, the **Climate** of a lawn without
+plants, nor what is walked through (the blades, a plant's leaves)
+builds the landscape again: no brick depends on them, and the colours
+and what the game's file says of each brick change at once. Each of grass's sets (one for each climate) has
 sixteen colours (and the Mediterranean, Desert and Tropical sets are the
 climates' grounds): the soil, three greens, the bed of a pond, water, sand
 and stones, then the darker soil of a cliff, three greys of rock, the
@@ -2492,6 +2509,9 @@ still carries its light.
 A blend fades the alpha along with the hue, so a form can run from solid
 to clear, and a brick is cut where only the alpha changes. Stripes and a
 pattern give each brick one of the colours, with that colour's own alpha.
+A glazed form's panes are the exception: their alpha is the step its
+glass's **Transparency** gives, whatever their colour's own, so one
+slider sets a whole window.
 
 The editor draws a brick of alpha under 255 seen through, at the game's
 step for it, so a brick of alpha 250 looks nearly solid and one of 0
