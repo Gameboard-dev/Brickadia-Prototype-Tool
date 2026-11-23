@@ -1062,9 +1062,9 @@ the colours are your own. How stained glass is laid is in
 
 A picture is **Floral**, a rose window laid out as a measured cathedral
 rose (with in a tall window the rose at the head over a stem and
-leaves), or **Grisaille**, white quarries with a scroll of leaves leaded
+leaves), **Grisaille**, white quarries with a scroll of leaves leaded
 over them, a red boss where its stems cross and a coloured fillet round
-it. Its parts are coloured in the **Period**'s shares and cut into pieces
+it, or **Rose**, the original rose (see below). Its parts are coloured in the **Period**'s shares and cut into pieces
 as real glass is: pieces about the **Piece size**, twice as long as wide,
 lying along the drawing, with lead along every edge between two pieces,
 so that every change of colour is on a lead line. On a box each face has
@@ -1077,10 +1077,17 @@ has and from what size across it has them all. A grisaille on a round
 window under about 54 across has no room for its scroll, and the line
 says so.
 
+**Rose** is the rose window as it was first drawn, kept beside the
+measured roses: a flower of petals about a gold middle on clear glass,
+a band of ruby and gold medallions round it, in a tall window at the
+head over a stem and leaves, and gold flowers in a box's corners. It is
+in its own colours and cut, brick for brick as before, so the panel
+shows no Rose, Tracery or Period for it.
+
 | Setting | What it does |
 |---|---|
 | **Kind** | **Plain** or **Stained Glass** |
-| **Subject** | **Any** (the usual: the rose or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Floral** (a rose window), **Geometric** (coloured pieces) or **Grisaille**. Shown only on a form with a flat face for a picture. |
+| **Subject** | **Any** (the usual: the rose or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Floral** (a rose window), **Geometric** (coloured pieces), **Grisaille** or **Rose** (the original rose flower). Shown only on a form with a flat face for a picture. |
 | **Rose** | for Floral: which measured rose it is laid out as: **Paris** (rings of 8, 16, 32 and 32 compartments), **Chartres** (12, 12 and 24) or **York** (12 then 24) |
 | **Tracery** | for Floral: **Petal**, each outer compartment ending in a rounded foil with a jewel of glass between two, or **Wheel**, spokes straight to the rim |
 | **Period** | for a rose and random pieces: whose colours, each as much of the glass as on real windows of the time: **Mixed** (the usual, windows of every period, from the Colours count), **13th century** (deep blue and ruby), **14th century** (paler, with yellow), **15th century** (mostly white touched with yellow) or **Grisaille** (nine tenths white) |

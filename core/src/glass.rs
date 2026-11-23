@@ -1097,6 +1097,7 @@ fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
 }
 
 pub mod cut;
+mod flower;
 pub mod grisaille;
 pub mod palette;
 pub mod rose;

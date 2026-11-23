@@ -695,7 +695,7 @@ Chosen to be few, each with a reason in the code (`glass::Glass`):
 
 | Setting | Range, start | Why |
 |---|---|---|
-| Subject | Any, Floral, Geometric, Grisaille; Any | the rose the user kept, coloured pieces, grisaille (2026-11-20), and the seed's choice between the first two |
+| Subject | Any, Floral, Geometric, Grisaille, Rose; Any | the measured rose, coloured pieces, grisaille (2026-11-20), the original rose flower (2026-11-23), and the seed's choice between the first two |
 | Piece size | 4 to 32, 8 | one size for what the eye sees as one thing, a piece of glass: quarries, a round window's rings and spokes, a picture's cut sky. 8 gives a round window of radius 12 three rings of pieces |
 | Lead width | 1 to 3, 1 | lead runs every way round a piece, so it is one width and not posts and rails; thin beside its glass, as real lead is |
 | Colours | 2 to 8, 6 | how many of the set coloured pieces are drawn from; 4 is the jewel set (blue, red, green, gold). A picture colours its parts by what they are |
@@ -812,6 +812,22 @@ sizes and length, the periods' shares on a rose and on grisaille, each
 preset's spokes and the cap, detail rising with size, no two bricks in a
 cell, mirror and turn symmetry, and the stained glass of before pinned
 brick for brick), `glass::rose::tests` and `glass::palette::tests`.
+
+**The original rose kept** (rose67, the user, 2026-11-23: "I liked the
+original stained glass design with the rose flower. Can we keep it in
+addition to the new one?"): Subject **Rose**, `glass/flower.rs`, the
+Floral code of commit 43a60bb recovered from git (its drawing, colours,
+specks, cut and border colours), sharing only `stained::bordered` for
+the border's pieces. It ignores Period, Rose and Tracery, which the panel
+shows for Floral alone. `tests_stained::the_rose_is_built_as_before`
+pins it to 43a60bb's Floral builds (round, tall arched and box windows,
+two sets of settings); `the_floral_roses_are_unchanged_by_the_rose` pins
+the measured roses. The cathedral presets are to move under an Abstract
+subject in a later round. Fixed with it: in a tall window the Floral
+stem began at the rose's room and not at the rose as drawn, inside it by
+the border and more, so ground parted the head from the stem
+(`stained::tests::a_floral_stem_meets_its_head`); this changed Floral
+tall arched windows only.
 
 Steps 2 to 4 (not built): see brickloft-notes/stained65/handoff.md. The
 user (2026-11-22): there will be no separate cathedral window form; the
