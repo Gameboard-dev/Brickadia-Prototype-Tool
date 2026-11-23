@@ -956,7 +956,9 @@ pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Draw
             }
         }
     }
-    // the lead's own layer: how far each place is outside the stone and the lead, on a lattice of half cells
+    // the lead's own layer: how far each place is outside the stone and the lead, on a lattice of half cells;
+    // a lead of 1 is 1.3 wide in it, so that it covers the glass's own step where two pieces meet (each cell
+    // is its middle's piece, so the step strays up to 0.71 of a cell from the line at 45 degrees)
     let half_lead = 0.15 + glass.lead as f64 / 2.0;
     let (fw, fh) = (2 * w + 1, 2 * h + 1);
     let mut ridge = vec![0f32; fw * fh];

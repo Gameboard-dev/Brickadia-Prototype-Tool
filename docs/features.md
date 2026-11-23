@@ -1072,21 +1072,36 @@ about the **Piece size**, twice as long as wide, lying along the drawing,
 with lead along every edge between two pieces, so that every change of
 colour is on a lead line. On a box each face has a picture of its own.
 
-**Cathedral** is a great rose window's tracery in stone (laid as the
-lead is): a medallion at the middle (a boss, and a rosette of foils once
-it has room), one or two tiers of radiating lights with rounded and
-pointed heads, the inner outline (a stone circle bounding them), and a
-ring of roundels round the rim, each holding a clover (a trefoil, then a
-quatrefoil with a jewel). One spoke count drives every ring: the lights
-and roundels are the spokes or twice them, so the whole is copies of one
-sector, each its own mirror image. It has no Border: its roundels are its
-rim. A larger window has more: more spokes, a second tier, the clovers,
-their foils, the rosette and medallions in the lights, each from the
-least size it reads at; below them the line under the Subject says what
-is left out and from what size across it has it all. On a filled arch the
-**Window type** chooses what is below the rose in the head: a row of
-lancets with medallions under a stone transom (the usual), or the rose
-alone on glazed ground.
+**Cathedral** is a great rose window's tracery, set out with compass and
+rule as a mason sets it out: a medallion at the middle, one or two rings
+of radiating lights, the inner outline (a stone circle bounding them) and
+a band round the rim. Each seed is a different design: it chooses the
+spokes (8 to 24), the medallion (a foil, a rosette of petals or a wheel),
+wheel or petal lights, their heads (round, pointed, trefoil, or two
+lights with a roundel over them), a second ring (lights doubling the
+spokes, or roundels), what fills the spandrels between the heads (glass,
+a roundel or a trefoil), the rim (roundels touching, with trefoils
+between them; roundels on glass; or an arcade of small lights) and the
+foil in the rim's roundels (none, or 3 to 6 lobes). Any two of 16 seeds in
+a row differ in at least two of these choices, so Another always shows a
+different window. The rose is exactly its own mirror image and the same
+copy after copy round; pieces that are copies of each other share a
+colour (or two colours in turn round a ring), and parts side by side are
+apart. The stone is a lead and a half wide; inside an opening the glass
+is cut along circles about the rose's middle, round a foil's centre and
+down a wide light's middle, with a medallion in a long light. Its lead is
+a layer of its own in front of the glass, laid in ramps and wedges along
+every curve and slope (stretched along a run of one slope) instead of
+steps of cubes, the glass showing through each wedge's open half. It has
+no Border: its rim is its border. A larger window has more of its design:
+each part needs 3 microbricks of glass across to read, and a smaller
+window leaves the finest out (foils, the spandrels' roundels, twin heads,
+the doubled lights, the second ring, half the spokes) rather than drawing
+it smaller; the line under the Subject says what is left out and from
+what size across it has it all. On a filled arch the **Window type**
+chooses what is below the rose in the head: a row of lancets with
+medallions under a stone transom (the usual), or the rose alone on glazed
+ground.
 
 Floral's rose has more rings and spokes as the window grows: each
 compartment needs 6 microbricks round its inner edge, so a smaller window

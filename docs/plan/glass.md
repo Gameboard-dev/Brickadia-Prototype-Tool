@@ -844,26 +844,74 @@ generated pictures replace it). The family is read from the subject and
 not saved; the presets and their Rose and Tracery settings are gone, and
 Floral keeps the Paris layout as its head.
 
-**Cathedral** (`glass/cathedral.rs`): "the clover-shapes around the rim,
-the central shapes and the inner outline of the larger circular main
-window ... a consistent outline". From the middle out: a medallion (stone
-ring, boss, a rosette of 6 or 8 foils from an opening of 8), one or two
-tiers of lights (rounded heads inside, pointed outside, the outer tier
-doubling the spokes where its lights keep 4 cells of glass), the inner
-outline (a stone circle), and a ring of stone roundels each holding a
-clover. Every opening keeps 3 cells of glass inside its stone (2 cells,
-`stained::stone`). The spokes are the most of 6, 8, 12, 16 and 24 whose
-inner lights keep that at the medallion; the roundels are the spokes or
-twice them, whichever holds the richer clover (a trefoil from an opening
-of 4, a quatrefoil from 6), as large as touching their neighbours allows
-and at most 0.13 of the radius. The whole is copies of one sector, each
-its own mirror image, cut from one cartoon. `Layout::missing` lists what a
-window leaves out, and `glass::detail_note` says it with the size it has
-it all from. On a tall filled arch the rose is in the head over a row of
-lancets (Window type, `window`, `lancets` or `rose`), 2 to 4 of them or
-the spokes' half or third, pointed, each with medallions every two and a
-half widths, under a stone transom: cathedral windows are types of the
-filled Arch, not a form.
+**Cathedral** (`glass/cathedral.rs`, shapes in `glass/tracery.rs`): "the
+clover-shapes around the rim, the central shapes and the inner outline of
+the larger circular main window ... a consistent outline". The first
+attempt (one fixed layout, its stone 2 cells) was rejected: "variations of
+which looked identical", "I was expecting something much more intricate
+resembling the main cathedral window". It is now built in three layers,
+agreed with the user:
+
+1. **Geometry, not pixels.** Every opening is circles and lines, as
+   signed distances (Havemann and Fellner, "Generative parametric design
+   of Gothic window tracery", 2004): lights between two spokes with round,
+   equilateral pointed, trefoil or twin heads (two pointed lights and a
+   roundel tangent inside the arch and outside both, the rule applied
+   again); vesica petals; foils whose lobes are tangent to their roundel
+   and each other, radius `g sin(pi/k) / (1 + sin(pi/k))`; roundels in the
+   spandrels, the largest that keep a stone clear. Each ring is folded
+   into one copy, the angle taken from the mirror image on the right, so
+   the rose is exactly symmetric.
+2. **A grammar** (`Design`): spokes 8, 10, 12, 16 or 24; medallion
+   foiled, rosette or wheel; wheel or petal lights; heads; second ring
+   none, lights (twice the spokes, staggered) or roundels; spandrels glass,
+   roundel or trefoil; rim tangent (roundels touching both circles and
+   each other, `r = R sin(pi/n) / (1 + sin(pi/n))`, trefoils in the gaps),
+   spaced (roundels on glass) or arcade (small lights, heads outward);
+   rim foil 0, 3, 4, 5 or 6. A choice a design cannot show is set to one
+   value. In each block of 16 seeds a seed whose design differs from any
+   earlier one of the block in fewer than two of the eight choices is
+   drawn again (up to 64 times). The image judge planned for this (lead
+   found as dark ridges, pieces measured) was put off to the converter's
+   round (the coordinator, 2026-11-23); the grammar keeps seeds apart.
+3. **Detail by size** (`plan`): stone is a lead and a half (1.5 cells: a
+   band whole at 45 degrees, near the lead's weight; 2 made the rose more
+   stone than glass at the sizes windows are built), and every part keeps
+   3 cells of glass across. Below that a part is left out, the finest
+   first, never drawn smaller: foils, the spandrels' roundels and
+   trefoils, twin and trefoil heads, the doubled lights, the second ring, a
+   full rim (halved, and then without foils), half the spokes. `missing`
+   lists them and `glass::detail_note` says so with the size the design
+   has all from. Inside an opening the glass is cut along circles about
+   the rose (rows of about three quarters of the Piece size), round a
+   foil's centre, down a light's middle where each half is 3 across, with
+   a medallion in a long light. A piece with fewer than 3 cells clear of
+   other pieces is made stone (`stone_slivers`).
+
+Colour by symmetry: each colour group is a symmetry orbit (its role, its
+ring, which part, and which of two in turn where the design alternates
+round an unstaggered ring), preferring a family by role from one of three
+schemes; groups across a stone or a lead from each other are apart, and
+`palette::colour_groups` keeps the period's shares. No piece has a colour
+of its own.
+
+The lead's own layer: the same distances give `Picture::ridge`, how far
+each place on a lattice of half cells is outside the stone and the lead
+(the lead 1.3 cells wide in it, enough to cover the glass's own step of a
+cell's middle either side of a curve). `forms::windowed` lays it in the
+slices proud of the glass, fitted with `fit_volume`'s shapes, so curves
+and slopes are wedges and ramps, stretched along a run by `Laid::finish`;
+the glass slice under it is glass wherever the layer leaves a cell open
+(a cell of stone the glass round it where that is one colour), so the
+glass shows through each wedge. Only Cathedral has the layer this round;
+Rose and Geometric are unchanged, and the other subjects are to follow.
+Sketches straight from the geometry: `editor/examples/cathedral_sketches.rs`.
+
+On a tall filled arch the rose is in the head over a row of lancets
+(Window type, `window`, `lancets` or `rose`), 2 to 4 of them or the
+spokes' half or third, pointed, each with medallions every two and a half
+widths, under a stone transom: cathedral windows are types of the filled
+Arch, not a form.
 
 The original **Rose**'s blue ground was squares and rings (as at
 43a60bb); the user: "They should be voronoi segments. The symmetrical
