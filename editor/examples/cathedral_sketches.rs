@@ -1,10 +1,10 @@
-//! Sketches of the Cathedral stained-glass subject, straight from its
-//! geometry, with no editor: each design drawn as `stained::paint` draws
-//! it, its glass in the stained colours and its lead from the lead's own
-//! layer (`Picture::dark`, the smooth outline laid in ramps in front of
-//! the glass), several pixels to a cell.
+//! Sketches of the Cathedral stained-glass subject, with no editor: each
+//! window's face as its build draws it (`glass::face_picture`), its glass
+//! in the stained colours and its lead from the lead's own layer
+//! (`Picture::dark`, the smooth outline laid in ramps in front of the
+//! glass), several pixels to a cell, beside the bricks built from it.
 //!
-//!   cargo run --release -p brickloft-editor --example cathedral_sketches -- OUT_DIR [REFERENCE.png]
+//!   cargo run --release -p brickloft-editor --example cathedral_sketches -- OUT_DIR [REFERENCE.png [RENDERS]]
 //!
 //! Writes `seed-S-r40.png` for six seeds on a round window of radius 40;
 //! `pair-seed-S-rR.png`, the sketch beside the bricks the editor builds
@@ -13,6 +13,9 @@
 //! printing each pair's dark (lead and stone) shares; and
 //! `contact-sheet.png` with them (and the reference picture, if given,
 //! scaled into the first tile; it is only read, never written anywhere).
+//! Given a folder of the editor's renders (`render-seed-S-rR.png` and
+//! `render-seed-5-arch.png`), writes each sketch beside its render as
+//! `beside-NAME.png`.
 
 use brickloft_core::curves::ArchType;
 use brickloft_core::glass::cathedral::Window;
@@ -81,6 +84,12 @@ fn save(path: &str, w: usize, h: usize, pixels: &[[u8; 3]]) {
 
 /// The reference picture scaled to fit a tile, centred, or `None`.
 fn reference(path: &str) -> Option<Vec<[u8; 3]>> {
+    picture_tile(path, 0)
+}
+
+/// A picture scaled to fit a tile, centred, `left` columns cut off its left
+/// (an editor's render without its panel), or `None`.
+fn picture_tile(path: &str, left: usize) -> Option<Vec<[u8; 3]>> {
     let mut reader = png::Decoder::new(File::open(path).ok()?).read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf).ok()?;
@@ -89,7 +98,8 @@ fn reference(path: &str) -> Option<Vec<[u8; 3]>> {
         png::ColorType::Rgba => 4,
         _ => return None,
     };
-    let (w, h) = (info.width as usize, info.height as usize);
+    let (full, h) = (info.width as usize, info.height as usize);
+    let w = full.saturating_sub(left);
     let scale = (TILE as f64 / w as f64).min(TILE as f64 / h as f64);
     let (ox, oy) = ((TILE as f64 - w as f64 * scale) / 2.0, (TILE as f64 - h as f64 * scale) / 2.0);
     let mut out = vec![[255u8; 3]; TILE * TILE];
@@ -97,7 +107,7 @@ fn reference(path: &str) -> Option<Vec<[u8; 3]>> {
         for px in 0..TILE {
             let (x, y) = ((px as f64 - ox) / scale, (py as f64 - oy) / scale);
             if x >= 0.0 && y >= 0.0 && (x as usize) < w && (y as usize) < h {
-                let i = (x as usize + w * y as usize) * step;
+                let i = (left + x as usize + full * y as usize) * step;
                 out[px + TILE * py] = [buf[i], buf[i + 1], buf[i + 2]];
             }
         }
@@ -202,6 +212,16 @@ fn compare(spec: &Spec, side: usize, keep: &dyn Fn(f64, f64) -> bool) -> (Vec<[u
     (sketch(&picture, side, &view), built, sketch_dark(&picture, 4, |x, y| keep(x + lx, y + ly)), front_dark(&view, keep))
 }
 
+/// The sketch `drawn` of `name` beside the editor's render of it,
+/// `RENDERS/render-NAME.png` (its panel, the left 333 columns, cut off),
+/// as `beside-NAME.png`, where there is one.
+fn beside(dir: &str, renders: Option<&str>, name: &str, drawn: &[[u8; 3]]) {
+    if let Some(render) = renders.and_then(|r| picture_tile(&format!("{r}/render-{name}.png"), 333)) {
+        let (sw, out) = pair(drawn, &render);
+        save(&format!("{dir}/beside-{name}.png"), sw, TILE, &out);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let dir = args.get(1).expect("an output folder");
@@ -209,6 +229,7 @@ fn main() {
     if let Some(r) = args.get(2).and_then(|p| reference(p)) {
         tiles.push(r);
     }
+    let renders = args.get(3).map(String::as_str);
     for seed in [1u64, 2, 3, 4, 5, 6] {
         let (drawn, _, _, _) = compare(&round(seed, 40.0), TILE, &|_, _| true);
         save(&format!("{dir}/seed-{seed}-r40.png"), TILE, TILE, &drawn);
@@ -224,6 +245,7 @@ fn main() {
             println!("seed {seed} radius {r}: dark share sketch {a:.3}, bricks {b:.3}");
             let (sw, out) = pair(&drawn, &built);
             save(&format!("{dir}/pair-seed-{seed}-r{r}.png"), sw, TILE, &out);
+            beside(dir, renders, &format!("seed-{seed}-r{r}"), &drawn);
             // (the upper right quarter of each, twice as large, to see the shapes cell by cell)
             if r == 30 {
                 let quarter = |big: &[[u8; 3]]| (0..TILE * TILE).map(|i| big[TILE + i % TILE + 2 * TILE * (i / TILE)]).collect::<Vec<_>>();
@@ -243,6 +265,7 @@ fn main() {
     println!("seed 5 arch: dark share sketch {a:.3}, bricks {b:.3}");
     let (sw, out) = pair(&drawn, &built);
     save(&format!("{dir}/pair-seed-5-arch.png"), sw, TILE, &out);
+    beside(dir, renders, "seed-5-arch", &drawn);
     tiles.push(drawn);
     tiles.push(built);
     // (three tiles to a row, a gutter of 8 between)

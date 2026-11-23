@@ -874,45 +874,71 @@ agreed with the user:
    drawn again (up to 64 times). The image judge planned for this (lead
    found as dark ridges, pieces measured) was put off to the converter's
    round (the coordinator, 2026-11-23); the grammar keeps seeds apart.
-3. **Detail by size** (`plan`): stone is a lead and a half (1.5 cells: a
-   band whole at 45 degrees, near the lead's weight; 2 made the rose more
-   stone than glass at the sizes windows are built), and every part keeps
-   3 cells of glass across. Below that a part is left out, the finest
-   first, never drawn smaller: foils, the spandrels' roundels and
-   trefoils, twin and trefoil heads, the doubled lights, the second ring, a
-   full rim (halved, and then without foils), half the spokes. `missing`
-   lists them and `glass::detail_note` says so with the size the design
-   has all from. Inside an opening the glass is cut along circles about
-   the rose (rows of about three quarters of the Piece size), round a
-   foil's centre, down a light's middle where each half is 3 across, with
-   a medallion in a long light. A piece with fewer than 3 cells clear of
-   other pieces is made stone (`stone_slivers`).
+3. **Detail by size** (`plan`): stone is a lead wide (1 cell), a pane
+   of glass needs 4 cells across (`LEAST_OPENING`) and a figure set into
+   one, a foil's lobe, a roundel, a jewel, a light's medallion, 6
+   (`LEAST_FIGURE`). Below that a part is left out, the finest first,
+   never drawn smaller: foils, the spandrels' roundels and trefoils, twin
+   and trefoil heads, the doubled lights, the second ring, a full rim
+   (halved, and then without foils), half the spokes. `missing` lists
+   them and `glass::detail_note` says so with the size the design has all
+   from. Inside an opening the glass is cut along circles about the rose
+   (rows of about three quarters of the Piece size), round a foil's
+   centre, down a light's middle where each half reads, with a medallion
+   in a long light; a foil's cusps are glass of their own. A piece with
+   fewer than 3 cells clear of other pieces is made stone
+   (`stone_slivers`). A round rose reaches the window's rim, which is its
+   outer stone.
+
+The second round (2026-11-23): the user saw the first round's bricks
+"dominated by black stone and lead", the glass "irregular blobs".
+Measured on one canvas (`glass::face_picture` gives the picture a build
+draws, `glass::front` the bricks seen straight on), the bricks were as
+dark as their sketch, 0.4 to 0.56 inside the rim: the drawing was the
+heavy one (stone of 1.5, cusps of stone, parts of 3 cells that bricks can
+only draw as blots), and the sketch looked lighter only because it was
+drawn on a canvas without the window's rim. Now 0.23 to 0.35 at radii 30
+to 90 in both (test `a_cathedral_windows_bricks_are_as_dark_as_its_sketch`).
 
 Colour by symmetry: each colour group is a symmetry orbit (its role, its
 ring, which part, and which of two in turn where the design alternates
-round an unstaggered ring), preferring a family by role from one of three
-schemes; groups across a stone or a lead from each other are apart, and
-`palette::colour_groups` keeps the period's shares. No piece has a colour
-of its own.
+round an unstaggered ring), preferring a colour by role from one of three
+schemes, each led by deep blue and violet with ruby, gold and emerald
+jewels (the user: "deep blues and violets with jewel accents", as the
+reference); groups across a stone or a lead from each other are apart,
+and `palette::colour_groups_in` keeps a rose's shares of the period
+(`palette::rose_shares`: the 13th century blue and violet first, little
+white; the 15th white and yellow). No piece has a colour of its own.
 
 The lead's own layer: the same distances give `Picture::ridge`, how far
-each place on a lattice of half cells is outside the stone and the lead
-(the lead a cell wide in it, as the lead is; the glass's own step, each
-cell its middle's piece, can show up to a fifth of a cell past it at 45
-degrees, where a wider 1.3 made a window of 80 cells more than half dark). `forms::windowed` lays it in the
-slices proud of the glass, fitted with `fit_volume`'s shapes, so curves
-and slopes are wedges and ramps, stretched along a run by `Laid::finish`;
-the glass slice under it is glass wherever the layer leaves a cell open
-(a cell of stone the glass round it where that is one colour), so the
-glass shows through each wedge. Only Cathedral has the layer this round;
-Rose and Geometric are unchanged, and the other subjects are to follow.
-Sketches straight from the geometry: `editor/examples/cathedral_sketches.rs`.
+each place on a lattice of half cells is outside the stone and the lead.
+Each line of it is a cell wide along the axis nearer its normal, not
+across it (`|n.p - c| < max(|nx|, |ny|) / 2`): every cell it crosses is
+then cut by one of its edges, not both, and is laid as one wedge or ramp
+(a line a cell wide across is 1.41 along each axis at 45 degrees, cut
+both sides in most cells, and came out as a staircase of cubes and
+gaps); and two cells either side of it still have the middle of the edge
+between them under it, so the lead covers every change of colour.
+`forms::windowed` lays it in the slices proud of the glass, fitted with
+`fit_volume`'s shapes, so curves and slopes are wedges and ramps,
+stretched along a run by `Laid::finish`; the glass slice under it is
+glass wherever the layer leaves a cell open, a cell of stone the glass
+nearest its middle (`Picture::behind`, found straight away from the
+stone's edge), so the glass shows through each wedge as the sketch shows
+it. Only Cathedral has the layer; Rose and Geometric are unchanged, and
+the other subjects are to follow. Sketches beside their bricks (and the
+editor's renders, given a folder of them):
+`editor/examples/cathedral_sketches.rs`.
 
 On a tall filled arch the rose is in the head over a row of lancets
 (Window type, `window`, `lancets` or `rose`), 2 to 4 of them or the
-spokes' half or third, pointed, each with medallions every two and a half
-widths, under a stone transom: cathedral windows are types of the filled
-Arch, not a form.
+spokes' half or third, as many as are 20 cells across where there is
+room, under a stone transom, two stones of mullion between: cathedral
+windows are types of the filled Arch, not a form. Each lancet has an
+equilateral pointed head and, once 14 across inside its mullions, a
+border inside a lead, a roundel or trefoil in its head, and a column of
+medallions touching the border, a roundel with a jewel and a quatrefoil
+in turn, two colours in turn, on a ground cut between them.
 
 The original **Rose**'s blue ground was squares and rings (as at
 43a60bb); the user: "They should be voronoi segments. The symmetrical

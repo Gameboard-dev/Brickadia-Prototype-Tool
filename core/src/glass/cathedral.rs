@@ -17,9 +17,10 @@
 //!    designs of a block of 16 seeds differ in at least two of these
 //!    eight choices: a seed that would not is drawn again.
 //! 2. **A plan at a size** ([`plan`]): the rings' radii in cells, from the
-//!    rim inwards, and what of the design has room. Lead is a cell and
-//!    stone two; a piece of glass needs [`LEAST_OPENING`] cells across to
-//!    read. A part with less room is left out, finest first (foils, then
+//!    rim inwards, and what of the design has room. Lead and stone are a
+//!    cell each, so the glass leads; a piece of glass needs
+//!    [`LEAST_OPENING`] cells across and a figure in it [`LEAST_FIGURE`]
+//!    to come out of the bricks as its shape. A part with less room is left out, finest first (foils, then
 //!    the roundels in spandrels, the twin lights, the doubled lights, the
 //!    second ring, half the spokes), never drawn smaller; the plan lists
 //!    what it left out, and `glass::detail_note` says so with the size it

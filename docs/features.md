@@ -1087,21 +1087,28 @@ a row differ in at least two of these choices, so Another always shows a
 different window. The rose is exactly its own mirror image and the same
 copy after copy round; pieces that are copies of each other share a
 colour (or two colours in turn round a ring), and parts side by side are
-apart. The stone is a lead and a half wide; inside an opening the glass
-is cut along circles about the rose's middle, round a foil's centre and
-down a wide light's middle, with a medallion in a long light. Its lead is
-a layer of its own in front of the glass, laid in ramps and wedges along
-every curve and slope (stretched along a run of one slope) instead of
-steps of cubes, the glass showing through each wedge's open half. It has
-no Border: its rim is its border. A larger window has more of its design:
-each part needs 3 microbricks of glass across to read, and a smaller
-window leaves the finest out (foils, the spandrels' roundels, twin heads,
-the doubled lights, the second ring, half the spokes) rather than drawing
-it smaller; the line under the Subject says what is left out and from
-what size across it has it all. On a filled arch the **Window type**
-chooses what is below the rose in the head: a row of lancets with
-medallions under a stone transom (the usual), or the rose alone on glazed
-ground.
+apart. It is led by deep blue and violet, with ruby, gold and emerald for
+its figures, in each Period's shares for a rose (the 13th century blue
+and violet first, the 15th paler). Its tracery is drawn as lines a lead
+wide, so that the glass leads the window (about a quarter to a third of a
+round window's face is lead and stone); a foil's cusps are glass. Inside
+an opening the glass is cut along circles about the rose's middle, round
+a foil's centre and down a wide light's middle, with a medallion in a
+long light. Its lead is a layer of its own in front of the glass, each
+line a cell wide along the grid, laid in ramps and wedges along every
+curve and slope (stretched along a run of one slope) instead of steps of
+cubes, the glass showing through each wedge's open half. It has no
+Border: the window's rim is its border. A larger window has more of its
+design: a piece needs 4 microbricks of glass across and a figure (a
+foil's lobe, a roundel, a jewel) 6, and a smaller window leaves the
+finest out (foils, the spandrels' roundels, twin heads, the doubled
+lights, the second ring, half the spokes) rather than drawing it smaller;
+the line under the Subject says what is left out and from what size
+across it has it all. On a filled arch the **Window type** chooses what
+is below the rose in the head: a row of pointed lancets under a stone
+transom (the usual), each with a border, a roundel or trefoil in its
+head and a column of medallions, roundels and quatrefoils in turn; or
+the rose alone on glazed ground.
 
 Floral's rose has more rings and spokes as the window grows: each
 compartment needs 6 microbricks round its inner edge, so a smaller window
