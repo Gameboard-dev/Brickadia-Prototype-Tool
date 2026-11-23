@@ -1,12 +1,12 @@
-//! A rose window, laid out from the measured roses of
+//! The Floral subject's rose, laid out from a measured rose of
 //! brickloft-notes/windows-research/report.md (section 2, and the recipe of
 //! 5.2a): a centre roundel, rings of compartments divided by spokes, the
 //! spokes doubling or staying the same from one ring to the next, and the
-//! outer ring's compartments ending in petals or running straight to the
-//! rim as a wheel's do.
+//! outer ring's compartments ending in petals. The cathedral rose window
+//! itself is the Cathedral subject's (see [`super::cathedral`]).
 //!
-//! The rings and spokes are a preset's, measured by program on photographs
-//! of three cathedral roses (report 4.4 and 5.2a), and held to what the
+//! The rings and spokes are those measured by program on a photograph of
+//! Paris, Notre-Dame north (report 4.4 and 5.2a), and held to what the
 //! window's size has room for: each compartment at least [`LEAST_ARC`]
 //! cells round its inner edge, so that it keeps one piece and its lead,
 //! and each ring at least [`LEAST_RING`] deep. Where a ring has no room for
@@ -14,7 +14,7 @@
 //! has none for half of them, or is too shallow, it is joined to the ring
 //! beside it ("at small R, drop a ring rather than squeezing the spokes",
 //! 5.2a). So a rose grows more rings and spokes as the window grows, until
-//! at its preset's own size it has them all (the user, 2026-11-20: "The
+//! at its full size it has them all (the user, 2026-11-20: "The
 //! illustration should become more detailed as the window absolute size
 //! becomes larger").
 //!
@@ -30,51 +30,16 @@ use std::f64::consts::TAU;
 
 use glam::DVec2;
 
-/// A rose's rings and spokes, as measured (report 4.4, 5.2a).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Preset {
-    /// Paris, Notre-Dame north (c.1250): rings at 0.12, 0.25, 0.50 and
-    /// 0.83 of the radius, with 8, 16, 32 and 32 spokes.
-    Paris,
-    /// Chartres north (c.1230): rings at 0.2, 0.55 and 0.9, with 12, 12 and
-    /// 24 spokes, the last a narrow band at the rim.
-    Chartres,
-    /// York, south transept (stone c.1250): a small centre to 0.13, then 12
-    /// spokes to 0.53 and 24 to the rim.
-    York,
-}
-
-/// The save words of the presets, alphabetical.
-pub const PRESETS: [(Preset, &str); 3] = [(Preset::Chartres, "chartres"), (Preset::Paris, "paris"), (Preset::York, "york")];
-
-/// How the outer ring's compartments end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tracery {
-    /// Each in an outward foil, cusped at the spokes, with a jewel in the
-    /// spandrel between two (report 5.2a, "for petals").
-    Petal,
-    /// Straight to the rim: spokes alone (report 5.2a, "for a wheel
-    /// window, keep the spokes").
-    Wheel,
-}
-
-/// The save words of the traceries.
-pub const TRACERIES: [(Tracery, &str); 2] = [(Tracery::Petal, "petal"), (Tracery::Wheel, "wheel")];
-
-/// A preset's ring boundaries as fractions of the radius, the centre
-/// roundel's first and the rim (1) last, and each ring's spokes.
-fn measured(preset: Preset) -> (&'static [f64], &'static [u32]) {
-    match preset {
-        Preset::Paris => (&[0.12, 0.25, 0.50, 0.83, 1.0], &[8, 16, 32, 32]),
-        Preset::Chartres => (&[0.2, 0.55, 0.9, 1.0], &[12, 12, 24]),
-        Preset::York => (&[0.13, 0.53, 1.0], &[12, 24]),
-    }
-}
-
-/// Each ring's spokes as a preset was measured, inside out.
-pub fn spokes_of(preset: Preset) -> &'static [u32] {
-    measured(preset).1
-}
+/// The rose's ring boundaries as fractions of the radius, the centre
+/// roundel's first and the rim (1) last, and each ring's spokes: Paris,
+/// Notre-Dame north (c.1250), rings at 0.12, 0.25, 0.50 and 0.83 of the
+/// radius with 8, 16, 32 and 32 spokes, its outer compartments ending in
+/// foils. The Chartres and York presets and the Wheel tracery were dropped
+/// (the user, 2026-11-23: the presets "look nothing like a Rose" and look
+/// the same); this layout is kept only as the Floral subject's head, until
+/// generated pictures replace Floral.
+const BOUNDS: [f64; 5] = [0.12, 0.25, 0.50, 0.83, 1.0];
+pub const SPOKES: [u32; 4] = [8, 16, 32, 32];
 
 /// The least a compartment measures round its inner edge, in cells: one
 /// piece and its lead (report 5.2a: "cap each ring's spoke count at about
@@ -95,7 +60,7 @@ pub struct Ring {
     pub spokes: u32,
 }
 
-/// What a rose of a preset has room for at a radius: its centre roundel's
+/// What the rose has room for at a radius: its centre roundel's
 /// radius and its rings, inside out.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
@@ -137,13 +102,13 @@ fn fitted(rings: &[Ring]) -> Result<Vec<u32>, usize> {
     Ok(kept)
 }
 
-/// The layout of a rose of `preset` of `radius` cells (see the module's
+/// The layout of the rose at `radius` cells (see the module's
 /// notes). A ring without room is joined to the ring outside it where it is
 /// the first, and to the ring inside it otherwise; a rose left with one
 /// ring keeps the fewest spokes its halving reaches and widens its centre
 /// until they have room, the simplest rose there is.
-pub fn layout(preset: Preset, radius: f64) -> Layout {
-    let (bounds, spokes) = measured(preset);
+pub fn layout(radius: f64) -> Layout {
+    let (bounds, spokes) = (BOUNDS, SPOKES);
     let centre = (bounds[0] * radius).max(LEAST_CENTRE);
     let mut rings: Vec<Ring> = (0..spokes.len()).map(|k| Ring { inner: (bounds[k] * radius).max(centre), outer: (bounds[k + 1] * radius).max(centre), spokes: spokes[k] }).collect();
     loop {
@@ -174,11 +139,10 @@ pub fn layout(preset: Preset, radius: f64) -> Layout {
     }
 }
 
-/// The least radius at which a rose of `preset` has every ring and spoke
-/// it was measured with, in whole cells.
-pub fn full_from(preset: Preset) -> i32 {
-    let (_, spokes) = measured(preset);
-    (1..1000).find(|&r| layout(preset, r as f64).spokes() == spokes).unwrap_or(1000)
+/// The least radius at which the rose has every ring and spoke it was
+/// measured with, in whole cells.
+pub fn full_from() -> i32 {
+    (1..1000).find(|&r| layout(r as f64).spokes() == SPOKES).unwrap_or(1000)
 }
 
 /// What a cell of a rose is: stone, or glass of a part.
@@ -216,11 +180,9 @@ pub struct RoseCell {
     pub canon: bool,
 }
 
-/// A rose drawn at a radius: its layout, how it ends, and how wide its
-/// stone is.
+/// A rose drawn at a radius: its layout and how wide its stone is.
 pub struct Rose {
     pub layout: Layout,
-    pub tracery: Tracery,
     pub stone: f64,
     pub radius: f64,
     /// petals of the centre's rosette, 0 for none
@@ -228,12 +190,12 @@ pub struct Rose {
 }
 
 impl Rose {
-    /// A rose of `preset`'s layout at `nominal` cells, drawn `radius`
+    /// The rose's layout at `nominal` cells, drawn `radius`
     /// cells across: the two differ by the cell or two a window's outline
     /// takes, and the layout is chosen at the size the window is said to
     /// be, so that what is built and what the panel says are one.
-    pub fn new(preset: Preset, tracery: Tracery, nominal: f64, radius: f64, stone: f64) -> Rose {
-        let mut layout = layout(preset, nominal.max(1.0));
+    pub fn new(nominal: f64, radius: f64, stone: f64) -> Rose {
+        let mut layout = layout(nominal.max(1.0));
         let scale = radius / nominal.max(1.0);
         layout.centre *= scale;
         for ring in &mut layout.rings {
@@ -243,7 +205,7 @@ impl Rose {
         // (a rosette in a centre with room for petals of a piece each: as many as the first ring's spokes, or 6 where they are 12)
         let first = layout.rings.first().map_or(8, |r| r.spokes);
         let rosette = if layout.centre >= 9.0 { if first % 6 == 0 { 6 } else { 8 } } else { 0 };
-        Rose { layout, tracery, stone, radius, rosette }
+        Rose { layout, stone, radius, rosette }
     }
 
     /// The part of the cell at `d` cells from the rose's middle (y up), or
@@ -292,7 +254,7 @@ impl Rose {
         let (at, copy, canon) = folded(r, theta, n);
         // (from the nearest spoke, as an angle)
         let off = phi - at.y.atan2(at.x);
-        let petal = outer_ring && self.tracery == Tracery::Petal;
+        let petal = outer_ring;
         // The foil of a petal rose's outer compartment: a circle touching
         // both spokes and the rim, centred on the compartment's middle line
         // (report 1.4, its radius from its count: sin(phi) / (1 + sin(phi))
@@ -420,18 +382,19 @@ fn radial(at: DVec2) -> DVec2 {
 mod tests {
     use super::*;
 
-    /// Each preset has its measured spokes, ring by ring, once the window
+    /// The rose has its measured spokes, ring by ring, once the window
     /// is large enough, and never more round a ring than its inner edge
     /// has room for (report 5.2a), but for a rose of one ring, which widens
     /// its centre for them.
     #[test]
     fn a_roses_spokes_are_its_presets_and_within_the_cap() {
-        for (preset, _) in PRESETS {
-            let full = full_from(preset);
+        {
+            let preset = "paris";
+            let full = full_from();
             assert!(full < 200, "{preset:?}: full only from {full}");
-            assert_eq!(layout(preset, full as f64 + 30.0).spokes(), measured(preset).1, "{preset:?}");
+            assert_eq!(layout(full as f64 + 30.0).spokes(), SPOKES, "{preset:?}");
             for radius in 8..200 {
-                let laid = layout(preset, radius as f64);
+                let laid = layout(radius as f64);
                 assert!(!laid.rings.is_empty(), "{preset:?} {radius}");
                 for (k, ring) in laid.rings.iter().enumerate() {
                     assert!(ring.spokes >= 4 && ring.inner < ring.outer, "{preset:?} {radius}: {laid:?}");
@@ -448,22 +411,23 @@ mod tests {
             }
         }
         // Paris at R = 40, the radius of the report's worked example: rings of 4, 16 and 32 (its 0.12 to 0.25 is too shallow and joins the next, whose 16 halve twice to have room)
-        assert_eq!(layout(Preset::Paris, 40.0).spokes(), vec![4, 16, 32]);
-        assert_eq!(full_from(Preset::Paris), 64);
+        assert_eq!(layout(40.0).spokes(), vec![4, 16, 32]);
+        assert_eq!(full_from(), 64);
     }
 
     /// A larger rose has as many compartments as a smaller one or more, and
     /// at its full size more than at the least.
     #[test]
     fn a_rose_grows_more_detailed_as_it_grows() {
-        for (preset, _) in PRESETS {
+        {
+            let preset = "paris";
             let mut was = 0;
             for radius in 10..150 {
-                let now = layout(preset, radius as f64).compartments();
+                let now = layout(radius as f64).compartments();
                 assert!(now >= was, "{preset:?}: {was} compartments at {} and {now} at {radius}", radius - 1);
                 was = now;
             }
-            assert!(layout(preset, 150.0).compartments() >= 4 * layout(preset, 10.0).compartments(), "{preset:?}");
+            assert!(layout(150.0).compartments() >= 4 * layout(10.0).compartments(), "{preset:?}");
         }
     }
 }

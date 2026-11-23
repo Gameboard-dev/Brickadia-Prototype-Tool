@@ -1060,43 +1060,82 @@ the colours are your own. How stained glass is laid is in
 | a ring | its one or more rings of pieces, in two colours in turn |
 | a sphere or a dome | the plain geodesic frame and panes, each pane one colour |
 
-A picture is **Floral**, a rose window laid out as a measured cathedral
-rose (with in a tall window the rose at the head over a stem and
-leaves), **Grisaille**, white quarries with a scroll of leaves leaded
-over them, a red boss where its stems cross and a coloured fillet round
-it, or **Rose**, the original rose (see below). Its parts are coloured in the **Period**'s shares and cut into pieces
-as real glass is: pieces about the **Piece size**, twice as long as wide,
-lying along the drawing, with lead along every edge between two pieces,
-so that every change of colour is on a lead line. On a box each face has
-a picture of its own.
+The subjects are of two families. **Abstract** subjects are drawn by
+rule: **Cathedral**, a great rose window's tracery; **Grisaille**, white
+quarries with ornament leaded over them; **Geometric**, coloured pieces,
+random or striped; and **Rose**, the original rose flower (see below).
+**Pictorial** subjects are pictures of things: for now **Floral**, a rose
+of compartments (in a tall window at the head over a stem and leaves),
+which generated pictures are to replace. A picture's parts are coloured
+in the **Period**'s shares and cut into pieces as real glass is: pieces
+about the **Piece size**, twice as long as wide, lying along the drawing,
+with lead along every edge between two pieces, so that every change of
+colour is on a lead line. On a box each face has a picture of its own.
 
-A rose has more rings and spokes as the window grows: each compartment
-needs 6 microbricks round its inner edge, so a smaller window has its
-spokes halved or two rings joined, and a line under the Rose says what it
-has and from what size across it has them all. A grisaille on a round
-window under about 54 across has no room for its scroll, and the line
-says so.
+**Cathedral** is a great rose window's tracery, set out with compass and
+rule as a mason sets it out: a medallion at the middle, one or two rings
+of radiating lights, the inner outline (a stone circle bounding them) and
+a band round the rim. Each seed is a different design: it chooses the
+spokes (8 to 24), the medallion (a foil, a rosette of petals or a wheel),
+wheel or petal lights, their heads (round, pointed, trefoil, or two
+lights with a roundel over them), a second ring (lights doubling the
+spokes, or roundels), what fills the spandrels between the heads (glass,
+a roundel or a trefoil), the rim (roundels touching, with trefoils
+between them; roundels on glass; or an arcade of small lights) and the
+foil in the rim's roundels (none, or 3 to 6 lobes). Any two of 16 seeds in
+a row differ in at least two of these choices, so Another always shows a
+different window. The rose is exactly its own mirror image and the same
+copy after copy round; pieces that are copies of each other share a
+colour (or two colours in turn round a ring), and parts side by side are
+apart. It is led by deep blue and violet, with ruby, gold and emerald for
+its figures, in each Period's shares for a rose (the 13th century blue
+and violet first, the 15th paler). Its tracery is drawn as lines a lead
+wide, so that the glass leads the window (about a quarter to a third of a
+round window's face is lead and stone); a foil's cusps are glass. Inside
+an opening the glass is cut along circles about the rose's middle, round
+a foil's centre and down a wide light's middle, with a medallion in a
+long light. Its lead is a layer of its own in front of the glass, each
+line a cell wide along the grid, laid in ramps and wedges along every
+curve and slope (stretched along a run of one slope) instead of steps of
+cubes, the glass showing through each wedge's open half. It has no
+Border: the window's rim is its border. A larger window has more of its
+design: a piece needs 4 microbricks of glass across and a figure (a
+foil's lobe, a roundel, a jewel) 6, and a smaller window leaves the
+finest out (foils, the spandrels' roundels, twin heads, the doubled
+lights, the second ring, half the spokes) rather than drawing it smaller;
+the line under the Subject says what is left out and from what size
+across it has it all. On a filled arch the **Window type** chooses what
+is below the rose in the head: a row of pointed lancets under a stone
+transom (the usual), each with a border, a roundel or trefoil in its
+head and a column of medallions, roundels and quatrefoils in turn; or
+the rose alone on glazed ground.
 
-**Rose** is the rose window as it was first drawn, kept beside the
-measured roses: a flower of petals about a gold middle on clear glass,
-a band of ruby and gold medallions round it, in a tall window at the
-head over a stem and leaves, and gold flowers in a box's corners. It is
-in its own colours and cut, brick for brick as before, so the panel
-shows no Rose, Tracery or Period for it.
+Floral's rose has more rings and spokes as the window grows: each
+compartment needs 6 microbricks round its inner edge, so a smaller window
+has its spokes halved or two rings joined, and a line under the Subject
+says what it has and from what size across it has them all. A grisaille
+on a round window under about 54 across has no room for its scroll, and
+the line says so.
+
+**Rose** is the rose window as it was first drawn: a flower of petals
+about a gold middle on clear glass, a band of ruby and gold medallions
+round it, in a tall window at the head over a stem and leaves, and gold
+flowers in a box's corners, on a blue ground cut in pieces of every
+shape. It is in its own colours, so the panel shows no Period for it.
 
 | Setting | What it does |
 |---|---|
 | **Kind** | **Plain** or **Stained Glass** |
-| **Subject** | **Any** (the usual: the rose or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Floral** (a rose window), **Geometric** (coloured pieces), **Grisaille** or **Rose** (the original rose flower). Shown only on a form with a flat face for a picture. |
-| **Rose** | for Floral: which measured rose it is laid out as: **Paris** (rings of 8, 16, 32 and 32 compartments), **Chartres** (12, 12 and 24) or **York** (12 then 24) |
-| **Tracery** | for Floral: **Petal**, each outer compartment ending in a rounded foil with a jewel of glass between two, or **Wheel**, spokes straight to the rim |
-| **Period** | for a rose and random pieces: whose colours, each as much of the glass as on real windows of the time: **Mixed** (the usual, windows of every period, from the Colours count), **13th century** (deep blue and ruby), **14th century** (paler, with yellow), **15th century** (mostly white touched with yellow) or **Grisaille** (nine tenths white) |
+| **Family** | **Abstract** (drawn by rule) or **Pictorial** (pictures of things); choosing one starts its Subject at its first. Shown with the Subject. |
+| **Subject** | Abstract: **Any** (the usual: Cathedral or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Cathedral**, **Geometric** (coloured pieces), **Grisaille** or **Rose** (the original rose flower). Pictorial: **Floral**. Shown only on a form with a flat face for a picture. |
+| **Window type** | for Cathedral on a filled arch: **Rose over lancets** (the usual) or **Rose alone** |
+| **Period** | for Cathedral, Floral and random pieces: whose colours, each as much of the glass as on real windows of the time: **Mixed** (the usual, windows of every period, from the Colours count), **13th century** (deep blue and ruby), **14th century** (paler, with yellow), **15th century** (mostly white touched with yellow) or **Grisaille** (nine tenths white) |
 | **Pattern** | under Geometric: **Random** or **Striped** (see below) |
 | **Direction** | for stripes: **Along the curve** or **Across the curve** on a band; **Upright**, **Level** or **Diagonal** on a flat window. A dome's stripes are rings, with no direction. |
 | **Piece size** | about how large each piece of glass is, 4 to 32 microbricks: a box's quarries, a round window's rings and spokes, the pieces a picture's sky and ground are cut into. Along a curve a piece is three times as long. |
 | **Lead width** | how wide the lead round each piece is, 1 to 3 microbricks. A lead of 1 parts every two pieces at any angle. Across a greenhouse's curve it is at least 2, as a bar at an angle is. |
 | **Colours** | how many glasses of the set coloured pieces and stripes are drawn from, 2 to 8; the first four are blue, red, green and gold. Stripes use every one. Shown for stripes, and for random pieces in the Mixed period; a picture and the other periods colour by their shares. |
-| **Border** | how wide a picture's border of pieces is, 0 to 8 microbricks: square with gold corners on a box's face, cut by the angle round a round or arched window. Shown for a picture. |
+| **Border** | how wide a picture's border of pieces is, 0 to 8 microbricks: square with gold corners on a box's face, cut by the angle round a round or arched window. Shown for a picture but Cathedral. |
 | **Seed** and **Another** | which pattern or picture; Another draws the next and moves the colours on to the next set |
 
 On a sphere or a dome the plain kind's **Pane width**, **Post width**,

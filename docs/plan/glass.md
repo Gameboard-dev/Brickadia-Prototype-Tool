@@ -695,7 +695,7 @@ Chosen to be few, each with a reason in the code (`glass::Glass`):
 
 | Setting | Range, start | Why |
 |---|---|---|
-| Subject | Any, Floral, Geometric, Grisaille, Rose; Any | the measured rose, coloured pieces, grisaille (2026-11-20), the original rose flower (2026-11-23), and the seed's choice between the first two |
+| Subject | Abstract: Any, Cathedral, Geometric, Grisaille, Rose; Pictorial: Floral; Any | two families, clearly apart (the user, 2026-11-23): abstract subjects drawn by rule, pictorial ones pictures of things. The family is read from the subject, not saved. Any is the seed's choice between Cathedral and coloured pieces |
 | Piece size | 4 to 32, 8 | one size for what the eye sees as one thing, a piece of glass: quarries, a round window's rings and spokes, a picture's cut sky. 8 gives a round window of radius 12 three rings of pieces |
 | Lead width | 1 to 3, 1 | lead runs every way round a piece, so it is one width and not posts and rails; thin beside its glass, as real lead is |
 | Colours | 2 to 8, 6 | how many of the set coloured pieces are drawn from; 4 is the jewel set (blue, red, green, gold). A picture colours its parts by what they are |
@@ -704,8 +704,6 @@ Chosen to be few, each with a reason in the code (`glass::Glass`):
 | Pattern | Random, Striped; Striped on a band, Random elsewhere | under Geometric: the user asked for stripes (2026-11-19: "the 'greenhouse-stained' would look better striped") and to keep random pieces beside them ("It looks good for spheres, particularly") |
 | Direction | Along, Across, Diagonal; Along | which way stripes run: along or across a band's curve, upright, level or diagonal on a flat window. Diagonal is for flat windows alone (the user, 2026-11-19) |
 | Period | Mixed, 13th, 14th, 15th century, Grisaille; Mixed | the measured colour shares of each period (2026-11-20); Mixed is the colouring of before, so saved glass is built as it was |
-| Rose | Paris, Chartres, York; Paris | the measured roses of the research; Paris has the most rings |
-| Tracery | Petal, Wheel; Petal | the report's two endings of a rose's outer ring |
 
 The panel shows each only where it changes something: no Subject on a
 form with no flat face, Colours for coloured pieces and Border for a
@@ -713,8 +711,9 @@ picture. Stained glass hides the plain kind's pane and bar sliders but on
 a dome. The settings are saved after the floor on the glass line (`glass
 = width,height,post,rail,corners,frame,floor,kind,subject,piece,lead,colours,border,seed`),
 so a save made before them opens as plain glass; save version 3 is
-unreleased, so the version stays 3. Period, Rose and Tracery follow the
-Direction at the end of the line.
+unreleased, so the version stays 3. Period follows the Direction at the
+end of the line; the Rose and Tracery that followed it went with the
+measured presets (2026-11-23).
 
 ### Colours
 
@@ -833,6 +832,119 @@ Steps 2 to 4 (not built): see brickloft-notes/stained65/handoff.md. The
 user (2026-11-22): there will be no separate cathedral window form; the
 lancets, tracery windows and figures of step 3 are window types under the
 Stained Glass settings of a filled Arch.
+
+### The Abstract round (abstract69, 2026-11-23)
+
+The user judged step 1: the Paris, Chartres and York roses "look nothing
+like a Rose" and look the same, the round window looks nothing like a
+real cathedral rose, grisaille is liked but too uniform. The subjects are
+now two families, **Abstract** (drawn by rule: Cathedral, Grisaille,
+Geometric, Rose) and **Pictorial** (pictures of things: Floral until
+generated pictures replace it). The family is read from the subject and
+not saved; the presets and their Rose and Tracery settings are gone, and
+Floral keeps the Paris layout as its head.
+
+**Cathedral** (`glass/cathedral.rs`, shapes in `glass/tracery.rs`): "the
+clover-shapes around the rim, the central shapes and the inner outline of
+the larger circular main window ... a consistent outline". The first
+attempt (one fixed layout, its stone 2 cells) was rejected: "variations of
+which looked identical", "I was expecting something much more intricate
+resembling the main cathedral window". It is now built in three layers,
+agreed with the user:
+
+1. **Geometry, not pixels.** Every opening is circles and lines, as
+   signed distances (Havemann and Fellner, "Generative parametric design
+   of Gothic window tracery", 2004): lights between two spokes with round,
+   equilateral pointed, trefoil or twin heads (two pointed lights and a
+   roundel tangent inside the arch and outside both, the rule applied
+   again); vesica petals; foils whose lobes are tangent to their roundel
+   and each other, radius `g sin(pi/k) / (1 + sin(pi/k))`; roundels in the
+   spandrels, the largest that keep a stone clear. Each ring is folded
+   into one copy, the angle taken from the mirror image on the right, so
+   the rose is exactly symmetric.
+2. **A grammar** (`Design`): spokes 8, 10, 12, 16 or 24; medallion
+   foiled, rosette or wheel; wheel or petal lights; heads; second ring
+   none, lights (twice the spokes, staggered) or roundels; spandrels glass,
+   roundel or trefoil; rim tangent (roundels touching both circles and
+   each other, `r = R sin(pi/n) / (1 + sin(pi/n))`, trefoils in the gaps),
+   spaced (roundels on glass) or arcade (small lights, heads outward);
+   rim foil 0, 3, 4, 5 or 6. A choice a design cannot show is set to one
+   value. In each block of 16 seeds a seed whose design differs from any
+   earlier one of the block in fewer than two of the eight choices is
+   drawn again (up to 64 times). The image judge planned for this (lead
+   found as dark ridges, pieces measured) was put off to the converter's
+   round (the coordinator, 2026-11-23); the grammar keeps seeds apart.
+3. **Detail by size** (`plan`): stone is a lead wide (1 cell), a pane
+   of glass needs 4 cells across (`LEAST_OPENING`) and a figure set into
+   one, a foil's lobe, a roundel, a jewel, a light's medallion, 6
+   (`LEAST_FIGURE`). Below that a part is left out, the finest first,
+   never drawn smaller: foils, the spandrels' roundels and trefoils, twin
+   and trefoil heads, the doubled lights, the second ring, a full rim
+   (halved, and then without foils), half the spokes. `missing` lists
+   them and `glass::detail_note` says so with the size the design has all
+   from. Inside an opening the glass is cut along circles about the rose
+   (rows of about three quarters of the Piece size), round a foil's
+   centre, down a light's middle where each half reads, with a medallion
+   in a long light; a foil's cusps are glass of their own. A piece with
+   fewer than 3 cells clear of other pieces is made stone
+   (`stone_slivers`). A round rose reaches the window's rim, which is its
+   outer stone.
+
+The second round (2026-11-23): the user saw the first round's bricks
+"dominated by black stone and lead", the glass "irregular blobs".
+Measured on one canvas (`glass::face_picture` gives the picture a build
+draws, `glass::front` the bricks seen straight on), the bricks were as
+dark as their sketch, 0.4 to 0.56 inside the rim: the drawing was the
+heavy one (stone of 1.5, cusps of stone, parts of 3 cells that bricks can
+only draw as blots), and the sketch looked lighter only because it was
+drawn on a canvas without the window's rim. Now 0.23 to 0.35 at radii 30
+to 90 in both (test `a_cathedral_windows_bricks_are_as_dark_as_its_sketch`).
+
+Colour by symmetry: each colour group is a symmetry orbit (its role, its
+ring, which part, and which of two in turn where the design alternates
+round an unstaggered ring), preferring a colour by role from one of three
+schemes, each led by deep blue and violet with ruby, gold and emerald
+jewels (the user: "deep blues and violets with jewel accents", as the
+reference); groups across a stone or a lead from each other are apart,
+and `palette::colour_groups_in` keeps a rose's shares of the period
+(`palette::rose_shares`: the 13th century blue and violet first, little
+white; the 15th white and yellow). No piece has a colour of its own.
+
+The lead's own layer: the same distances give `Picture::ridge`, how far
+each place on a lattice of half cells is outside the stone and the lead.
+Each line of it is a cell wide along the axis nearer its normal, not
+across it (`|n.p - c| < max(|nx|, |ny|) / 2`): every cell it crosses is
+then cut by one of its edges, not both, and is laid as one wedge or ramp
+(a line a cell wide across is 1.41 along each axis at 45 degrees, cut
+both sides in most cells, and came out as a staircase of cubes and
+gaps); and two cells either side of it still have the middle of the edge
+between them under it, so the lead covers every change of colour.
+`forms::windowed` lays it in the slices proud of the glass, fitted with
+`fit_volume`'s shapes, so curves and slopes are wedges and ramps,
+stretched along a run by `Laid::finish`; the glass slice under it is
+glass wherever the layer leaves a cell open, a cell of stone the glass
+nearest its middle (`Picture::behind`, found straight away from the
+stone's edge), so the glass shows through each wedge as the sketch shows
+it. Only Cathedral has the layer; Rose and Geometric are unchanged, and
+the other subjects are to follow. Sketches beside their bricks (and the
+editor's renders, given a folder of them):
+`editor/examples/cathedral_sketches.rs`.
+
+On a tall filled arch the rose is in the head over a row of lancets
+(Window type, `window`, `lancets` or `rose`), 2 to 4 of them or the
+spokes' half or third, as many as are 20 cells across where there is
+room, under a stone transom, two stones of mullion between: cathedral
+windows are types of the filled Arch, not a form. Each lancet has an
+equilateral pointed head and, once 14 across inside its mullions, a
+border inside a lead, a roundel or trefoil in its head, and a column of
+medallions touching the border, a roundel with a jewel and a quatrefoil
+in turn, two colours in turn, on a ground cut between them.
+
+The original **Rose**'s blue ground was squares and rings (as at
+43a60bb); the user: "They should be voronoi segments. The symmetrical
+squares make it look cheap". It is now cut about points scattered one to
+a square of a grid moved by the seed (`flower::cut`), and its pins were
+taken again with that reason.
 
 ### The Tiffany lamp
 

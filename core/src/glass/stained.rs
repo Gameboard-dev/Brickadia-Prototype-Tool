@@ -53,7 +53,9 @@ pub enum Kind {
 /// The save words of the kinds of glass.
 pub const KINDS: [(Kind, &str); 2] = [(Kind::Plain, "plain"), (Kind::Stained, "stained")];
 
-/// What a stained face shows.
+/// What a stained face shows. The subjects are of two families (see
+/// [`Family`]): the abstract, drawn by rule, and the pictorial, pictures
+/// of things (the user, 2026-11-23: "two families, clearly distinct").
 ///
 /// A Figure and a Landscape were drawn as well, and taken out at the user's
 /// request (2026-11-19): the figure was "too simple and doesn't look right
@@ -62,17 +64,22 @@ pub const KINDS: [(Kind, &str); 2] = [(Kind::Plain, "plain"), (Kind::Stained, "s
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subject {
     /// Chosen by the seed among those the face can show (see
-    /// `glass::subject_for`): the rose or coloured pieces on a face with
-    /// room for a picture, and pieces anywhere else. No fallback is said
-    /// for it, since nothing in particular was asked for, and the panel
-    /// names the one chosen.
+    /// `glass::subject_for`): the cathedral rose or coloured pieces on a
+    /// face with room for a picture, and pieces anywhere else. No fallback
+    /// is said for it, since nothing in particular was asked for, and the
+    /// panel names the one chosen.
     Any,
+    /// A great rose window's tracery (see [`super::cathedral`]): a central
+    /// medallion, radiating lights, a ring of foiled openings round the
+    /// rim and the circle bounding them, every ring from one spoke count.
+    Cathedral,
     /// Coloured pieces in a pattern of lead: rings and spokes in a round
     /// window, square quarries on a box, long pieces along a curve.
     Geometric,
-    /// A rose window (see [`super::rose`]): rings of compartments about a
-    /// centre roundel, laid out as a measured rose; in a tall window the
-    /// rose at the head and a stem and leaves below.
+    /// Pictorial: a rose window of compartments about a centre roundel
+    /// (see [`super::rose`]), in a tall window at the head over a stem and
+    /// leaves. Kept until generated pictures replace it (the user,
+    /// 2026-11-23).
     Floral,
     /// Grisaille (see [`super::grisaille`]): white quarries with a scroll of
     /// foliage leaded over them and a little colour.
@@ -86,12 +93,47 @@ pub enum Subject {
     Rose,
 }
 
-/// The save words of the subjects, in the panel's order: Any first, the
-/// rest alphabetical.
-pub const SUBJECTS: [(Subject, &str); 5] = [(Subject::Any, "any"), (Subject::Floral, "floral"), (Subject::Geometric, "geometric"), (Subject::Grisaille, "grisaille"), (Subject::Rose, "rose")];
+/// The save words of the subjects, in the panel's order: Any first, then
+/// each family's alphabetical, the abstract before the pictorial.
+pub const SUBJECTS: [(Subject, &str); 6] = [(Subject::Any, "any"), (Subject::Cathedral, "cathedral"), (Subject::Geometric, "geometric"), (Subject::Grisaille, "grisaille"), (Subject::Rose, "rose"), (Subject::Floral, "floral")];
 
 /// The subjects that are pictures, drawn on a face large enough for one.
-pub const PICTURES: [Subject; 3] = [Subject::Floral, Subject::Grisaille, Subject::Rose];
+pub const PICTURES: [Subject; 4] = [Subject::Cathedral, Subject::Floral, Subject::Grisaille, Subject::Rose];
+
+/// The two families of subjects. Abstract: drawn by rule from the seed,
+/// tracery, ornament and pieces (Cathedral, Grisaille, Geometric, Rose).
+/// Pictorial: pictures of things, to come from an image (Floral until
+/// generated pictures replace it). Not a setting of its own: a subject
+/// is of one family, so the family is read from it and cannot disagree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    Abstract,
+    Pictorial,
+}
+
+/// The families in the panel's order, with their names.
+pub const FAMILIES: [(Family, &str); 2] = [(Family::Abstract, "Abstract"), (Family::Pictorial, "Pictorial")];
+
+impl Subject {
+    /// Which family the subject is of (Any is abstract: it chooses among
+    /// the abstract subjects).
+    pub fn family(self) -> Family {
+        match self {
+            Subject::Floral => Family::Pictorial,
+            Subject::Any | Subject::Cathedral | Subject::Geometric | Subject::Grisaille | Subject::Rose => Family::Abstract,
+        }
+    }
+}
+
+impl Family {
+    /// The subject a family starts at when it is chosen in the panel.
+    pub fn first(self) -> Subject {
+        match self {
+            Family::Abstract => Subject::Any,
+            Family::Pictorial => Subject::Floral,
+        }
+    }
+}
 
 /// How coloured pieces ([`Subject::Geometric`]) are laid out. The user
 /// asked for stripes beside the random pieces, as a choice under Geometric
@@ -351,11 +393,26 @@ pub const OUTSIDE: u32 = u32::MAX;
 /// drawn by rule, coloured pieces, and later a picture from a file or a
 /// prompt are each made into one, and the form takes its lead and its
 /// colours from it alone.
+#[derive(Clone)]
 pub struct Picture {
     pub w: usize,
     pub h: usize,
     pub piece: Vec<u32>,
     pub colour: Vec<u8>,
+    /// The lead's own layer, where the picture is drawn from distances
+    /// (the Cathedral's tracery): how far each place is outside the stone
+    /// and the lead (negative inside), on a lattice of half cells,
+    /// `2w + 1` by `2h + 1`, read by [`Picture::dark`]. A window lays it in
+    /// front of the glass as ramps and wedges, so that a curve of lead is
+    /// a slope and not a staircase (the user, 2026-11-23). `None` for a
+    /// picture of cells alone, whose lead is [`Picture::lead`]'s.
+    pub ridge: Option<Vec<f32>>,
+    /// With a lead's own layer, the colour of the glass nearest each cell
+    /// of stone (0 for none): the layer draws a line of stone narrower
+    /// than its cells at a slant, and a cell it leaves partly open shows
+    /// that glass there, the glass laid under the line as a glazier lays
+    /// it under the lead. Empty for a picture without a layer.
+    pub behind: Vec<u8>,
 }
 
 impl Picture {
@@ -386,7 +443,21 @@ impl Picture {
                 }
             }
         }
-        Picture { w, h, piece, colour }
+        Picture { w, h, piece, colour, ridge: None, behind: Vec::new() }
+    }
+
+    /// How far the place `(x, y)` (in cells from the picture's low
+    /// corner) is outside the lead's own layer, negative inside: the
+    /// [`Picture::ridge`] between its four nearest lattice points; `None`
+    /// for a picture without one.
+    pub fn dark(&self, x: f64, y: f64) -> Option<f64> {
+        let ridge = self.ridge.as_ref()?;
+        let (fw, fh) = (2 * self.w + 1, 2 * self.h + 1);
+        let (u, v) = ((2.0 * x).clamp(0.0, (fw - 1) as f64), (2.0 * y).clamp(0.0, (fh - 1) as f64));
+        let (i, j) = ((u as usize).min(fw - 2), (v as usize).min(fh - 2));
+        let (a, b) = (u - i as f64, v - j as f64);
+        let at = |i: usize, j: usize| ridge[i + fw * j] as f64;
+        Some((at(i, j) * (1.0 - a) + at(i + 1, j) * a) * (1.0 - b) + (at(i, j + 1) * (1.0 - a) + at(i + 1, j + 1) * a) * b)
     }
 
     /// The colour of the cell `(x, y)`, `None` outside the face.
@@ -508,6 +579,12 @@ pub struct Drawn {
     pub cells: Vec<super::cut::Cell>,
     pub piece: Vec<u64>,
     pub groups: Vec<super::palette::Group>,
+    /// the lead's own layer, for a picture drawn from distances (see
+    /// [`Picture::ridge`])
+    pub ridge: Option<Vec<f32>>,
+    /// with it, each cell of stone's nearest glass's group ([`OUTSIDE`]
+    /// for none; see [`Picture::behind`])
+    pub behind: Vec<u32>,
 }
 
 impl Drawn {
@@ -515,7 +592,7 @@ impl Drawn {
     /// `groups` groups.
     pub fn new(w: usize, h: usize, groups: usize) -> Drawn {
         let cell = super::cut::Cell { part: OUTSIDE, at: DVec2::ZERO, along: DVec2::ZERO, copy: 0, canon: false };
-        Drawn { group: vec![OUTSIDE; w * h], cells: vec![cell; w * h], piece: vec![u64::MAX; w * h], groups: vec![super::palette::Group::default(); groups] }
+        Drawn { group: vec![OUTSIDE; w * h], cells: vec![cell; w * h], piece: vec![u64::MAX; w * h], groups: vec![super::palette::Group::default(); groups], ridge: None, behind: vec![OUTSIDE; w * h] }
     }
 }
 
@@ -561,7 +638,7 @@ fn floral(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Drawn {
     let nominal = rose_reach(outline, canvas.size, glass.lead, glass.border);
     let room = r * place.half - glass.border as f64;
     let reach = nominal.min(room).max(2.0);
-    let rose = Rose::new(glass.rose, glass.tracery, nominal, reach, stone(glass.lead));
+    let rose = Rose::new(nominal, reach, stone(glass.lead));
     let parts = rose.parts();
     // the rose's parts, then the ground, the stem, the leaves and the corner flowers
     let (ground, stem, leaf, corner) = (parts.len() as u32, parts.len() as u32 + 1, parts.len() as u32 + 2, parts.len() as u32 + 3);
@@ -643,11 +720,16 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
     let Some(place) = Place::of(canvas) else { return Picture::of(w, h, &vec![None; w * h], |_| 0) };
     let mut drawn = match subject {
         Subject::Grisaille => super::grisaille::draw(canvas, &place, glass.piece, glass.lead),
+        Subject::Cathedral => super::cathedral::draw(canvas, &place, glass),
         _ => floral(canvas, &place, glass),
     };
-    despeck(w, h, &mut drawn);
+    // (a cathedral's slivers are made stone after it is cut, by its own rule: see `cathedral::stone_slivers`)
+    if subject != Subject::Cathedral {
+        despeck(w, h, &mut drawn);
+    }
     // the border: its own pieces, whatever the picture under it, in two colours in turn and a third at a box's corners
-    let border = glass.border;
+    // (none round a cathedral rose: its rim of roundels is its border, as a real rose has no band of glass round it)
+    let border = if subject == Subject::Cathedral { 0 } else { glass.border };
     let first = drawn.groups.len();
     drawn.groups.extend([Group { apart: vec![first + 1], ..Group::default() }, Group { apart: vec![first], ..Group::default() }, Group { apart: vec![first, first + 1], prefer: Some(palette::YELLOWS), ..Group::default() }]);
     if border > 0 {
@@ -662,7 +744,8 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
         drawn.groups[g as usize].area += 1.0;
     }
     let period = if subject == Subject::Grisaille { Period::Grisaille } else { glass.period };
-    let colours = palette::colour_groups(&drawn.groups, period, seed);
+    // (a cathedral rose in a rose's shares of the period, deep blue and violet first: see `palette::rose_shares`)
+    let colours = palette::colour_groups_in(&drawn.groups, if subject == Subject::Cathedral { palette::rose_shares(period) } else { palette::shares(period) }, seed);
     // the cut, each cell's piece key with its group in the top 12 bits
     if drawn.cells.iter().any(|c| c.part != OUTSIDE && c.along == DVec2::ZERO) {
         let edges = cut::along_edges(w, h, &drawn.group);
@@ -683,9 +766,20 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
             g => (g as u64) << 52 | (cut_keys[i] & LOW),
         })
         .collect();
-    cut::join_slivers(w, h, &mut key, &drawn.group, (wide * wide / 3.0) as usize);
+    // (a cathedral's pieces are drawn whole by its tracery, none under 3 across, and joining one to its neighbour by the raster would break its symmetry)
+    if subject != Subject::Cathedral {
+        cut::join_slivers(w, h, &mut key, &drawn.group, (wide * wide / 3.0) as usize);
+    }
     let keys: Vec<Option<u64>> = key.iter().map(|k| (*k != u64::MAX).then_some(*k)).collect();
-    Picture::of(w, h, &keys, |k| if k >> 52 == 0xfff { 0 } else { colours[(k >> 52) as usize] })
+    let mut picture = Picture::of(w, h, &keys, |k| if k >> 52 == 0xfff { 0 } else { colours[(k >> 52) as usize] });
+    picture.ridge = drawn.ridge.take();
+    if picture.ridge.is_some() {
+        picture.behind = drawn.behind.iter().map(|&g| if g == OUTSIDE || g == STONE { 0 } else { colours[g as usize] }).collect();
+    }
+    if subject == Subject::Cathedral {
+        super::cathedral::stone_slivers(&mut picture);
+    }
+    picture
 }
 
 /// Join every patch of one colour group of fewer than three cells, where

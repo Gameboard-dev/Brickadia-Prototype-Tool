@@ -214,17 +214,36 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             // for a picture. On a dome, a band or a ring it is coloured
             // pieces whatever is asked, so the line says so in its place.
             if pictures {
+                use brickloft_core::glass::{Family, FAMILIES};
                 let named = |subject: Subject| match subject {
                     Subject::Any => "Any (from the seed)",
+                    Subject::Cathedral => "Cathedral",
                     Subject::Floral => "Floral",
                     Subject::Geometric => "Geometric",
                     Subject::Grisaille => "Grisaille",
                     Subject::Rose => "Rose (the original flower)",
                 };
+                // Two families, clearly apart (the user, 2026-11-23): the
+                // family is read from the subject, and choosing another
+                // family starts it at its first subject.
+                let family = glass.subject.family();
+                let family_name = |f: Family| FAMILIES.iter().find(|w| w.0 == f).map_or("", |w| w.1);
+                let mut chosen = family;
+                helped(ui, G.subject.help, |ui| {
+                    ComboBox::from_label("Family").selected_text(family_name(family)).show_ui(ui, |ui| {
+                        for (f, name) in FAMILIES {
+                            ui.selectable_value(&mut chosen, f, name);
+                        }
+                    })
+                    .response
+                });
+                if chosen != family {
+                    glass.subject = chosen.first();
+                }
                 helped(ui, G.subject.help, |ui| {
                     ComboBox::from_label(G.subject.label).selected_text(named(glass.subject)).show_ui(ui, |ui| {
-                        // (alphabetical, as every list is to be, with Any first: it is the usual, and not a subject of its own)
-                        for (subject, _) in SUBJECTS {
+                        // (the family's own, in the order of `SUBJECTS`: Any first, the rest alphabetical)
+                        for (subject, _) in SUBJECTS.into_iter().filter(|(s, _)| s.family() == chosen) {
                             ui.selectable_value(&mut glass.subject, subject, named(subject));
                         }
                     })
@@ -236,6 +255,10 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                         Some(used) if pictures_room => ui.label(format!("The seed chose {}.", named(used))),
                         _ => ui.label(format!("Coloured pieces: a picture needs a face {PICTURE_FROM} across.")),
                     };
+                }
+                // (what a picture leaves out at this size, and from what size it has it all: not a fallback, so it changes no control)
+                if let Some(note) = &detail_note {
+                    note_line(ui, note, G.subject.help);
                 }
             } else {
                 let what = if ball { "Each pane is one colour, in the plain dome's frame." } else if s.fill { "Coloured pieces: this form has no flat face for a picture." } else { "Coloured pieces: a picture would cut across the curve." };
@@ -280,44 +303,26 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                     });
                 }
             }
-            // The rose a Floral picture is laid out as, and how its outer
-            // ring ends (the user, 2026-11-20: "The Rose rebuilt from the
-            // report's measured presets"); under them, what this size leaves
-            // out of it, which is not a fallback (the rose chosen is built as
-            // far as the window has room) and so changes no control.
-            if subject_used == Some(Subject::Floral) {
-                use brickloft_core::glass::{Preset, Tracery, PRESETS};
-                let named = |preset: Preset| match preset {
-                    Preset::Chartres => "Chartres (12, 12, 24)",
-                    Preset::Paris => "Paris (8, 16, 32, 32)",
-                    Preset::York => "York (12, 24)",
-                };
-                helped(ui, G.rose.help, |ui| {
-                    ComboBox::from_label(G.rose.label).selected_text(named(glass.rose)).show_ui(ui, |ui| {
-                        for (preset, _) in PRESETS {
-                            ui.selectable_value(&mut glass.rose, preset, named(preset));
+            // What a cathedral arched window has below its rose: a type of
+            // the filled Arch, not a form of its own (the user, 2026-11-22).
+            if subject_used == Some(Subject::Cathedral) && arch {
+                use brickloft_core::glass::{Window, WINDOWS};
+                let named = |window: Window| if window == Window::Lancets { "Rose over lancets" } else { "Rose alone" };
+                helped(ui, G.window.help, |ui| {
+                    ComboBox::from_label(G.window.label).selected_text(named(glass.window)).show_ui(ui, |ui| {
+                        for (window, _) in WINDOWS {
+                            ui.selectable_value(&mut glass.window, window, named(window));
                         }
                     })
                     .response
                 });
-                let named = |tracery: Tracery| if tracery == Tracery::Petal { "Petal" } else { "Wheel" };
-                helped(ui, G.tracery.help, |ui| {
-                    ComboBox::from_label(G.tracery.label).selected_text(named(glass.tracery)).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut glass.tracery, Tracery::Petal, named(Tracery::Petal));
-                        ui.selectable_value(&mut glass.tracery, Tracery::Wheel, named(Tracery::Wheel));
-                    })
-                    .response
-                });
-                if let Some(note) = &detail_note {
-                    note_line(ui, note, G.rose.help);
-                }
             }
             let picture = subject_used.is_some_and(|used| PICTURES.contains(&used));
-            // Which period's colours: for random pieces and a rose, not for
+            // Which period's colours: for random pieces, a cathedral rose and a floral picture, not for
             // stripes (which take every colour evenly) or a grisaille (in
             // grisaille's own).
             let random = subject_used == Some(Subject::Geometric) && pattern_used == Pattern::Random;
-            if random || subject_used == Some(Subject::Floral) {
+            if random || matches!(subject_used, Some(Subject::Floral | Subject::Cathedral)) {
                 use brickloft_core::glass::{Period, PERIODS};
                 let named = |period: Period| match period {
                     Period::Mixed => "Mixed",
@@ -344,7 +349,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 if !random || glass.period == brickloft_core::glass::Period::Mixed {
                     slider(ui, &mut glass.colours, &G.colours);
                 }
-            } else {
+            } else if subject_used != Some(Subject::Cathedral) {
+                // (a cathedral rose has no border: its roundels are its rim)
                 slider(ui, &mut glass.border, &G.border);
             }
             if seed_row(ui, &mut glass.seed, G.seed.help) {
