@@ -410,3 +410,61 @@ fn the_floral_roses_are_unchanged_by_the_rose() {
     }
     assert!(pins.next().is_none());
 }
+
+/// A cathedral rose has its tracery's stone where the layout puts it: the
+/// inner outline's circle all the way round, a stone roundel round each
+/// clover, and the medallion's ring; it is its own mirror image, stone for
+/// stone; and a small window says what it leaves out and from what size
+/// it has it all, which a large one does not need to.
+#[test]
+fn a_cathedral_rose_has_its_tracery() {
+    let canvas = disc(80);
+    let glass = stained_glass(Period::Thirteenth);
+    let picture = paint(Subject::Cathedral, &canvas, &glass, 3);
+    let (w, h) = (picture.w, picture.h);
+    let stone = |x: usize, y: usize| picture.piece[x + w * y] != OUTSIDE && picture.colour[picture.piece[x + w * y] as usize] == 0;
+    let lay = cathedral::layout(cathedral::reach(Outline::Round, canvas.size, 1), stained::stone(1));
+    let k = 80.0 / lay.radius.max(80.0);
+    // (stone round each circle of the layout, sampled every degree)
+    for (name, radius) in [("inner outline", lay.outline * k), ("medallion", lay.centre * k)] {
+        let on = (0..360).filter(|d| {
+            let a = (*d as f64).to_radians();
+            let (x, y) = ((80.0 + radius * a.sin()) as usize, (80.0 + radius * a.cos()) as usize);
+            stone(x, y) || stone(x + 1, y) || stone(x, y + 1) || stone(x.saturating_sub(1), y) || stone(x, y.saturating_sub(1))
+        });
+        assert!(on.count() >= 350, "{name} at {radius}: {lay:?}");
+    }
+    assert!(lay.clovers > 0 && lay.foils == 4 && lay.tiers.len() == 2, "{lay:?}");
+    let (mut same, mut all) = (0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            if picture.piece[x + w * y] != OUTSIDE {
+                all += 1;
+                same += (stone(x, y) == stone(w - 1 - x, y)) as usize;
+            }
+        }
+    }
+    assert!(same * 1000 >= all * 990, "stone mirrored at {same} of {all}");
+    let small = round_window(14.0, Subject::Cathedral);
+    let note = detail_note(&small).expect("a small cathedral rose says what it leaves out");
+    assert!(note.contains("has them all from") && note.contains("clover"), "{note}");
+    let full = (cathedral::full_from(2.0) + 4) as f64;
+    assert_eq!(detail_note(&round_window(full, Subject::Cathedral)), None);
+}
+
+/// On a tall filled arch a cathedral window is its rose over lancets, a
+/// row of stone mullions and a transom under the rose; as a Rose alone it
+/// has no mullions.
+#[test]
+fn a_cathedral_arch_has_lancets_under_its_rose() {
+    let canvas = lancet(60, 150);
+    let mullions = |window: cathedral::Window| {
+        let picture = paint(Subject::Cathedral, &canvas, &Glass { window, ..stained_glass(Period::Thirteenth) }, 3);
+        // (a row a quarter of the way up: its stretches of stone, the outer ones beside the jambs among them)
+        let y = 150 / 4;
+        let row: Vec<bool> = (0..60).map(|x| picture.piece[x + 60 * y] != OUTSIDE && picture.colour[picture.piece[x + 60 * y] as usize] == 0).collect();
+        row.windows(2).filter(|p| p[1] && !p[0]).count() + row[0] as usize
+    };
+    assert!(mullions(cathedral::Window::Lancets) >= 3, "{}", mullions(cathedral::Window::Lancets));
+    assert_eq!(mullions(cathedral::Window::Rose), 0);
+}

@@ -303,6 +303,20 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                     });
                 }
             }
+            // What a cathedral arched window has below its rose: a type of
+            // the filled Arch, not a form of its own (the user, 2026-11-22).
+            if subject_used == Some(Subject::Cathedral) && arch {
+                use brickloft_core::glass::{Window, WINDOWS};
+                let named = |window: Window| if window == Window::Lancets { "Rose over lancets" } else { "Rose alone" };
+                helped(ui, G.window.help, |ui| {
+                    ComboBox::from_label(G.window.label).selected_text(named(glass.window)).show_ui(ui, |ui| {
+                        for (window, _) in WINDOWS {
+                            ui.selectable_value(&mut glass.window, window, named(window));
+                        }
+                    })
+                    .response
+                });
+            }
             let picture = subject_used.is_some_and(|used| PICTURES.contains(&used));
             // Which period's colours: for random pieces, a cathedral rose and a floral picture, not for
             // stripes (which take every colour evenly) or a grisaille (in
@@ -335,7 +349,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 if !random || glass.period == brickloft_core::glass::Period::Mixed {
                     slider(ui, &mut glass.colours, &G.colours);
                 }
-            } else {
+            } else if subject_used != Some(Subject::Cathedral) {
+                // (a cathedral rose has no border: its roundels are its rim)
                 slider(ui, &mut glass.border, &G.border);
             }
             if seed_row(ui, &mut glass.seed, G.seed.help) {

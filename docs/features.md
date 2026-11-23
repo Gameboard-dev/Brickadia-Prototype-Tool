@@ -1072,6 +1072,22 @@ about the **Piece size**, twice as long as wide, lying along the drawing,
 with lead along every edge between two pieces, so that every change of
 colour is on a lead line. On a box each face has a picture of its own.
 
+**Cathedral** is a great rose window's tracery in stone (laid as the
+lead is): a medallion at the middle (a boss, and a rosette of foils once
+it has room), one or two tiers of radiating lights with rounded and
+pointed heads, the inner outline (a stone circle bounding them), and a
+ring of roundels round the rim, each holding a clover (a trefoil, then a
+quatrefoil with a jewel). One spoke count drives every ring: the lights
+and roundels are the spokes or twice them, so the whole is copies of one
+sector, each its own mirror image. It has no Border: its roundels are its
+rim. A larger window has more: more spokes, a second tier, the clovers,
+their foils, the rosette and medallions in the lights, each from the
+least size it reads at; below them the line under the Subject says what
+is left out and from what size across it has it all. On a filled arch the
+**Window type** chooses what is below the rose in the head: a row of
+lancets with medallions under a stone transom (the usual), or the rose
+alone on glazed ground.
+
 Floral's rose has more rings and spokes as the window grows: each
 compartment needs 6 microbricks round its inner edge, so a smaller window
 has its spokes halved or two rings joined, and a line under the Subject
@@ -1090,13 +1106,14 @@ shape. It is in its own colours, so the panel shows no Period for it.
 | **Kind** | **Plain** or **Stained Glass** |
 | **Family** | **Abstract** (drawn by rule) or **Pictorial** (pictures of things); choosing one starts its Subject at its first. Shown with the Subject. |
 | **Subject** | Abstract: **Any** (the usual: Cathedral or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Cathedral**, **Geometric** (coloured pieces), **Grisaille** or **Rose** (the original rose flower). Pictorial: **Floral**. Shown only on a form with a flat face for a picture. |
+| **Window type** | for Cathedral on a filled arch: **Rose over lancets** (the usual) or **Rose alone** |
 | **Period** | for Cathedral, Floral and random pieces: whose colours, each as much of the glass as on real windows of the time: **Mixed** (the usual, windows of every period, from the Colours count), **13th century** (deep blue and ruby), **14th century** (paler, with yellow), **15th century** (mostly white touched with yellow) or **Grisaille** (nine tenths white) |
 | **Pattern** | under Geometric: **Random** or **Striped** (see below) |
 | **Direction** | for stripes: **Along the curve** or **Across the curve** on a band; **Upright**, **Level** or **Diagonal** on a flat window. A dome's stripes are rings, with no direction. |
 | **Piece size** | about how large each piece of glass is, 4 to 32 microbricks: a box's quarries, a round window's rings and spokes, the pieces a picture's sky and ground are cut into. Along a curve a piece is three times as long. |
 | **Lead width** | how wide the lead round each piece is, 1 to 3 microbricks. A lead of 1 parts every two pieces at any angle. Across a greenhouse's curve it is at least 2, as a bar at an angle is. |
 | **Colours** | how many glasses of the set coloured pieces and stripes are drawn from, 2 to 8; the first four are blue, red, green and gold. Stripes use every one. Shown for stripes, and for random pieces in the Mixed period; a picture and the other periods colour by their shares. |
-| **Border** | how wide a picture's border of pieces is, 0 to 8 microbricks: square with gold corners on a box's face, cut by the angle round a round or arched window. Shown for a picture. |
+| **Border** | how wide a picture's border of pieces is, 0 to 8 microbricks: square with gold corners on a box's face, cut by the angle round a round or arched window. Shown for a picture but Cathedral. |
 | **Seed** and **Another** | which pattern or picture; Another draws the next and moves the colours on to the next set |
 
 On a sphere or a dome the plain kind's **Pane width**, **Post width**,

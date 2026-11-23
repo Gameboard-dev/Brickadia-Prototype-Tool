@@ -833,6 +833,44 @@ user (2026-11-22): there will be no separate cathedral window form; the
 lancets, tracery windows and figures of step 3 are window types under the
 Stained Glass settings of a filled Arch.
 
+### The Abstract round (abstract69, 2026-11-23)
+
+The user judged step 1: the Paris, Chartres and York roses "look nothing
+like a Rose" and look the same, the round window looks nothing like a
+real cathedral rose, grisaille is liked but too uniform. The subjects are
+now two families, **Abstract** (drawn by rule: Cathedral, Grisaille,
+Geometric, Rose) and **Pictorial** (pictures of things: Floral until
+generated pictures replace it). The family is read from the subject and
+not saved; the presets and their Rose and Tracery settings are gone, and
+Floral keeps the Paris layout as its head.
+
+**Cathedral** (`glass/cathedral.rs`): "the clover-shapes around the rim,
+the central shapes and the inner outline of the larger circular main
+window ... a consistent outline". From the middle out: a medallion (stone
+ring, boss, a rosette of 6 or 8 foils from an opening of 8), one or two
+tiers of lights (rounded heads inside, pointed outside, the outer tier
+doubling the spokes where its lights keep 4 cells of glass), the inner
+outline (a stone circle), and a ring of stone roundels each holding a
+clover. Every opening keeps 3 cells of glass inside its stone (2 cells,
+`stained::stone`). The spokes are the most of 6, 8, 12, 16 and 24 whose
+inner lights keep that at the medallion; the roundels are the spokes or
+twice them, whichever holds the richer clover (a trefoil from an opening
+of 4, a quatrefoil from 6), as large as touching their neighbours allows
+and at most 0.13 of the radius. The whole is copies of one sector, each
+its own mirror image, cut from one cartoon. `Layout::missing` lists what a
+window leaves out, and `glass::detail_note` says it with the size it has
+it all from. On a tall filled arch the rose is in the head over a row of
+lancets (Window type, `window`, `lancets` or `rose`), 2 to 4 of them or
+the spokes' half or third, pointed, each with medallions every two and a
+half widths, under a stone transom: cathedral windows are types of the
+filled Arch, not a form.
+
+The original **Rose**'s blue ground was squares and rings (as at
+43a60bb); the user: "They should be voronoi segments. The symmetrical
+squares make it look cheap". It is now cut about points scattered one to
+a square of a grid moved by the seed (`flower::cut`), and its pins were
+taken again with that reason.
+
 ### The Tiffany lamp
 
 The Tiffany lamp stays a furniture kind with its own glazing

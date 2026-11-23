@@ -685,11 +685,13 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
     let Some(place) = Place::of(canvas) else { return Picture::of(w, h, &vec![None; w * h], |_| 0) };
     let mut drawn = match subject {
         Subject::Grisaille => super::grisaille::draw(canvas, &place, glass.piece, glass.lead),
+        Subject::Cathedral => super::cathedral::draw(canvas, &place, glass.lead, glass.window),
         _ => floral(canvas, &place, glass),
     };
     despeck(w, h, &mut drawn);
     // the border: its own pieces, whatever the picture under it, in two colours in turn and a third at a box's corners
-    let border = glass.border;
+    // (none round a cathedral rose: its rim of roundels is its border, as a real rose has no band of glass round it)
+    let border = if subject == Subject::Cathedral { 0 } else { glass.border };
     let first = drawn.groups.len();
     drawn.groups.extend([Group { apart: vec![first + 1], ..Group::default() }, Group { apart: vec![first], ..Group::default() }, Group { apart: vec![first, first + 1], prefer: Some(palette::YELLOWS), ..Group::default() }]);
     if border > 0 {

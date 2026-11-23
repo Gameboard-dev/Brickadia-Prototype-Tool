@@ -79,6 +79,7 @@ use crate::sdf::{Fill, Region, Stroke};
 use crate::shapes::{least_unshared, CUBE};
 use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
+pub use cathedral::{Window, WINDOWS};
 pub use palette::{Period, PERIODS};
 pub use stained::{Direction, Family, Kind, Pattern, Subject, DIRECTIONS, FAMILIES, KINDS, PATTERNS, PICTURE_FROM, SUBJECTS};
 
@@ -569,6 +570,20 @@ pub fn detail_note(spec: &Spec) -> Option<String> {
     let size = across(spec, None)?;
     let outline = outline_of(spec);
     let face = if spec.form == Form::Cube { "its largest face is" } else { "the window is" };
+    if subject_used(spec)? == Subject::Cathedral {
+        let stone = stained::stone(glass.lead);
+        let built = |s: i32| cathedral::layout(cathedral::reach(outline, s, glass.lead), stone);
+        let missing = built(size).missing();
+        if missing.is_empty() {
+            return None;
+        }
+        let from = (size..size + 4000).find(|&s| built(s).missing().is_empty())?;
+        let list = match missing.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+            _ => missing.join(""),
+        };
+        return Some(format!("The cathedral rose has no {list} here: {face} {size} microbricks across, and each opening needs {} of glass inside its stone. It has them all from {from} across.", cathedral::LEAST_OPENING));
+    }
     if subject_used(spec)? == Subject::Grisaille {
         if grisaille::has_scroll(outline, size, glass.lead, glass.piece) {
             return None;
@@ -1093,6 +1108,7 @@ fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
     }
 }
 
+pub mod cathedral;
 pub mod cut;
 mod flower;
 pub mod grisaille;
