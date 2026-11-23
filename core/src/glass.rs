@@ -620,19 +620,14 @@ pub fn detail_note(spec: &Spec) -> Option<String> {
     let outline = outline_of(spec);
     let face = if spec.form == Form::Cube { "its largest face is" } else { "the window is" };
     if subject_used(spec)? == Subject::Cathedral {
-        let stone = cathedral::stone(glass.lead);
-        let design = cathedral::Design::of(glass.seed);
-        let built = |s: i32| cathedral::plan(&design, cathedral::reach(outline, s, glass.lead), stone).missing;
-        let missing = built(size);
-        if missing.is_empty() {
-            return None;
-        }
-        let from = (size..size + 4000).find(|&s| built(s).is_empty())?;
-        let list = match missing.split_last() {
-            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-            _ => missing.join(""),
+        // (the user, 2026-11-23: a note says the issue, what it means, and exactly which control to set to what; the parts left out, named in the tracery's own words, are for the tooltip: see `detail_more`)
+        let (_, from) = cathedral_left_out(spec)?;
+        let small = if spec.form == Form::Cube { "This box's largest face is" } else { "This window is" };
+        let fix = match from.and_then(|from| grown_to(spec, from, |s| cathedral_left_out_at(spec, s).is_empty())) {
+            Some(fix) => format!("{fix} to have them all."),
+            None => "No size it can be built at has them all.".to_string(),
         };
-        return Some(format!("The cathedral rose leaves out {list} here: {face} {size} microbricks across, and a piece of glass needs {} across inside its stone or lead. It has them all from {from} across.", cathedral::LEAST_OPENING));
+        return Some(format!("{small} too small for the whole cathedral rose, so some of its smallest details are left out. {fix}"));
     }
     if subject_used(spec)? == Subject::Grisaille {
         if grisaille::has_scroll(outline, size, glass.lead, glass.piece) {
@@ -650,6 +645,105 @@ pub fn detail_note(spec: &Spec) -> Option<String> {
     let list = |v: &[u32]| v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
     let whole = (size..size + 4000).find(|&s| stained::rose_reach(outline, s, glass.lead, glass.border) >= full as f64).unwrap_or(size);
     Some(format!("The Floral rose has rings of {} compartments here, where it was measured with {}: {face} {size} microbricks across, and a compartment needs {} round its inner edge. It has them all from {whole} across.", list(&laid.spokes()), list(&measured), rose::LEAST_ARC))
+}
+
+/// What a cathedral rose leaves out at the size `s` across its window,
+/// as phrases for the tooltip: the plan its glass is drawn from (see
+/// [`cathedral::plan`]), so that what is said is what is built.
+fn cathedral_left_out_at(spec: &Spec, s: i32) -> Vec<&'static str> {
+    let Some(glass) = spec.glass.map(|g| g.clamped()) else { return Vec::new() };
+    cathedral::plan(&cathedral::Design::of(glass.seed), cathedral::reach(outline_of(spec), s, glass.lead), cathedral::stone(glass.lead)).missing
+}
+
+/// What a cathedral rose leaves out at its window's size, and the size
+/// across from which it has it all (`None` where no size up to 4000 more
+/// does); `None` where it is not a cathedral rose or has it all.
+fn cathedral_left_out(spec: &Spec) -> Option<(Vec<&'static str>, Option<i32>)> {
+    (subject_used(spec)? == Subject::Cathedral).then_some(())?;
+    let size = across(spec, None)?;
+    let missing = cathedral_left_out_at(spec, size);
+    if missing.is_empty() {
+        return None;
+    }
+    Some((missing, (size..size + 4000).find(|&s| cathedral_left_out_at(spec, s).is_empty())))
+}
+
+/// The long part of a stained form's [`detail_note`], for the tooltip of
+/// the line that shows it: a cathedral rose's parts left out at this size,
+/// and why. Kept out of the note itself, which says only the issue, what
+/// it means and what to set (the user, 2026-11-23). `None` where there is
+/// nothing more to say.
+pub fn detail_more(spec: &Spec) -> Option<String> {
+    let (missing, _) = cathedral_left_out(spec)?;
+    let list = match missing.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => missing.join(""),
+    };
+    Some(format!("Left out at this size: {list}. Each piece of glass needs {} microbricks across inside its stone or lead, and these have less room.", cathedral::LEAST_OPENING))
+}
+
+/// How to make a glazed form's face large enough that `ok` holds of it,
+/// said as the control the player moves and the value to set: "Set Radius
+/// to 144 or more" for a round window, two of a box's "Size along"
+/// sliders, and for an arch or a spline, whose size has no slider, its
+/// dots. `from` is the least size across [`across`] that is `ok`; each
+/// value is found by measuring the face at it with [`across`], the measure
+/// the note was decided on, so that the value given does take the note
+/// away. `None` where the form cannot be built that large.
+fn grown_to(spec: &Spec, from: i32, ok: impl Fn(i32) -> bool) -> Option<String> {
+    let most = crate::spec::MAX_SPAN / 2.0;
+    match spec.form {
+        Form::Circle => {
+            let fits = |r: f64| across(&Spec { radius: r, ..spec.clone() }, None).is_some_and(&ok);
+            let size = across(spec, None)?;
+            // The face grows with the radius, about twice as fast: a guess
+            // in proportion, then halving the half steps between a radius
+            // too small and one large enough, finds the least in a dozen
+            // builds of the outline, where a walk of half steps from the
+            // radius it has would build hundreds.
+            let mut low = spec.radius;
+            let mut high = ((spec.radius * (from + 2) as f64 / (size + 2).max(1) as f64 * 2.0).ceil() / 2.0).clamp(low + 0.5, most);
+            while !fits(high) {
+                if high >= most {
+                    return None;
+                }
+                (low, high) = (high, (2.0 * high - spec.radius).min(most));
+            }
+            while high - low > 0.5 {
+                let mid = ((low + high) / 2.0 * 2.0).floor() / 2.0;
+                if mid <= low || mid >= high {
+                    break;
+                }
+                if fits(mid) { high = mid } else { low = mid }
+            }
+            let r = high;
+            Some(format!("Set Radius to {r} or more"))
+        }
+        Form::Cube => {
+            // (as the panel's "Size along" sliders set a box's lengths: see `panel` and `spec::Form::Cube`)
+            let snapped = spec.snapped();
+            let middle = *snapped.points.first()?;
+            let len = crate::spec::cube_sides(&snapped, middle).map(|(lo, hi)| hi - lo);
+            // the face that grows is that of its two longest sides
+            let mut axes = [0, 1, 2];
+            axes.sort_by(|&a, &b| len[b].total_cmp(&len[a]).then(a.cmp(&b)));
+            let mut pair = [axes[0], axes[1]];
+            pair.sort();
+            let sized = |n: f64| {
+                let mut s = Spec { radius: snapped.radius, ..spec.clone() };
+                for k in pair {
+                    s.stretch[k] = len[k].max(n) / 2.0 / snapped.radius;
+                }
+                s
+            };
+            let n = (len[pair[0]].min(len[pair[1]]).ceil() as i32..=2 * most as i32).find(|&n| across(&sized(n as f64), None).is_some_and(&ok))?;
+            const AXES: [&str; 3] = ["X", "Y", "Z"];
+            Some(format!("Set Size along {} and Size along {} to {n} or more", AXES[pair[0]], AXES[pair[1]]))
+        }
+        // An arch's or a spline's size is where its dots are: its face is
+        // the outline's box less a cell each side (see [`across`]).
+        _ => Some(format!("Drag its dots apart until it is at least {0} by {0} microbricks", from + 2)),
+    }
 }
 
 /// Set a glazed form's glass to what will be built, where it cannot be

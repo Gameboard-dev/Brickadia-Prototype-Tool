@@ -533,18 +533,49 @@ fn a_cathedral_windows_lead_is_laid_in_ramps() {
     assert!(ramps > rim + 100 && stretched > rim_stretched + 10, "{ramps} sloped bricks of lead, {stretched} stretched, against the rim's {rim} and {rim_stretched}");
 }
 
-/// A small cathedral rose says what it leaves out and from what size it
-/// has it all; a large one needs no note.
+/// A small cathedral rose says so in plain words and names the control
+/// and the value that give it all its parts: "Set Radius to R or more"
+/// (the user, 2026-11-23: a note must say "exactly what you need to do to
+/// fix it"). Set to R, the note goes; half a microbrick less, it stays.
+/// The parts left out are for the tooltip, not the note. A large one needs
+/// no note.
 #[test]
 fn a_small_cathedral_rose_says_what_it_leaves_out() {
+    let with_seed = |seed: u64, radius: f64| Spec { glass: Some(Glass { seed, ..round_window(radius, Subject::Cathedral).glass.unwrap() }), ..round_window(radius, Subject::Cathedral) };
     for seed in 1..=6 {
-        let small = Spec { glass: Some(Glass { seed, ..round_window(14.0, Subject::Cathedral).glass.unwrap() }), ..round_window(14.0, Subject::Cathedral) };
-        let note = detail_note(&small).expect("a small cathedral rose says what it leaves out");
-        assert!(note.contains("has them all from"), "{note}");
+        // (14, and 50: the user's window was 101 across)
+        for radius in [14.0, 50.0] {
+            let small = with_seed(seed, radius);
+            let Some(note) = detail_note(&small) else {
+                assert!(radius > 14.0, "seed {seed}: a small cathedral rose says nothing");
+                continue;
+            };
+            assert!(note.starts_with("This window is too small for the whole cathedral rose"), "{note}");
+            let set = note.split("Set Radius to ").nth(1).and_then(|r| r.split(" or more").next()).and_then(|r| r.parse::<f64>().ok());
+            let set = set.unwrap_or_else(|| panic!("seed {seed}: no control and value in {note:?}"));
+            assert!(!note.contains("roundel") && !note.contains("medallion"), "the parts are for the tooltip: {note}");
+            let more = detail_more(&small).expect("the parts left out, for the tooltip");
+            assert!(more.starts_with("Left out at this size: "), "{more}");
+            assert_eq!(detail_note(&with_seed(seed, set)), None, "seed {seed}: set Radius to {set} as the note says, and it is still said");
+            assert!(detail_note(&with_seed(seed, set - 0.5)).is_some(), "seed {seed}: {set} is not the least Radius that has it all");
+        }
         let full = cathedral::full_from(&cathedral::Design::of(seed), cathedral::stone(1)) as f64 + 4.0;
-        let large = Spec { glass: Some(Glass { seed, ..round_window(full, Subject::Cathedral).glass.unwrap() }), ..round_window(full, Subject::Cathedral) };
-        assert_eq!(detail_note(&large), None, "seed {seed} at radius {full}");
+        assert_eq!(detail_note(&with_seed(seed, full)), None, "seed {seed} at radius {full}");
     }
+}
+
+/// A cathedral rose on a flat box names the two Size along sliders of its
+/// largest face and the length to set them to, and set to it the note
+/// goes, as the panel's sliders set a box's lengths.
+#[test]
+fn a_small_cathedral_box_names_its_sizes() {
+    let window = Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 30.5, stretch: DVec3::new(1.0, 3.0 / 61.0, 41.0 / 61.0), fill: true, glass: Some(Glass { kind: Kind::Stained, subject: Subject::Cathedral, seed: 1, ..Glass::DEFAULT }), ..Spec::default() };
+    let note = detail_note(&window).expect("a box 61 by 41 is too small for a whole cathedral rose");
+    assert!(note.starts_with("This box's largest face is too small"), "{note}");
+    let n: f64 = note.split("Set Size along X and Size along Z to ").nth(1).and_then(|r| r.split(" or more").next()).and_then(|r| r.parse().ok()).unwrap_or_else(|| panic!("no sizes and value in {note:?}"));
+    let sized = |n: f64| Spec { stretch: DVec3::new(n / 2.0 / 30.5, 3.0 / 61.0, n / 2.0 / 30.5), ..window.clone() };
+    assert_eq!(detail_note(&sized(n)), None, "both set to {n} as the note says, and it is still said");
+    assert!(detail_note(&sized(n - 1.0)).is_some(), "{n} is not the least");
 }
 
 /// On a tall filled arch a cathedral window is its rose over lancets, a

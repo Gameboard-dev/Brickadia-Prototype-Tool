@@ -372,6 +372,27 @@ fn stained_glass_is_told_back_with_its_fallback() {
     assert_eq!((state.spec.glass, state.paint.mode), (None, Mode::Solid));
 }
 
+/// A cathedral rose on a window too small for all its parts says so over
+/// MCP as the panel does, naming the control and the value that give it
+/// all (the user, 2026-11-23: "exactly what you need to do to fix it");
+/// the radius set to that value, the note goes, and half a microbrick
+/// less it stays. The user's window: 101 microbricks across.
+#[test]
+fn a_cathedral_note_names_the_radius_that_removes_it() {
+    let mut state = State::new();
+    let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+    let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 50.5]], "radius": 50, "depth": 3, "fill": true, "plane": 1, "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained", "cathedral"] } }), || 0.0).unwrap());
+    let note = added["forms"][0]["detail_held_because"].as_str().unwrap_or_else(|| panic!("no note: {}", added["forms"][0])).to_string();
+    assert!(note.starts_with("This window is too small for the whole cathedral rose"), "{note}");
+    let radius: f64 = note.split("Set Radius to ").nth(1).and_then(|r| r.split(" or more").next()).and_then(|r| r.parse().ok()).unwrap_or_else(|| panic!("no Radius and value in {note:?}"));
+    assert_eq!(state.detail_note().as_deref(), Some(note.as_str()), "the panel and MCP say the same");
+    assert!(state.detail_more().is_some_and(|more| more.starts_with("Left out at this size: ")), "{:?}", state.detail_more());
+    let under = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "radius": radius - 0.5 } }), || 0.0).unwrap());
+    assert!(under["forms"][0]["detail_held_because"].is_string(), "{}", under["forms"][0]);
+    let set = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "radius": radius } }), || 0.0).unwrap());
+    assert!(set["forms"][0]["detail_held_because"].is_null(), "Radius set to {radius} as the note said, and still: {}", set["forms"][0]["detail_held_because"]);
+}
+
 /// The fallbacks of 2026-11-20 over MCP, said as `glass_set_because`
 /// and set: a ring given glass is filled, and a frame of poles, not
 /// built yet, is blocks, with the save field still read.

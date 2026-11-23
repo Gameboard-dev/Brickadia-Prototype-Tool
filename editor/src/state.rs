@@ -852,6 +852,12 @@ pub struct State {
     /// Each form's share, and whether that is a stand-in until the join
     /// being put together behind the window comes.
     joins: std::cell::RefCell<Option<(Vec<JoinKey>, Vec<Arc<Part>>, bool)>>,
+    /// A stained form's note of what its picture leaves out, and the
+    /// tooltip's longer list, with the form it was said for (see
+    /// `State::detail_note`): finding the size that has it all builds the
+    /// window's outline a dozen times and lays out the rose hundreds, 1 to
+    /// 20 ms, too long to do at every frame the panel is drawn.
+    detail: std::cell::RefCell<Option<(Spec, Option<(String, Option<String>)>)>>,
     /// Forms set down without bricks and built since the last join came,
     /// each as its own share (its bricks uncut) coloured and sorted into
     /// tiles on its build's thread, by the bricks it was built as (the
@@ -1313,6 +1319,7 @@ impl State {
             left_out: Vec::new(),
             blend_shown: (None, false),
             joins: std::cell::RefCell::new(None),
+            detail: std::cell::RefCell::new(None),
             apart: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             joining: std::cell::RefCell::new(None),
