@@ -23,8 +23,8 @@
 //!    to come out of the bricks as its shape. A part with less room is left out, finest first (foils, then
 //!    the roundels in spandrels, the twin lights, the doubled lights, the
 //!    second ring, half the spokes), never drawn smaller; the plan lists
-//!    what it left out, and `glass::detail_note` says so with the size it
-//!    has it all from.
+//!    what it left out, `glass::detail_more` lists it for a tooltip, and
+//!    `glass::detail_note` says which control to set to what to have it all.
 //! 3. **The drawing** ([`draw`]): every cell is given its piece from the
 //!    tracery's distances ([`super::tracery`]), each ring folded into one
 //!    copy so that the whole is exactly symmetric. Pieces in one symmetry

@@ -63,6 +63,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         let pattern_used = brickloft_core::glass::pattern_used(&as_built);
         // (what a picture leaves out at this size, a rose's rings: see `State::detail_note`)
         let detail_note = state.detail_note();
+        // (and the long part of it, the parts left out, for the line's tooltip: the note itself says only what to set)
+        let detail_more = state.detail_more();
         let built_as = as_built.form;
         let glass_was = state.spec.glass;
         let s = &mut state.spec;
@@ -258,7 +260,10 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 }
                 // (what a picture leaves out at this size, and from what size it has it all: not a fallback, so it changes no control)
                 if let Some(note) = &detail_note {
-                    note_line(ui, note, G.subject.help);
+                    let tip = detail_more.as_ref().map_or_else(|| G.subject.help.to_string(), |more| format!("{more}
+
+{}", G.subject.help));
+                    note_line(ui, note, &tip);
                 }
             } else {
                 let what = if ball { "Each pane is one colour, in the plain dome's frame." } else if s.fill { "Coloured pieces: this form has no flat face for a picture." } else { "Coloured pieces: a picture would cut across the curve." };

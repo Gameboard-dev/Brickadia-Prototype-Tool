@@ -787,7 +787,14 @@ compartment 6 round its inner edge): the workspace tells each ring's
 spokes as built, inside out, as `glass_rose_spokes`, and where that is
 fewer than the preset's, `detail_held_because` says so and from what
 size across it has them all (a `grisaille` on a small round window, that
-it has no room for its scroll). A picture's parts are coloured in the
+it has no room for its scroll). A `cathedral` rose too large for its window
+says so in plain words with the control to set and its value, the radius
+worked out by measuring the window as the rose is planned: on a round
+window 101 across with `seed` 1, "This window is too small for the whole cathedral rose,
+so some of its smallest details are left out. Set Radius to 144 or more to
+have them all." (a box names two of its `Size along` lengths, an arch or a
+spline the size to drag its dots to). The parts left out are listed in the
+panel line's tooltip, not the note. A picture's parts are coloured in the
 `period`'s measured shares and cut into pieces as real glass is, about
 `piece` across and twice that along the drawing, lead between every two. A band (a greenhouse, a curved wall) made stained
 with no `subject` given starts `geometric`, `striped` and `along`, as the

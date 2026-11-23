@@ -883,8 +883,10 @@ agreed with the user:
    never drawn smaller: foils, the spandrels' roundels and trefoils, twin
    and trefoil heads, the doubled lights, the second ring, a full rim
    (halved, and then without foils), half the spokes. `missing` lists
-   them and `glass::detail_note` says so with the size the design has all
-   from. Round forms throughout (round 3, the user: "I don't like the
+   them, `glass::detail_more` puts the list in the note's tooltip, and
+   `glass::detail_note` says plainly that the window is too small and
+   which control to set to what for it all ("Set Radius to 144 or
+   more"; the user, 2026-11-23). Round forms throughout (round 3, the user: "I don't like the
    equal-size squares in the cathedral window. The whole pattern should
    use rounded forms even in the middle"): a light is one lancet, nesting
    a roundel in its head over a smaller lancet (`Nest`: the roundel 3/4
