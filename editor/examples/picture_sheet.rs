@@ -9,11 +9,18 @@
 //! The first writes `contact-sheet.png` in OUT_DIR and prints the
 //! measures (and writes them to `metrics.txt`): for every picture its
 //! window at 100 and at 200 across; the first picture at Detail 20, 12 and
-//! 4; a close-up of a curved edge cut on the slant beside the same edge in
-//! cubes alone; and a window too small for its picture, with its note.
+//! 4; a window too small for its picture, with its note; and a close-up of
+//! a curved edge of the first picture's window at 200 across, cut on the
+//! slant beside the same edge in cubes alone, 15 pixels a cell.
 //! Each window's likeness to its picture is the structural similarity of
 //! the bricks seen from the front, four points a cell, against the picture
-//! at those points (`pixels::ssim`, the mean of red, green and blue).
+//! at those points (`pixels::ssim`, the mean of red, green and blue). A
+//! window refused as too small has no likeness: it is coloured pieces,
+//! with no picture on it to compare.
+//!
+//! `--bricks FILE` writes each window's bricks as a number a line, to show
+//! that two versions of the converter lay the same bricks, and prints how
+//! long each part took (see `bricks`).
 //!
 //! `--likeness` writes `likeness.png`, each picture made into cells at a
 //! ladder of sizes with each size's likeness (`pictorial::likeness`) under
@@ -44,6 +51,13 @@ const INK: [u8; 3] = [20, 20, 24];
 /// The height of a line of text under a row, and the scale of its letters.
 const LINE: usize = 22;
 const LETTER: usize = 3;
+/// The most lines of text under a tile.
+const TEXT_LINES: usize = 4;
+/// Pixels along a side of a close-up's tile, and the points a cell of the
+/// window is drawn at in it: 40 cells of a window 200 across, each cell
+/// 15 pixels, so that each ramp's slope can be seen.
+const CLOSE: usize = 600;
+const CLOSE_PER: usize = 15;
 
 fn save(path: &str, w: usize, h: usize, pixels: &[[u8; 3]]) {
     let mut encoder = png::Encoder::new(BufWriter::new(File::create(path).unwrap()), w as u32, h as u32);
@@ -95,6 +109,20 @@ impl Canvas {
             at += 4 * LETTER;
         }
     }
+
+    /// `text` under a tile whose top left is `(x, y)`, wrapped to the
+    /// tile's width so that it never runs into the next column, at most
+    /// [`TEXT_LINES`] lines.
+    fn label(&mut self, text: &str, x: usize, y: usize) {
+        for (j, l) in wrapped(text, TILE / (4 * LETTER)).iter().take(TEXT_LINES).enumerate() {
+            self.write(l, x, y + j * LINE);
+        }
+    }
+}
+
+/// An image as a picture of pixels.
+fn whole(image: &brickloft_core::glass::pixels::Image) -> Canvas {
+    Canvas { w: image.w, h: image.h, px: (0..image.w * image.h).map(|k| image.at(k % image.w, k / image.w)).collect() }
 }
 
 /// A letter of a 3 by 5 font, row by row.
@@ -323,21 +351,117 @@ fn least_at(source: &Source, face: [i32; 2], t: f64) -> i32 {
     (20..=640).step_by(5).find(|&a| pictorial::likeness(source, if face[0] <= face[1] { [a, (a as f64 * face[1] as f64 / face[0] as f64).round() as i32] } else { [a, a] }) >= t).unwrap_or(640)
 }
 
+/// A built window's bricks, shades, colours and seams as one number
+/// (FNV-1a over their printed form): two builds with the same number laid
+/// the same bricks. <https://en.wikipedia.org/wiki/Fowler%E2%80%93Noll%E2%80%93Vo_hash_function>
+fn fingerprint(built: &Built) -> u64 {
+    let text = format!("{:?}{:?}{:?}{:?}", built.bricks, built.shades, built.tints, built.seams);
+    text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// Every picture's window at 100 and 200 across, each at Detail 20, 16, 12
+/// and 4: the least size across, the bricks' count and [`fingerprint`] a
+/// line each, written to `file`, so that two versions of the converter can
+/// be shown to lay the same bricks (compare the files). With the time of
+/// each part: the first size check (a picture's least size across, found
+/// once per picture and shape) and each build, on all cores as the editor
+/// builds, unmeasured (while a slider moves) and measured (once it is let go).
+fn bricks(file: &str, pictures: &[String]) {
+    let mut out = String::new();
+    for path in pictures {
+        let bytes = std::fs::read(path).unwrap();
+        let image = brickloft_editor::image_file::decode(&bytes).unwrap();
+        let tall = image.h as f64 / image.w as f64;
+        for across in [100.0, 200.0] {
+            let mut spec = window(tall, across, 16);
+            let source = Arc::new(brickloft_editor::image_file::source(&bytes, face_box(&spec).unwrap(), None, None).unwrap());
+            spec.picture.source = Some(source.clone());
+            let started = std::time::Instant::now();
+            let needs = pictorial::least_across(&source, face_box(&spec).unwrap(), Threads::available());
+            let check =started.elapsed().as_secs_f64() * 1000.0;
+            let mut times = String::new();
+            for detail in [20, 16, 12, 4] {
+                let mut spec = spec.clone();
+                spec.glass.as_mut().unwrap().detail = detail;
+                let note = settle(&mut spec);
+                let started = std::time::Instant::now();
+                let built = build_with(&spec, false, Threads::available()).unwrap();
+                let fast = started.elapsed().as_secs_f64() * 1000.0;
+                let started = std::time::Instant::now();
+                let measured = build_with(&spec, true, Threads::available()).unwrap();
+                let slow = started.elapsed().as_secs_f64() * 1000.0;
+                assert_eq!(fingerprint(&built), fingerprint(&measured));
+                let _ = writeln!(out, "{} {across} detail {detail}: needs {needs}, {} bricks, {:016x}{}", name_of(path), built.bricks.len(), fingerprint(&built), if note.is_some() { " refused" } else { "" });
+                let _ = write!(times, " d{detail} {fast:.0}/{slow:.0}");
+            }
+            println!("{} at {across}: size check {check:.0} ms; builds (ms, unmeasured/measured){times}", name_of(path));
+        }
+    }
+    std::fs::write(file, out).unwrap();
+}
+
+/// How long each step from a dropped file to a round window's bricks takes
+/// for the picture `path`: reading the file, decoding it, shrinking it to
+/// what is kept, writing that as a PNG, the size check, and the build at
+/// 100 and 200 across.
+fn load(path: &str) {
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let t = std::time::Instant::now();
+    let bytes = std::fs::read(path).unwrap();
+    let read = ms(t);
+    let t = std::time::Instant::now();
+    let image = brickloft_editor::image_file::decode(&bytes).unwrap();
+    let decoded = ms(t);
+    let t = std::time::Instant::now();
+    let kept = image.shrunk(pictorial::KEPT);
+    let shrunk = ms(t);
+    let t = std::time::Instant::now();
+    let _ = brickloft_editor::image_file::encode_png(&kept).unwrap();
+    let png = ms(t);
+    println!("{}: {} bytes, {} by {} pixels; read {read:.0} ms, decoded {decoded:.0} ms, shrunk to {} by {} in {shrunk:.0} ms, PNG {png:.0} ms", name_of(path), bytes.len(), image.w, image.h, kept.w, kept.h);
+    // (the size check as it was, one likeness after another, for the time before it measured ahead)
+    let fresh = Source::new(Vec::new(), kept.clone(), [101, 101], [101, 101], None);
+    let t = std::time::Instant::now();
+    let (mut low, mut high) = (pictorial::LEAST, (fresh.image.w.min(fresh.image.h) as i32).max(pictorial::LEAST));
+    if pictorial::likeness(&fresh, [low, low]) >= pictorial::FAITHFUL {
+        high = low;
+    }
+    while high - low > 1 {
+        let mid = (low + high) / 2;
+        if pictorial::likeness(&fresh, [mid, mid]) >= pictorial::FAITHFUL { high = mid } else { low = mid }
+    }
+    println!("  size check one step at a time (as before): {high} across in {:.0} ms", ms(t));
+    for across in [100.0, 200.0] {
+        let t = std::time::Instant::now();
+        let (spec, note, source) = with_picture(window(kept.h as f64 / kept.w as f64, across, Glass::DEFAULT.detail), &bytes);
+        let taken = ms(t);
+        let t = std::time::Instant::now();
+        let built = build(&spec);
+        println!("  at {across}: the picture taken and its size checked in {taken:.0} ms (needs {} across{}), built in {:.0} ms, {} bricks", pictorial::least_across(&source, face_box(&spec).unwrap(), Threads::available()), if note.is_some() { ", refused" } else { "" }, ms(t), built.bricks.len());
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--likeness") {
         std::fs::create_dir_all(&args[1]).unwrap();
         return ladder(&args[1], &args[2..]);
     }
+    if args.first().map(String::as_str) == Some("--bricks") {
+        return bricks(&args[1], &args[2..]);
+    }
+    if args.first().map(String::as_str) == Some("--load") {
+        return load(&args[1]);
+    }
     let out = args.first().expect("an output folder").clone();
     let pictures = &args[1..];
     std::fs::create_dir_all(&out).unwrap();
     let mut metrics = String::new();
     let gap = 8;
-    let text_rows = 3;
-    let row_h = TILE + text_rows * LINE + gap;
-    let rows = pictures.len() + 3;
-    let mut sheet = Canvas::new(4 * (TILE + gap), rows * row_h + 2 * LINE);
+    let row_h = TILE + TEXT_LINES * LINE + gap;
+    let close_h = CLOSE + TEXT_LINES * LINE + gap;
+    let rows = pictures.len() + 2;
+    let mut sheet = Canvas::new((4 * (TILE + gap)).max(3 * (CLOSE + gap)), rows * row_h + close_h + 2 * LINE);
     // (each picture: the picture as its window covers it, the window at 100 and at 200)
     for (row, path) in pictures.iter().enumerate() {
         let bytes = std::fs::read(path).unwrap();
@@ -345,31 +469,39 @@ fn main() {
         let tall = image.h as f64 / image.w as f64;
         let y0 = row * row_h;
         let name = name_of(path);
-        sheet.write(&name, 4, y0 + TILE + 4);
-        for (k, across) in [100.0, 200.0].into_iter().enumerate() {
-            let (spec, note, source) = with_picture(window(tall, across, Glass::DEFAULT.detail), &bytes);
+        sheet.label(&name, 4, y0 + TILE + 4);
+        // (the picture's tile: the picture as the first window built from it covers it; a refused window has no
+        // glass to place the picture on, and where both are refused it is the whole picture)
+        let mut picture_tile = None;
+        for (k, across) in [100, 200].into_iter().enumerate() {
+            let (spec, note, source) = with_picture(window(tall, across as f64, Glass::DEFAULT.detail), &bytes);
             let started = std::time::Instant::now();
             let built = build(&spec);
             let took = started.elapsed().as_secs_f64() * 1000.0;
-            let (line, view, truth) = measured(&built, &source);
-            if k == 0 {
-                sheet.put(&fitted(&truth, TILE, TILE), 0, y0);
-            }
-            sheet.put(&fitted(&view, TILE, TILE), (k + 1) * (TILE + gap), y0);
-            let timed = std::time::Instant::now();
-            let needs = pictorial::least_across(&source, face_box(&spec).unwrap());
-            let needs_ms = timed.elapsed().as_secs_f64() * 1000.0;
+            let needs = pictorial::least_across(&source, face_box(&spec).unwrap(), Threads::available());
+            let x =(k + 1) * (TILE + gap);
+            let line = if note.is_some() {
+                let (view, _, _) = seen(&built, 4);
+                sheet.put(&fitted(&view, TILE, TILE), x, y0);
+                format!("refused (coloured pieces): needs {needs} across")
+            } else {
+                let (line, view, truth) = measured(&built, &source);
+                picture_tile.get_or_insert(truth);
+                sheet.put(&fitted(&view, TILE, TILE), x, y0);
+                format!("{line}; needs {needs} across")
+            };
+            sheet.label(&format!("{across} across: {line}"), x, y0 + TILE + 4);
             let said = note.map(|n| format!(" REFUSED: {n}")).unwrap_or_default();
-            sheet.write(&format!("{across}: {line}"), (k + 1) * (TILE + gap), y0 + TILE + 4);
-            sheet.write(&format!("needs {needs} across"), (k + 1) * (TILE + gap), y0 + TILE + 4 + LINE);
-            let _ = writeln!(metrics, "{name} at {across}: face {:?}, {line}, needs {needs} across (found in {needs_ms:.0} ms), built in {took:.0} ms{said}", face_box(&spec).unwrap());
+            let _ = writeln!(metrics, "{name} at {across}: face {:?}, {line}, built in {took:.0} ms{said}", face_box(&spec).unwrap());
         }
+        let picture_tile = picture_tile.unwrap_or_else(|| whole(&image));
+        sheet.put(&fitted(&picture_tile, TILE, TILE), 0, y0);
     }
     // (the first picture at Detail 20, 12 and 4, at 200 across)
     let first = std::fs::read(&pictures[0]).unwrap();
     let tall = { let i = brickloft_editor::image_file::decode(&first).unwrap(); i.h as f64 / i.w as f64 };
     let y0 = pictures.len() * row_h;
-    sheet.write(&format!("{}: detail 20, 12, 4", name_of(&pictures[0])), 4, y0 + TILE + 4);
+    sheet.label(&format!("{}: detail 20, 12, 4", name_of(&pictures[0])), 4, y0 + TILE + 4);
     for (k, detail) in [20, 12, 4].into_iter().enumerate() {
         let (spec, _, source) = with_picture(window(tall, 200.0, detail), &first);
         let built = build(&spec);
@@ -378,47 +510,45 @@ fn main() {
             sheet.put(&fitted(&truth, TILE, TILE), 0, y0);
         }
         sheet.put(&fitted(&view, TILE, TILE), (k + 1) * (TILE + gap), y0);
-        for (j, l) in wrapped(&format!("detail {detail}: {line}"), 32).iter().enumerate() {
-            sheet.write(l, (k + 1) * (TILE + gap), y0 + TILE + 4 + j * LINE);
-        }
+        sheet.label(&format!("detail {detail}: {line}"), (k + 1) * (TILE + gap), y0 + TILE + 4);
         let _ = writeln!(metrics, "{} at 200, detail {detail}: {line}", name_of(&pictures[0]));
     }
-    // (a curved edge close up: the picture, the window cut on the slant, the same window in cubes alone)
+    // (a window too small for its picture: the most detailed picture at 40 across, the picture whole, its
+    // coloured pieces, and the note)
     let y0 = (pictures.len() + 1) * row_h;
-    let (spec, _, source) = with_picture(window(tall, 100.0, Glass::DEFAULT.detail), &first);
+    let small_path = pictures.iter().max_by_key(|p| { let b = std::fs::read(p).unwrap(); let (s, _, src) = with_picture(window(1.0, 100.0, 16), &b); pictorial::least_across(&src, face_box(&s).unwrap(), Threads::available()) }).unwrap();
+    let bytes = std::fs::read(small_path).unwrap();
+    let tall_small = { let i = brickloft_editor::image_file::decode(&bytes).unwrap(); i.h as f64 / i.w as f64 };
+    let (spec, note, source) = with_picture(window(tall_small, 40.0, Glass::DEFAULT.detail), &bytes);
+    let built = build(&spec);
+    let (view, _, _) = seen(&built, 8);
+    sheet.put(&fitted(&whole(&source.image), TILE, TILE), 0, y0);
+    sheet.put(&fitted(&view, TILE, TILE), TILE + gap, y0);
+    let note = note.unwrap_or_else(|| "no note".into());
+    for (j, l) in wrapped(&note, (2 * TILE) / (4 * LETTER)).iter().enumerate() {
+        sheet.write(l, 2 * (TILE + gap), y0 + j * LINE);
+    }
+    sheet.label(&format!("{} at 40 across", name_of(small_path)), 4, y0 + TILE + 4);
+    sheet.label("refused: built as coloured pieces", TILE + gap, y0 + TILE + 4);
+    let _ = writeln!(metrics, "{} at 40: {note}", name_of(small_path));
+    // (a curved edge close up, at 200 across: the picture, the window cut on the slant, the same window in cubes
+    // alone, 40 cells of it, each cell CLOSE_PER pixels)
+    let y0 = (pictures.len() + 2) * row_h;
+    let (spec, _, source) = with_picture(window(tall, 200.0, Glass::DEFAULT.detail), &first);
     let cut = build(&spec);
     let cubes = slants::without(|| build_with(&spec, false, Threads::ONE).unwrap());
-    const ZOOM_PER: usize = 12;
-    let (cut_view, glass, _) = seen(&cut, ZOOM_PER);
-    let (cube_view, _, _) = seen(&cubes, ZOOM_PER);
-    let truth = source_at(&source, &cut_view, &glass, ZOOM_PER);
-    // (a square a third of the window across, about the middle a little up and left, where the rose's petals curve)
-    let side = cut_view.w / 3;
+    let (cut_view, glass, _) = seen(&cut, CLOSE_PER);
+    let (cube_view, _, _) = seen(&cubes, CLOSE_PER);
+    let truth = source_at(&source, &cut_view, &glass, CLOSE_PER);
+    // (a square a fifth of the window across, about the middle a little up and left, where the rose's petals curve)
+    let side = CLOSE;
     let (zx, zy) = (cut_view.w / 2 - side / 2 - cut_view.w / 10, cut_view.h / 2 - side / 2 - cut_view.h / 10);
     let crop = |c: &Canvas| Canvas { w: side, h: side, px: (0..side * side).map(|k| c.px[zx + k % side + c.w * (zy + k / side)]).collect() };
     for (k, (c, label)) in [(&truth, "the picture"), (&cut_view, "cut on the slant"), (&cube_view, "cubes alone")].into_iter().enumerate() {
-        sheet.put(&fitted(&crop(c), TILE, TILE), k * (TILE + gap), y0);
-        sheet.write(label, k * (TILE + gap), y0 + TILE + 4);
+        sheet.put(&crop(c), k * (CLOSE + gap), y0);
+        sheet.label(&format!("{label}, 200 across, close up"), k * (CLOSE + gap), y0 + CLOSE + 4);
     }
-    let _ = writeln!(metrics, "close-up at 100: {} bricks cut on the slant, {} in cubes alone", cut.bricks.len(), cubes.bricks.len());
-    // (a window too small for its picture: the most detailed picture at 40 across)
-    let y0 = (pictures.len() + 2) * row_h;
-    let small_path = pictures.iter().max_by_key(|p| { let b = std::fs::read(p).unwrap(); let (s, _, src) = with_picture(window(1.0, 100.0, 16), &b); pictorial::least_across(&src, face_box(&s).unwrap()) }).unwrap();
-    let bytes = std::fs::read(small_path).unwrap();
-    let tall = { let i = brickloft_editor::image_file::decode(&bytes).unwrap(); i.h as f64 / i.w as f64 };
-    let (spec, note, source) = with_picture(window(tall, 40.0, Glass::DEFAULT.detail), &bytes);
-    let built = build(&spec);
-    let (view, _, _) = seen(&built, 8);
-    let whole = source.image.clone();
-    let shown = Canvas { w: whole.w, h: whole.h, px: (0..whole.w * whole.h).map(|k| whole.at(k % whole.w, k / whole.w)).collect() };
-    sheet.put(&fitted(&shown, TILE, TILE), 0, y0);
-    sheet.put(&fitted(&view, TILE, TILE), TILE + gap, y0);
-    let note = note.unwrap_or_else(|| "no note".into());
-    for (j, l) in wrapped(&note, 64).iter().enumerate() {
-        sheet.write(l, 2 * (TILE + gap), y0 + j * LINE);
-    }
-    sheet.write(&format!("{} at 40 across", name_of(small_path)), 4, y0 + TILE + 4);
-    let _ = writeln!(metrics, "{} at 40: {note}", name_of(small_path));
+    let _ = writeln!(metrics, "close-up at 200: {} bricks cut on the slant, {} in cubes alone", cut.bricks.len(), cubes.bricks.len());
     print!("{metrics}");
     std::fs::write(format!("{out}/metrics.txt"), &metrics).unwrap();
     save(&format!("{out}/contact-sheet.png"), sheet.w, sheet.h, &sheet.px);

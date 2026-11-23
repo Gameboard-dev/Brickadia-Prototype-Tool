@@ -413,11 +413,11 @@ fn lay(spec: &Spec, solid: &Solid, threads: Threads) -> Option<Laid> {
     match (spec.form, solid) {
         (Form::Sphere, _) => sphere(spec, glass, threads),
         (Form::Arch(_) | Form::Spline | Form::Bezier, Solid::Flat { region: region @ (Region::Stroke(stroke) | Region::Legs { band: stroke, .. }), axis, min, max, w0, depth }) => arch(spec, glass, region, stroke, *axis, flat(min, max, w0, depth)),
-        (Form::Arch(_), Solid::Flat { region: Region::Both(stroke, fill), axis, min, max, w0, depth }) => window(spec, glass, stroke, fill, *axis, flat(min, max, w0, depth), face, crate::spec::window_opening(spec)),
-        (Form::Spline | Form::Bezier, Solid::Flat { region: Region::Fill(fill), axis, min, max, w0, depth }) => outline(spec, glass, fill, *axis, flat(min, max, w0, depth), face),
+        (Form::Arch(_), Solid::Flat { region: Region::Both(stroke, fill), axis, min, max, w0, depth }) => window(spec, glass, stroke, fill, *axis, flat(min, max, w0, depth), face, crate::spec::window_opening(spec), threads),
+        (Form::Spline | Form::Bezier, Solid::Flat { region: Region::Fill(fill), axis, min, max, w0, depth }) => outline(spec, glass, fill, *axis, flat(min, max, w0, depth), face, threads),
         (Form::Circle, Solid::Flat { min, max, w0, depth, .. }) if crate::rotunda::round_house(spec) => round_house(spec, glass, flat(min, max, w0, depth), threads),
-        (Form::Circle, Solid::Flat { region, axis, min, max, w0, depth }) => circle(spec, glass, region, *axis, flat(min, max, w0, depth), face),
-        (Form::Cube, _) if spec.pulls.is_empty() => cube(spec, glass),
+        (Form::Circle, Solid::Flat { region, axis, min, max, w0, depth }) => circle(spec, glass, region, *axis, flat(min, max, w0, depth), face, threads),
+        (Form::Cube, _) if spec.pulls.is_empty() => cube(spec, glass, threads),
         _ => None,
     }
 }
@@ -450,9 +450,13 @@ fn subject_of(spec: &Spec, glass: Glass, across: Option<i32>) -> Subject {
 /// The least size across a stained form's face must be for its picture
 /// to be built faithfully (see [`pictorial::least_across`]), at the face's
 /// own proportions; `None` where it has no picture or no flat face.
+///
+/// It is asked where a form is settled and its subject chosen, which no
+/// build's [`Threads`] reach; it is found on all the cores, once a picture
+/// and proportion (it is kept), and is the same size on any number.
 pub fn picture_needs(spec: &Spec) -> Option<i32> {
     let source = spec.picture.drawable()?;
-    Some(pictorial::least_across(source, face_box(spec)?))
+    Some(pictorial::least_across(source, face_box(spec)?, Threads::available()))
 }
 
 /// The outline of a stained form's flat face, as the generator is asked to

@@ -49,7 +49,7 @@ use super::*;
 /// as quarries are (see [`stained::paint`]). The walls round the opening
 /// and the edges stay frame, as in plain glass. Each face draws its picture
 /// from a seed of its own, so the box shows six and not one six times.
-pub(super) fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
+pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> {
     let middle = *spec.points.first()?;
     let sides = crate::spec::cube_sides(spec, middle);
     let mut len = sides.map(|(lo, hi)| (hi - lo) as i32);
@@ -104,8 +104,8 @@ pub(super) fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
                     stained::Picture::of(w, h, &keys, |k| stained::stripe_colour(seed, k as i64, glass.colours))
                 }
                 None => match source {
-                    // (a picture: each cell of glass its own colour, see `Tinted`; a box's faces are whole cubes, not cut on the slant)
-                    Some(source) => return Some(Drawing::Tinted(Tinted::of(super::pictorial::paint(source, &stained::Canvas { w, h, inside, outline: stained::Outline::Square, size: opening, orders: 1 }, glass.detail)))),
+                    // (a picture: each cell of glass its own colour, see `Tinted`; each face cut on the slant once the box is laid, below)
+                    Some(source) => return Some(Drawing::Tinted(Tinted::of(super::pictorial::paint(source, &stained::Canvas { w, h, inside, outline: stained::Outline::Square, size: opening, orders: 1 }, glass.detail, threads)))),
                     None => stained::paint(subject, &stained::Canvas { w, h, inside, outline: stained::Outline::Square, size: opening, orders: 1 }, &glass, seed),
                 },
             };
@@ -189,6 +189,20 @@ pub(super) fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
                     laid.put(index, Choice::WHOLE, part);
                 }
             }
+        }
+    }
+    // (each face drawn from a picture cut on the slant where its picture shows a slope, as a flat window's is: its
+    // glass is the slices `sheet` gives across its wall, counted from the face outwards, so the far face's are
+    // counted back from the box's far side)
+    for k in 0..3 {
+        for side in 0..2 {
+            let Some(Drawing::Tinted(t)) = &pictures[k][side] else { continue };
+            let depth = if rooms { wall } else { len[through] };
+            let glass = sheet(depth);
+            let beside = if glass.end < depth { Some(glass.end) } else { (glass.start > 0).then(|| glass.start - 1) };
+            let across = |w: i32| (if side == 1 { len[k] - 1 - w } else { w }) as usize;
+            let slices = if side == 1 { across(glass.end - 1)..across(glass.start) + 1 } else { across(glass.start)..across(glass.end - 1) + 1 };
+            t.cut(&mut laid, k, first_tone[k][side], slices, beside.map(across));
         }
     }
     Some(laid)
@@ -410,7 +424,7 @@ pub fn head(rise: f64, span: f64) -> Head {
 /// picture where it is large enough (see [`subject_for`]), and otherwise a
 /// grid of quarries, coloured as a mirror image of themselves (see
 /// [`stained_roles`]).
-pub(super) fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, axis: usize, flat: Flat, face: Option<(Subject, i32)>, columns: Option<(f64, f64, f64)>) -> Option<Laid> {
+pub(super) fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, axis: usize, flat: Flat, face: Option<(Subject, i32)>, columns: Option<(f64, f64, f64)>, threads: Threads) -> Option<Laid> {
     let (post, rail) = (glass.post.max(LEAST_FRAME) as f64, glass.rail.max(LEAST_FRAME) as f64);
     let pieces = stroke.pieces();
     let (first, last) = (pieces.first()?.0, pieces.last()?.1);
@@ -479,7 +493,7 @@ pub(super) fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, ax
             let framed = |p: DVec3| stroke.eval(p) <= 0.0 || p.y < bottom + rail;
             let pitch = (glass.piece + glass.lead) as f64;
             let key = |p: DVec3| quarry(p, middle, bottom, pitch);
-            stained_roles(glass, spec.picture.drawable(), flat, subject, stripes_of(spec), stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| glass.piece_colour(mirrored(k)))
+            stained_roles(glass, (spec.picture.drawable(), threads), flat, subject, stripes_of(spec), stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| glass.piece_colour(mirrored(k)))
         }
     };
     windowed(spec, axis, flat, &wall, &roles.0, roles.1.as_ref(), roles.2.as_ref())
@@ -647,8 +661,11 @@ impl Tinted {
     /// front slice), each the triangle of the run on its side of the cut.
     /// Seen from either face the two triangles meet along the cut, and no
     /// cell holds two bricks. A run whose cells are not so (the frame's, an
-    /// outline's sloped cells) stays cubes. A window one slice deep has no
-    /// slice to lay a second side in, and keeps its staircases.
+    /// outline's sloped cells) stays cubes. Glass two slices deep with no
+    /// slice free beside it lays the first side in one slice and the
+    /// second in the other (see [`Tinted::cut`]). Glass one slice deep with
+    /// none beside it would have no slice for a second side, and keep its
+    /// staircases; a window is held to three slices through, so none is.
     fn lay(&self, laid: &mut Laid, axis: usize, flat: Flat) {
         let depth = flat.depth.max(1) as usize;
         let thick = if depth % 2 == 1 { 1 } else { 2.min(depth) };
@@ -676,7 +693,30 @@ impl Tinted {
                 }
             }
         }
-        let Some(front) = front else { return };
+        self.cut(laid, axis, base, from..from + thick, front);
+    }
+
+    /// Cut the slants of a face whose glass is the slices `glass` across
+    /// `axis` (its tones from `base` on in `laid.tints`), with `beside` the
+    /// slice in front of or behind it, if it has one, for each slant's
+    /// second side (see [`Tinted::lay`]): for a flat window and for each
+    /// face of a box alike.
+    pub(super) fn cut(&self, laid: &mut Laid, axis: usize, base: u32, glass: std::ops::Range<usize>, beside: Option<usize>) {
+        let (ua, va) = plane_axes(axis);
+        let index = |laid: &Laid, u: usize, v: usize, w: usize| {
+            let mut at = [0; 3];
+            (at[ua], at[va], at[axis]) = (u, v, w);
+            laid.index(at)
+        };
+        // (where a slant's two sides go: the first in the glass's slices and the second in the slice beside; glass
+        // two slices deep with none free beside it, as a glass box's walls 2 thick are, the first in one of its
+        // slices and the second in the other, so that the glass stays two slices deep and is cut too)
+        let (sides, front) = match beside {
+            Some(front) => (glass.clone(), front),
+            None if glass.len() == 2 => (glass.start..glass.start + 1, glass.start + 1),
+            None => return,
+        };
+        let in_glass = glass.contains(&front);
         // the brick of a run's side holding face corner `corner` (bit 0 high across, bit 1 high up): a ramp whose
         // missing edge, along the depth, is at the opposite corner
         let wedge = |corner: u8| {
@@ -686,21 +726,21 @@ impl Tinted {
         for (slant, tones) in &self.slants {
             let cells: Vec<(usize, usize)> = (0..slant.ext[1]).flat_map(|j| (0..slant.ext[0]).map(move |i| (slant.min[0] + i, slant.min[1] + j))).collect();
             let whole = cells.iter().all(|&(u, v)| {
-                (from..from + thick).all(|w| {
+                glass.clone().all(|w| {
                     let k = index(laid, u, v, w);
                     laid.shape[k] == CUBE && laid.part[k] == TINTED && laid.sampled.binary_search_by_key(&k, |s| s.0).is_err()
-                }) && laid.shape[index(laid, u, v, front)] == 0
+                }) && (in_glass || laid.shape[index(laid, u, v, front)] == 0)
             });
             if !whole {
                 continue;
             }
             for &(u, v) in &cells {
-                for w in from..from + thick {
+                for w in glass.clone() {
                     let k = index(laid, u, v, w);
                     (laid.shape[k], laid.tone[k]) = (0, NO_TONE);
                 }
             }
-            for (side, (w, along)) in [(from, thick), (front, 1)].into_iter().enumerate() {
+            for (side, (w, along)) in [(sides.start, sides.len()), (front, 1)].into_iter().enumerate() {
                 let (mut min, mut ext) = ([0i32; 3], [0i32; 3]);
                 (min[ua], min[va], min[axis]) = (slant.min[0] as i32, slant.min[1] as i32, w as i32);
                 (ext[ua], ext[va], ext[axis]) = (slant.ext[0] as i32, slant.ext[1] as i32, along as i32);
@@ -784,13 +824,13 @@ pub fn face_picture(spec: &Spec) -> Option<stained::Picture> {
 /// Drawn from a picture (`source`, where the subject is one), the face is
 /// [`TINTED`] glass with no lead of its own, each cell its piece's colour
 /// (see [`Tinted`]), and the frame round it.
-pub(super) fn stained_roles(glass: Glass, source: Option<&super::pictorial::Source>, flat: Flat, (subject, size): (Subject, i32), stripes: Option<Direction>, outline: stained::Outline, face: impl Fn(DVec3) -> bool, key: impl Fn(DVec3) -> u64, colour: impl Fn(u64) -> u8) -> (Vec<u8>, Option<Ridge>, Option<Tinted>) {
+pub(super) fn stained_roles(glass: Glass, (source, threads): (Option<&super::pictorial::Source>, Threads), flat: Flat, (subject, size): (Subject, i32), stripes: Option<Direction>, outline: stained::Outline, face: impl Fn(DVec3) -> bool, key: impl Fn(DVec3) -> u64, colour: impl Fn(u64) -> u8) -> (Vec<u8>, Option<Ridge>, Option<Tinted>) {
     let nu = (flat.max[0] - flat.min[0]).max(0) as usize;
     let nv = (flat.max[1] - flat.min[1]).max(0) as usize;
     let middle = |i: usize| DVec3::new((flat.min[0] + (i % nu) as i32) as f64 + 0.5, (flat.min[1] + (i / nu) as i32) as f64 + 0.5, 0.0);
     let inside: Vec<bool> = (0..nu * nv).map(|i| face(middle(i))).collect();
     if let Some(source) = source.filter(|_| subject.from_picture()) {
-        let drawn = super::pictorial::paint(source, &stained::Canvas { w: nu, h: nv, inside: inside.clone(), outline, size, orders: orders(flat.depth) }, glass.detail);
+        let drawn = super::pictorial::paint(source, &stained::Canvas { w: nu, h: nv, inside: inside.clone(), outline, size, orders: orders(flat.depth) }, glass.detail, threads);
         let roles = inside.iter().map(|&i| if i { TINTED } else { FRAME }).collect();
         return (roles, None, Some(Tinted::of(drawn)));
     }
@@ -848,7 +888,7 @@ pub(super) fn stained_roles(glass: Glass, source: Option<&super::pictorial::Sour
 /// ring's pieces in two colours in turn. The lead between them is drawn
 /// round each piece (see [`stained::Picture::lead`]), so a lead of 1 holds
 /// at every angle, where a bar of 1 does not.
-pub(super) fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, flat: Flat, face: Option<(Subject, i32)>) -> Option<Laid> {
+pub(super) fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, flat: Flat, face: Option<(Subject, i32)>, threads: Threads) -> Option<Laid> {
     let (ua, va) = plane_axes(axis);
     let middle = *spec.points.first()?;
     let (post, rail) = (glass.post.max(CURVED_FRAME) as f64, glass.rail.max(CURVED_FRAME) as f64);
@@ -961,7 +1001,7 @@ pub(super) fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, fl
             let first = stained::mix(glass.seed, 0x705e);
             // (in a period's colours, each ring's two drawn in its shares; Mixed as before the periods)
             let colour = |k: u64| if glass.period == Period::Mixed { 1 + ((first + ((k >> 32) << 1 | (k & 1))) % glass.colours as u64) as u8 } else { glass.piece_colour((k >> 32) << 1 | (k & 1)) };
-            stained_roles(glass, spec.picture.drawable(), flat, subject, stripes_of(spec), stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, colour)
+            stained_roles(glass, (spec.picture.drawable(), threads), flat, subject, stripes_of(spec), stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, colour)
         }
     };
     windowed(spec, axis, flat, &wall, &roles.0, roles.1.as_ref(), roles.2.as_ref())
@@ -981,7 +1021,7 @@ pub(super) fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, fl
 /// frame and the opening the face: a picture where it is large enough, and
 /// otherwise a grid of quarries coloured as their own mirror image across
 /// the outline's middle.
-pub(super) fn outline(spec: &Spec, glass: Glass, fill: &Fill, axis: usize, flat: Flat, face: Option<(Subject, i32)>) -> Option<Laid> {
+pub(super) fn outline(spec: &Spec, glass: Glass, fill: &Fill, axis: usize, flat: Flat, face: Option<(Subject, i32)>, threads: Threads) -> Option<Laid> {
     // (the outline's own box: `spec::planar`'s, less its cell of room on each side)
     let (left, right) = ((flat.min[0] + 1) as f64, (flat.max[0] - 1) as f64);
     let (bottom, top) = ((flat.min[1] + 1) as f64, (flat.max[1] - 1) as f64);
@@ -1001,7 +1041,7 @@ pub(super) fn outline(spec: &Spec, glass: Glass, fill: &Fill, axis: usize, flat:
             let rim = glass.lead.max(CURVED_FRAME) as f64;
             let pitch = (glass.piece + glass.lead) as f64;
             let key = |p: DVec3| quarry(p, middle, bottom, pitch);
-            stained_roles(glass, spec.picture.drawable(), flat, subject, stripes_of(spec), stained::Outline::Free, |p| fill.eval(DVec2::new(p.x, p.y)) < -rim, key, |k| glass.piece_colour(mirrored(k)))
+            stained_roles(glass, (spec.picture.drawable(), threads), flat, subject, stripes_of(spec), stained::Outline::Free, |p| fill.eval(DVec2::new(p.x, p.y)) < -rim, key, |k| glass.piece_colour(mirrored(k)))
         }
     };
     windowed(spec, axis, flat, &wall, &roles.0, roles.1.as_ref(), roles.2.as_ref())

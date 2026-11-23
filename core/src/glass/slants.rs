@@ -36,6 +36,7 @@
 //! side's own colour, the mean of its samples.
 
 use super::pixels::{distance, light, oklab, Regions};
+use crate::par::Threads;
 
 /// Samples a cell each way: 25 a cell, so a share of a cell is told to
 /// within a twenty-fifth.
@@ -122,52 +123,126 @@ pub fn without<T>(f: impl FnOnce() -> T) -> T {
     out
 }
 
+/// A cell's samples in Oklab, [`SUB`] by [`SUB`], rows from its low edge up.
+type Samples = [[f32; 3]; SUB * SUB];
+
+/// Where each sample of a run lies against its cut: for each of the run's
+/// cells in turn, each of its samples' side (1 on the side away from the
+/// cut's corner) and whether it is within [`BAND`] of the cut; and whether
+/// each side holds enough of the samples outside the band to be measured
+/// (`balanced`). It depends only on the run's length, its way and its
+/// corner, so it is worked out once for each of those and not once for
+/// every place a run is tried, where it was a third of the search's work.
+struct Geometry {
+    places: Vec<(usize, bool)>,
+    balanced: bool,
+}
+
+impl Geometry {
+    fn of(ext: [usize; 2], corner: u8) -> Geometry {
+        let run = ext[0].max(ext[1]);
+        let mut places = Vec::with_capacity(run * SUB * SUB);
+        let mut count = [0usize; 2];
+        for k in 0..run {
+            let (cx, cy) = if ext[0] > 1 { (k, 0) } else { (0, k) };
+            for q in 0..SUB * SUB {
+                let u = (cx as f64 + ((q % SUB) as f64 + 0.5) / SUB as f64) / ext[0] as f64;
+                let v = (cy as f64 + ((q / SUB) as f64 + 0.5) / SUB as f64) / ext[1] as f64;
+                let d = side_of(corner, u, v, ext);
+                let (side, band) = ((d < 0.0) as usize, d.abs() < BAND);
+                places.push((side, band));
+                if !band {
+                    count[side] += 1;
+                }
+            }
+        }
+        let total = count[0] + count[1];
+        Geometry { places, balanced: count.iter().all(|&c| (c as f64) >= 0.15 * total as f64) }
+    }
+}
+
 /// The slants of a face `w` by `h` cells: its pieces `regions`, the cells a
 /// slant may cover (`free`: inside the face, and laid as whole cubes with
 /// room in front), and the picture at any place in cell units (`sample`,
 /// across and up from the face's low corner, linear light).
-pub fn slants(w: usize, h: usize, free: &[bool], regions: &Regions, sample: impl Fn(f64, f64) -> [f32; 3]) -> Vec<Slant> {
+///
+/// The search is shared out over `threads` (see [`crate::par`]): the
+/// samples a cell at a time, and the runs by the row they start on. Each
+/// run is measured on its own, and the runs found are put in one order
+/// (best first, then by place) before any is chosen, so the slants are the
+/// same on any number of threads. The search was nine tenths of a window's
+/// build from a picture, 0.5 to 3.5 s on one thread for a window 100 to
+/// 200 across (brickloft-notes/pixel84/times-before.txt).
+pub fn slants(w: usize, h: usize, free: &[bool], regions: &Regions, sample: impl Fn(f64, f64) -> [f32; 3] + Sync, threads: Threads) -> Vec<Slant> {
     if !CUT.with(|c| c.get()) {
         return Vec::new();
     }
     let n = w * h;
-    // (each free cell's samples in Oklab, where the cell holds an edge: some sample LEAST_EDGE / 2 from the cell's piece)
-    let mut subs: Vec<Option<Box<[[f32; 3]; SUB * SUB]>>> = vec![None; n];
-    for i in 0..n {
-        if !free[i] {
-            continue;
-        }
-        let (x, y) = ((i % w) as f64, (i / w) as f64);
-        let s: [[f32; 3]; SUB * SUB] = std::array::from_fn(|k| oklab(sample(x + ((k % SUB) as f64 + 0.5) / SUB as f64, y + ((k / SUB) as f64 + 0.5) / SUB as f64)));
-        let own = regions.lab[regions.of[i] as usize];
-        if s.iter().any(|c| distance(*c, own) >= LEAST_EDGE / 2.0) {
-            subs[i] = Some(Box::new(s));
-        }
-    }
-    let mut found: Vec<(f64, Slant, [[f32; 3]; 2])> = Vec::new();
-    for upright in [false, true] {
-        for run in 1..=MOST_RUN {
-            let ext = if upright { [1, run] } else { [run, 1] };
-            if ext[0] > w || ext[1] > h {
+    // (each free cell's samples in Oklab, where the cell holds an edge: some sample LEAST_EDGE / 2 from the cell's
+    // piece; kept packed, `slot` giving each cell's place among them; a cell's 25 samples take about a microsecond)
+    let edged = threads.map_ranges(n, 500, |range| {
+        let mut out: Vec<(usize, Samples)> = Vec::new();
+        for i in range {
+            if !free[i] {
                 continue;
             }
-            for y in 0..=h - ext[1] {
-                for x in 0..=w - ext[0] {
-                    let cells: Vec<usize> = (0..run).map(|k| if upright { x + w * (y + k) } else { x + k + w * y }).collect();
-                    if cells.iter().any(|&i| subs[i].is_none()) {
-                        continue;
-                    }
-                    // (the two cuts: rising, the triangle at the corner low up and high across against its opposite; falling, at the low corner)
-                    for corner in [1u8, 0u8] {
-                        if let Some(c) = measure([x, y], ext, corner, &cells, &subs) {
-                            found.push(c);
+            let (x, y) = ((i % w) as f64, (i / w) as f64);
+            let s: Samples = std::array::from_fn(|k| oklab(sample(x + ((k % SUB) as f64 + 0.5) / SUB as f64, y + ((k / SUB) as f64 + 0.5) / SUB as f64)));
+            let own = regions.lab[regions.of[i] as usize];
+            if s.iter().any(|c| distance(*c, own) >= LEAST_EDGE / 2.0) {
+                out.push((i, s));
+            }
+        }
+        out
+    });
+    let mut slot = vec![u32::MAX; n];
+    let mut subs: Vec<Samples> = Vec::with_capacity(edged.iter().map(Vec::len).sum());
+    for (i, s) in edged.into_iter().flatten() {
+        slot[i] = subs.len() as u32;
+        subs.push(s);
+    }
+    // (no edge anywhere, no run to try)
+    if subs.is_empty() {
+        return Vec::new();
+    }
+    // (each run's geometry, by its way (level 0, upright 1), its length less one, and its corner)
+    let geometry: Vec<[[Geometry; 2]; MOST_RUN]> = (0..2).map(|up| std::array::from_fn(|r| std::array::from_fn(|corner| Geometry::of(if up == 1 { [1, r + 1] } else { [r + 1, 1] }, corner as u8)))).collect();
+    // (every run that passes, by the row it starts on: a run starting at a cell with no edge, or reaching one, is
+    // not tried, and so neither is any longer run from there; a single cell is tried once, as a level run)
+    let found = threads.map_ranges(h, 2, |rows| {
+        let mut found: Vec<(f64, Slant, [[f32; 3]; 2])> = Vec::new();
+        let mut cells: [&Samples; MOST_RUN] = [&subs[0]; MOST_RUN];
+        for y in rows {
+            for x in 0..w {
+                for upright in [false, true] {
+                    for run in 1..=MOST_RUN {
+                        let ext = if upright { [1, run] } else { [run, 1] };
+                        if x + ext[0] > w || y + ext[1] > h {
+                            break;
+                        }
+                        let i = if upright { x + w * (y + run - 1) } else { x + run - 1 + w * y };
+                        if slot[i] == u32::MAX {
+                            break;
+                        }
+                        cells[run - 1] = &subs[slot[i] as usize];
+                        if upright && run == 1 {
+                            continue;
+                        }
+                        // (the two cuts: rising, the triangle at the corner low up and high across against its opposite; falling, at the low corner)
+                        for corner in [1u8, 0u8] {
+                            if let Some(c) = measure([x, y], ext, corner, &cells[..run], &geometry[upright as usize][run - 1][corner as usize]) {
+                                found.push(c);
+                            }
                         }
                     }
                 }
             }
         }
-    }
-    // (best first, then by place, so that the result is the same whatever the order found)
+        found
+    });
+    let mut found: Vec<(f64, Slant, [[f32; 3]; 2])> = found.into_iter().flatten().collect();
+    // (best first, then by place, so that the result is the same whatever the order found: no two runs share a
+    // place, a length and a corner)
     found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.min.cmp(&b.1.min)).then(a.1.ext.cmp(&b.1.ext)).then(a.1.corner.cmp(&b.1.corner)));
     let mut taken = vec![false; n];
     let mut chosen = Vec::new();
@@ -220,40 +295,30 @@ pub fn slants(w: usize, h: usize, free: &[bool], regions: &Regions, sample: impl
 /// triangle on one side is nearer the picture than its cells whole, by the
 /// rules of the module's notes: how much nearer, the slant, and each side's
 /// colour in Oklab (the corner's side first); `None` where it is not.
-fn measure(min: [usize; 2], ext: [usize; 2], corner: u8, cells: &[usize], subs: &[Option<Box<[[f32; 3]; SUB * SUB]>>]) -> Option<(f64, Slant, [[f32; 3]; 2])> {
+fn measure(min: [usize; 2], ext: [usize; 2], corner: u8, cells: &[&Samples], geometry: &Geometry) -> Option<(f64, Slant, [[f32; 3]; 2])> {
+    if !geometry.balanced {
+        return None;
+    }
     // (each sample: its cell's place in the run, its colour, its side, and whether it is within BAND of the cut,
     // left out of the colours' measures)
-    let mut samples: Vec<(usize, [f32; 3], usize, bool)> = Vec::with_capacity(cells.len() * SUB * SUB);
+    let samples = cells.iter().enumerate().flat_map(|(k, s)| s.iter().map(move |c| (k, *c))).zip(&geometry.places).map(|((k, c), &(side, band))| (k, c, side, band));
     let mut sum = [[0f64; 3]; 2];
     let mut count = [0usize; 2];
-    for (k, &i) in cells.iter().enumerate() {
-        let s = subs[i].as_ref()?;
-        let (cx, cy) = if ext[0] > 1 { (k, 0) } else { (0, k) };
-        for (q, c) in s.iter().enumerate() {
-            let u = (cx as f64 + ((q % SUB) as f64 + 0.5) / SUB as f64) / ext[0] as f64;
-            let v = (cy as f64 + ((q / SUB) as f64 + 0.5) / SUB as f64) / ext[1] as f64;
-            let d = side_of(corner, u, v, ext);
-            let (side, band) = ((d < 0.0) as usize, d.abs() < BAND);
-            samples.push((k, *c, side, band));
-            if band {
-                continue;
-            }
-            count[side] += 1;
-            for j in 0..3 {
-                sum[side][j] += c[j] as f64;
-            }
+    for (_, c, side, band) in samples.clone() {
+        if band {
+            continue;
         }
-    }
-    let total = count[0] + count[1];
-    if count.iter().any(|&c| (c as f64) < 0.15 * total as f64) {
-        return None;
+        count[side] += 1;
+        for j in 0..3 {
+            sum[side][j] += c[j] as f64;
+        }
     }
     let first: [[f32; 3]; 2] = std::array::from_fn(|s| std::array::from_fn(|j| (sum[s][j] / count[s] as f64) as f32));
     // (each side's colour: the samples taken by the colour they are nearer, one step of Lloyd's k-means from the
     // sides' first means, so that a few samples of the other colour across the cut do not tint a side's colour)
     let mut sum = [[0f64; 3]; 2];
     let mut count = [0usize; 2];
-    for &(_, c, _, band) in &samples {
+    for (_, c, _, band) in samples.clone() {
         if band {
             continue;
         }
@@ -274,10 +339,11 @@ fn measure(min: [usize; 2], ext: [usize; 2], corner: u8, cells: &[usize], subs: 
     // side of the cut nearer the other side's colour, and of each cell left whole, a sample nearer the colour
     // fewer of the cell's samples are nearer, which a cube of the cell's colour shows wrongly)
     let mut spread = [0f64; 2];
-    let mut wrong = vec![[0usize; 2]; cells.len()];
-    let mut nearer_count = vec![[0usize; 2]; cells.len()];
+    // (a count for each cell of the run; those past its length stay none, which neither test below counts)
+    let mut wrong = [[0usize; 2]; MOST_RUN];
+    let mut nearer_count = [[0usize; 2]; MOST_RUN];
     let (mut cut, mut crossed) = (0usize, [0usize; 2]);
-    for &(k, c, side, band) in &samples {
+    for (k, c, side, band) in samples {
         let (own, other) = (distance(c, mean[side]), distance(c, mean[1 - side]));
         let nearer = (other < own) as usize ^ side;
         nearer_count[k][nearer] += 1;
@@ -337,7 +403,10 @@ mod tests {
         let inside = vec![true; w * h];
         let r = regions(w, h, &inside, &cells, joined_within(MOST_DETAIL - 4));
         // (the picture at a place: its pixel's colour, a pixel an eighth of a cell)
-        let found = slants(w, h, &inside, &r, |x, y| colour(((x * 8.0).floor() + 0.5) / 8.0, ((y * 8.0).floor() + 0.5) / 8.0));
+        let pixel = |x: f64, y: f64| colour(((x * 8.0).floor() + 0.5) / 8.0, ((y * 8.0).floor() + 0.5) / 8.0);
+        let found = slants(w, h, &inside, &r, pixel, Threads::forced(3));
+        // (the same on one thread as on several)
+        assert_eq!(found, slants(w, h, &inside, &r, pixel, Threads::ONE));
         (r, found)
     }
 

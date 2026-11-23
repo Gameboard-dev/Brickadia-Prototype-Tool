@@ -27,6 +27,7 @@
 use super::pixels::{self, area_mean, encode, Image, Map, Regions};
 use super::slants::{self, Slant};
 use super::stained::Canvas;
+use crate::par::Threads;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The fewest cells a window must be across, each way, for the generator
@@ -284,15 +285,15 @@ pub struct Face {
 /// The face `canvas` drawn from `source` at Detail `detail`: each cell the
 /// mean of the picture it covers, cells within the Detail's colour
 /// distance joined into pieces, and slopes the picture shows cut on the
-/// slant.
-pub fn paint(source: &Source, canvas: &Canvas, detail: i32) -> Face {
+/// slant. The slants' search is shared out over `threads`.
+pub fn paint(source: &Source, canvas: &Canvas, detail: i32, threads: Threads) -> Face {
     let (w, h) = (canvas.w, canvas.h);
     let Some(map) = place(source, canvas) else { return Face { w, h, regions: pixels::regions(w, h, &canvas.inside, &vec![[0.0; 3]; w * h], 0.0), slants: Vec::new() } };
     let (iw, ih) = (source.image.w, source.image.h);
     let light = source.light();
     let cells = pixels::cells(light, iw, ih, map, canvas);
     let regions = pixels::regions(w, h, &canvas.inside, &cells, pixels::joined_within(detail));
-    let slants = slants::slants(w, h, &canvas.inside, &regions, |x, y| pixels::pixel(light, iw, ih, map.pixel(x, y)));
+    let slants = slants::slants(w, h, &canvas.inside, &regions, |x, y| pixels::pixel(light, iw, ih, map.pixel(x, y)), threads);
     Face { w, h, regions, slants }
 }
 
@@ -352,8 +353,17 @@ pub const FAITHFUL: f64 = 0.45;
 /// least whose [`likeness`] is [`FAITHFUL`] or more, found by halving
 /// between [`LEAST`] and the size at which a cell is a pixel (where the
 /// window is the picture itself), taking the likeness to grow with the
-/// size. Kept for each proportion asked.
-pub fn least_across(source: &Source, face: [i32; 2]) -> i32 {
+/// size. Kept for each proportion asked, so that it is found again only
+/// when the picture or the window's proportions change, and not when its
+/// Detail does.
+///
+/// Each likeness takes 30 to 80 ms (a picture of 640 pixels), and the
+/// halving takes about ten, one after another. So the sizes of the next
+/// [`AHEAD`] steps, both ways at each, are measured at once on `threads`
+/// before the halving walks through them: the walk is the same as one step
+/// at a time, and so is the size found, in a third of the time where there
+/// are cores for them.
+pub fn least_across(source: &Source, face: [i32; 2], threads: Threads) -> i32 {
     let (fw, fh) = (face[0].max(1) as f64, face[1].max(1) as f64);
     let key = (fh / fw * 1000.0).round() as i64;
     if let Some(&(_, a)) = source.least.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
@@ -364,16 +374,42 @@ pub fn least_across(source: &Source, face: [i32; 2]) -> i32 {
     // (where a cell is a pixel: the picture's pixels across the face's narrower side)
     let per = (source.image.w as f64 / fw).min(source.image.h as f64 / fh);
     let (mut low, mut high) = (LEAST, ((narrow * per).ceil() as i32).max(LEAST));
-    if likeness(source, sized(low)) >= FAITHFUL {
-        high = low;
-    }
-    while high - low > 1 {
+    // (the sizes the halving from `low`, `high` may ask at its next `depth` steps)
+    fn ahead(low: i32, high: i32, depth: u32, out: &mut Vec<i32>) {
+        if depth == 0 || high - low <= 1 {
+            return;
+        }
         let mid = (low + high) / 2;
-        if likeness(source, sized(mid)) >= FAITHFUL { high = mid } else { low = mid }
+        out.push(mid);
+        ahead(low, mid, depth - 1, out);
+        ahead(mid, high, depth - 1, out);
+    }
+    let faithful = |a: i32| likeness(source, sized(a)) >= FAITHFUL;
+    let mut first = true;
+    loop {
+        let mut sizes = if first { vec![LEAST] } else { Vec::new() };
+        ahead(low, high, AHEAD, &mut sizes);
+        // (each kept by `likeness`, so the walk below reads them back)
+        threads.map(sizes.len(), 1, |k| likeness(source, sized(sizes[k])));
+        if std::mem::take(&mut first) && faithful(low) {
+            high = low;
+        }
+        while high - low > 1 && sizes.contains(&((low + high) / 2)) {
+            let mid = (low + high) / 2;
+            if faithful(mid) { high = mid } else { low = mid }
+        }
+        if high - low <= 1 {
+            break;
+        }
     }
     source.least.lock().unwrap_or_else(|e| e.into_inner()).push((key, high));
     high
 }
+
+/// How many steps of [`least_across`]'s halving are measured at once: 7
+/// sizes, as each likeness holds about 20 MB while it is worked out (the
+/// summed tables of [`pixels::ssim`]), and 15 at a time would be 300 MB.
+const AHEAD: u32 = 3;
 
 /// The base64 of `bytes` (RFC 4648, with padding), for the save's line.
 pub fn base64(bytes: &[u8]) -> String {
@@ -531,6 +567,34 @@ mod tests {
         assert_eq!(subject_used(&window(40.0, Subject::Generated, None, 16)), Some(Subject::Geometric));
     }
 
+    /// The wedges of glass a build has: sloped bricks with a colour of their own.
+    fn wedges(spec: &crate::spec::Spec) -> usize {
+        let built = crate::spec::build(spec).unwrap();
+        built.bricks.iter().zip(&built.tints).filter(|(b, t)| t.is_some() && b.mask != crate::shapes::CUBE).count()
+    }
+
+    /// The user, 2026-11-23, of a window drawn from a picture in the
+    /// editor: "It only uses cubes". A round or arched window is cut at
+    /// every Depth (one of 1 or 2 is built three slices through), but a
+    /// glass box's faces were never cut. A box's face is now cut as a flat
+    /// window is, and where its wall is two slices of glass with none free
+    /// beside them, a slant's sides are one slice each.
+    #[test]
+    fn a_window_of_any_depth_and_a_glass_box_are_cut_on_the_slant() {
+        use super::super::{Glass, Kind, Subject};
+        use crate::spec::{Form, Spec};
+        for depth in [1, 2, 3, 4] {
+            let mut spec = window(40.0, Subject::Image, Some((320, quarters(320, 8))), 16);
+            spec.depth = depth;
+            assert!(wedges(&spec) >= 10, "depth {depth}: {} wedges", wedges(&spec));
+        }
+        let mut cube = Spec { form: Form::Cube, points: vec![glam::DVec3::new(0.5, 0.5, 40.5)], radius: 40.0, glass: Some(Glass { kind: Kind::Stained, subject: Subject::Image, ..Glass::DEFAULT }), ..Spec::default() };
+        let design = crate::glass::face_box(&cube).unwrap();
+        cube.picture.source = Some(Arc::new(Source::new(Vec::new(), Image { w: 320, h: 320, rgb: quarters(320, 8) }, design, Source::covering(320, 320, design), None)));
+        assert_eq!(super::super::subject_used(&cube), Some(Subject::Image));
+        assert!(wedges(&cube) >= 10, "a glass box: {} wedges", wedges(&cube));
+    }
+
     /// A picture too fine for its window is not built: under the least size
     /// across its likeness asks for, the window is coloured pieces and the
     /// note says the issue, what it means and what to set; at that size it
@@ -542,7 +606,10 @@ mod tests {
         let fine: Vec<u8> = (0..320 * 320).flat_map(|i| if (i % 320 / 3 + i / 320 / 3) % 2 == 0 { [250, 240, 230] } else { [20, 30, 120] }).collect();
         let source = Source::new(Vec::new(), Image { w: 320, h: 320, rgb: fine.clone() }, [40, 40], [40, 40], None);
         let bold = Source::new(Vec::new(), Image { w: 320, h: 320, rgb: quarters(320, 8) }, [40, 40], [40, 40], None);
-        let (need_fine, need_bold) = (least_across(&source, [40, 40]), least_across(&bold, [40, 40]));
+        let (need_fine, need_bold) = (least_across(&source, [40, 40], Threads::forced(3)), least_across(&bold, [40, 40], Threads::ONE));
+        // (the same size however many threads measure ahead)
+        let again = Source::new(Vec::new(), source.image.clone(), [40, 40], [40, 40], None);
+        assert_eq!(least_across(&again, [40, 40], Threads::ONE), need_fine);
         assert!(need_bold < need_fine, "bold shapes need {need_bold}, fine stripes {need_fine}");
         assert!(likeness(&source, [need_fine, need_fine]) >= FAITHFUL && likeness(&source, [need_fine - 1, need_fine - 1]) < FAITHFUL);
         let mut small = window(30.0, Subject::Image, Some((320, fine.clone())), 16);
