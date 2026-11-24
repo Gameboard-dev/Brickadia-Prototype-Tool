@@ -307,3 +307,44 @@ fn save_world_writes_the_copied_bricks_and_replaces_a_world_only_when_told() {
     }
     let _ = std::fs::remove_file(&path);
 }
+
+/// save_world sets the world's lowest brick on the game's ground, and
+/// raises it from there by `z_offset` microbricks, whole or ending in a
+/// half, saying both; anything else is refused before a file is written.
+#[test]
+fn save_world_sets_the_world_on_the_ground_and_raises_it_by_its_z_offset() {
+    use brdb::IntoReader;
+    let mut state = State::new();
+    state.refresh(|| 0.0);
+    // the floor of the lowest brick of a world's file, in game units
+    let lowest = |path: &str| {
+        let file = brdb::Brdb::open(path).unwrap().into_reader();
+        let data = file.read_global_data().unwrap();
+        let mut low = i32::MAX;
+        for chunk in file.brick_chunk_index(1).unwrap() {
+            for b in file.brick_chunk_soa(1, chunk.index).unwrap().iter_bricks(chunk.index, data.clone()) {
+                low = low.min(b.unwrap().local_bounds().0.z);
+            }
+        }
+        low
+    };
+    let (bricks, forms) = state.copied();
+    let ground = crate::world::on_ground(&bricks, &forms).unwrap();
+    let on: Value = serde_json::from_str(&apply(&mut state, "save_world", &json!({ "name": "MCP ground" }), || 0.0).unwrap()).unwrap();
+    assert_eq!((on["z_offset"].as_f64(), on["raised"].as_f64()), (Some(0.0), Some(f64::from(ground) / 2.0)), "{on}");
+    assert_eq!(lowest(on["saved"].as_str().unwrap()), 0);
+    let up: Value = serde_json::from_str(&apply(&mut state, "save_world", &json!({ "name": "MCP raised", "z_offset": 2.5 }), || 0.0).unwrap()).unwrap();
+    assert_eq!((up["z_offset"].as_f64(), up["raised"].as_f64()), (Some(2.5), Some(f64::from(ground) / 2.0 + 2.5)), "{up}");
+    assert_eq!(lowest(up["saved"].as_str().unwrap()), 5);
+    let down: Value = serde_json::from_str(&apply(&mut state, "save_world", &json!({ "name": "MCP sunk", "z_offset": -3 }), || 0.0).unwrap()).unwrap();
+    assert_eq!(lowest(down["saved"].as_str().unwrap()), -6);
+    for wrong in [json!(2.25), json!("2"), json!(1e9), json!(true)] {
+        let said = apply(&mut state, "save_world", &json!({ "name": "MCP wrong", "z_offset": wrong }), || 0.0).unwrap_err();
+        assert!(said.contains("z_offset"), "{wrong}: {said}");
+    }
+    let folder = crate::world::folder().unwrap().path;
+    assert!(!folder.join("MCP wrong.brdb").exists());
+    for saved in [&on, &up, &down] {
+        let _ = std::fs::remove_file(saved["saved"].as_str().unwrap());
+    }
+}

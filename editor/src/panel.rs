@@ -375,8 +375,9 @@ pub struct Asked {
     /// put the workspace on the clipboard as a .brz file
     pub copy: bool,
     /// save what Copy would copy as a world of this name in the game's
-    /// worlds folder, replacing one there if true (see `panel::world`)
-    pub world: Option<(String, bool)>,
+    /// worlds folder, replacing one there if true, every brick raised by
+    /// the game units given (the Z offset: see `panel::world`)
+    pub world: Option<(String, bool, i32)>,
     /// search for the best fit near the current settings
     pub best: bool,
     /// put the form back on the world's grid
@@ -667,6 +668,14 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if helped(ui, help("tooltips"), |ui| ui.checkbox(&mut state.tooltips, "Tooltips")).changed() {
             if let Err(e) = crate::settings::remember("tooltips", if state.tooltips { "on" } else { "off" }) {
                 eprintln!("brickloft editor: the tooltip switch holds until the program closes but was not kept for next time: {e}. Check that the folder can be written to.");
+            }
+        }
+        // Drawing nothing while the window is not the one in use (see
+        // `rest`), kept on this computer as the tooltip switch is. Not in a
+        // browser page, which the browser holds back in a tab not shown.
+        if cfg!(not(target_arch = "wasm32")) && helped(ui, help("rest_in_background"), |ui| ui.checkbox(&mut state.rest_in_background, "Rest in the background")).changed() {
+            if let Err(e) = crate::settings::remember("rest_in_background", if state.rest_in_background { "on" } else { "off" }) {
+                eprintln!("brickloft editor: \"Rest in the background\" holds until the program closes but was not kept for next time: {e}. Check that the folder can be written to.");
             }
         }
         // which renderer draws the view, and why (see `render::choose`)

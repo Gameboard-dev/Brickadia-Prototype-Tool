@@ -181,7 +181,17 @@ impl Panel {
             ..Default::default()
         };
 
-        self.output = Some(self.egui_context.run_ui(egui_input, callback));
+        let mut output = self.egui_context.run_ui(egui_input, callback);
+        // A frame laid out and not painted (resting in the background, see
+        // `rest`) is never taken: its shapes are passed over, but not its
+        // textures' changes, a glyph added to the font's among them, which
+        // egui gives once. They go before this frame's, in their order.
+        if let Some(untaken) = self.output.take() {
+            let mut textures = untaken.textures_delta;
+            textures.append(std::mem::take(&mut output.textures_delta));
+            output.textures_delta = textures;
+        }
+        self.output = Some(output);
 
         for event in events.iter_mut() {
             if let Event::ModifiersChange { modifiers } = event {

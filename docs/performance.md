@@ -3081,6 +3081,47 @@ port number (74 pixels), OpenGL against Vulkan 1.7 to 4.1% of pixels over
 brush (`lawn86`, two runs each, faces31 `split.py`): from the last build
 to the screen 40.2 and 48.5 ms base, 38.3 and 45.2 after.
 
+## Resting in the background
+
+The user asked on 2026-11-24 whether the graphics card keeps drawing
+while the editor is in the background. It did: the window drew every
+frame at the screen's rate whether it had the focus or not. **Rest in
+the background** (features.md, `editor/src/rest.rs`) stops that. While
+the window is not the one in use, a frame does everything but draw. It
+casts no shadows, draws no scene, paints no panel and shows nothing.
+The frames come fifteen a second by the clock instead of at the
+screen's rate.
+
+Measured on 2026-11-24 at idle90, release, Vulkan, on an RTX 4060 Ti
+(driver 616.56). The editor ran in a visible window of 1280 by 800 on a
+free port. It held a filled sphere of radius 60 (1,585 bricks), and
+each run lasted 15 seconds once the sphere was built. The card's figure
+is the sum of the process's `\GPU Engine(pid_N_*)\Utilization Percentage`
+counters, averaged over one-second samples. The processor's figure is
+the process's processor time over the wall time, in percent of one
+core. "Rested" is the change in `get_workspace`'s `frames_rested` per
+second.
+
+| Window | Setting | Card % (mean, max) | Processor % of a core | Frames rested a second |
+|---|---|---|---|---|
+| in front | off | 11.5, 12.5 | 12.8 | 0 |
+| in front | on | 11.4, 12.3 | 15.0 | 0 |
+| behind another window, not focused | off | 10.9, 12.0 | 9.5 | 0 |
+| behind another window, not focused | on | 0, 0 | 2.1 | 14.8 |
+| minimised | off | 2.7, 4.0 | 8.4 | 0 |
+| minimised | on | 0, 0 | 2.0 | 14.8 |
+
+With the setting off, a window that has lost the focus costs the card
+what one in front does. Even minimised it still draws, at about a
+quarter of the card's time, and the processor's cost barely falls.
+With the setting on, the card does nothing in the background. The
+processor drops to about a sixth: what remains is fifteen wakes a
+second to answer MCP, take in builds and lay the panel out (egui's
+layout runs, its painting does not). In front, the setting changes
+nothing: the two rows for a window in front differ by run-to-run noise.
+The scene was small, so the card's share would be larger with a large
+landscape, and so would the saving.
+
 ## Where it stands (2026-11-22)
 
 268b3ef, release, hidden, 1920 by 1080, paced at 60 a second, the machine

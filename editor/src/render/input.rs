@@ -89,6 +89,8 @@ impl Events {
             viewport: self.viewport,
             device_pixel_ratio: self.device_pixel_ratio as f32,
             numpad: self.numpad.drain(..).collect(),
+            // (the window's loop says, see `window`)
+            background: false,
         }
     }
 

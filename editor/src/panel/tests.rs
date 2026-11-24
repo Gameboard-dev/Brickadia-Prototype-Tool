@@ -512,7 +512,7 @@ fn save_as_world_is_beside_copy_with_its_name_and_file() {
     let mut state = State::new();
     let said = panel_text(&mut state);
     let usual = crate::world::usual_name("", state.form.name());
-    assert!(said.contains("Copy to Clipboard") && said.contains("Save as World") && said.contains("World name"), "{said}");
+    assert!(said.contains("Copy to Clipboard") && said.contains("Save as World") && said.contains("World name") && said.contains("Z offset"), "{said}");
     assert!(said.contains(&format!("Saved as {usual}.brdb")), "{said}");
     // (no note: under a test the worlds go to a folder of the temporary folder, which is no fallback)
     assert!(!said.contains("worlds are saved in"), "{said}");

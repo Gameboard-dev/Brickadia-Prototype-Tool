@@ -149,6 +149,20 @@ pub struct Frame {
     /// Numpad 7 and 9 turn the form, Brickadia's keys (`state::turning`).
     /// Empty in a browser, whose events come through three-d's.
     pub numpad: Vec<three_d::Key>,
+    /// Whether the window is not the one in use, for a frame that may rest
+    /// (see `rest`): always for a hidden editor, which has no window in
+    /// front, and never in a browser.
+    pub background: bool,
+}
+
+/// How a frame ended, for the loop that gives the next (`window`): drawn,
+/// to be shown; rested in the background with nothing drawn (`rest`), the
+/// next to come by the clock; or the editor closing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    Drawn,
+    Rested,
+    Quit,
 }
 
 /// The sets of bricks seen through, drawn after every solid brick, each
@@ -302,6 +316,10 @@ pub trait Renderer {
     fn draw_egui(&mut self, which: Egui, painted: &panel::Painted);
     /// Show the frame (a window's), or end it (a hidden editor's).
     fn present(&mut self);
+    /// End a frame that drew nothing and is not shown, in place of
+    /// [`Renderer::present`] (see `rest`): what the frame gave the card is
+    /// sent, and what was let go is given out again as after a frame drawn.
+    fn rest(&mut self) {}
     /// The card's clock, for `timing`.
     fn clock(&mut self) -> &mut dyn crate::timing::CardClock;
     /// The bricks the card has, and what the scene's pass drew.

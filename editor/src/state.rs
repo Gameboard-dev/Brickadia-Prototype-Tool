@@ -712,6 +712,14 @@ pub struct State {
     /// Whether `--most-plant-bricks` set the ceiling at launch, in place of
     /// the setting kept from an earlier run (said beside the setting).
     pub plant_bricks_by_launch: bool,
+    /// **Rest in the background**: whether a frame draws nothing while the
+    /// window is not the one in use (see `rest`). A setting of this
+    /// computer, kept as the tooltip switch is; off unless it is set, and
+    /// always off in a browser page, which the browser itself holds back.
+    pub rest_in_background: bool,
+    /// How many frames have rested so far, for `get_workspace`: the sign a
+    /// test reads that frames rested and were not drawn.
+    pub frames_rested: u64,
     /// Why Randomize planted fewer than its landscape found room for, with
     /// the landscape it was said of (see `randomize_lawn`). Shown under the
     /// Randomize button while the lawn is still that landscape.
@@ -1334,6 +1342,8 @@ impl State {
             most_plant_bricks: (brickloft_core::grass::land::MOST_PLANTED_BRICKS, "the fixed ceiling a browser page has".into()),
             plant_bricks_own: brickloft_core::grass::land::MOST_PLANTED_BRICKS,
             plant_bricks_by_launch: false,
+            rest_in_background: false,
+            frames_rested: 0,
             river_note: None,
             shore_note: None,
             water_depth_note: None,
