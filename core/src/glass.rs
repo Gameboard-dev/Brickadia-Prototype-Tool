@@ -506,6 +506,16 @@ pub fn face_box(spec: &Spec) -> Option<[i32; 2]> {
     }
 }
 
+/// The faces of a Canvas form that carry a canvas now (see
+/// [`crate::canvas::faces`]): a box's by [`forms::CanvasBox`], and a flat
+/// form's front (its back's own pane is not yet laid).
+pub fn canvas_faces(spec: &Spec) -> Vec<crate::canvas::faces::Face> {
+    match spec.form {
+        Form::Cube => forms::CanvasBox::of(&spec.snapped()).map(|b| b.faces().into_iter().map(|f| f.0).collect()).unwrap_or_default(),
+        _ => vec![crate::canvas::faces::Face::Front],
+    }
+}
+
 /// The subject a stained form is drawn in, from what is asked and how many
 /// microbricks across its face is (`None` where it has no flat face to
 /// carry a picture): a picture asked for on a face large enough for one,
@@ -1423,8 +1433,23 @@ pub mod cathedral;
 pub mod cut;
 pub mod front;
 pub mod jags;
-mod snap;
+use crate::snap;
 pub mod tracery;
+
+/// The cell `c` of a layer laid smooth ([`snap::Snapped`]) as a [`Choice`]
+/// across a depth of `axis` (the outline in the plane `plane_axes(axis)`):
+/// its shape, or an empty one where it is a ramp's (laid as the ramp, see
+/// `forms::windowed`); `None` where it holds nothing. Its samples are not
+/// kept: the cells are laid as they are, and not fitted again.
+fn snapped_choice(s: &snap::Snapped, c: usize, axis: usize) -> Option<Choice> {
+    if s.ramp[c].is_some() {
+        return Some(Choice { mask: 0, bits: None, inside: 0, wrong: 0 });
+    }
+    match s.shape[c] {
+        0 => None,
+        corners => Some(Choice { mask: snap::across(corners, axis), bits: None, inside: 0, wrong: 0 }),
+    }
+}
 mod flower;
 pub mod grisaille;
 pub mod hue;

@@ -1,7 +1,8 @@
 //! A Canvas's picture: generated from a prompt by a local text-to-image
 //! model (the editor's generator, see docs/generator.md) or taken from an
-//! image file dropped or pasted on the window, and turned into bricks cell
-//! by cell (see [`super::pixels`] and [`super::slants`]).
+//! image file dropped or pasted on the window, and turned into patches of
+//! flat colour and then bricks (see [`super::geometrize`] and
+//! [`super::patches`]).
 //!
 //! It began as stained glass's Pictorial family and moved to the Canvas
 //! (the user, 2026-11-23: "It is an image to bricks converter, so it
@@ -30,8 +31,8 @@
 //! 5. Nothing leaves the computer: the generator is a service on this
 //!    computer's loopback (the editor's `generator` module).
 
-use super::pixels::{self, area_mean, encode, Image, Map, Regions};
-use super::slants::{self, Slant};
+use super::patches::{self, Patched};
+use super::pixels::{self, area_mean, encode, Image, Map};
 use crate::glass::stained::Canvas;
 use crate::par::Threads;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -158,11 +159,14 @@ pub struct Source {
     /// the proportions whose least size is being found behind the face
     /// (see [`least_behind`])
     finding: Mutex<Vec<i64>>,
+    /// the longest fit of the picture with shapes made so far, for each
+    /// way of fitting it (see [`patches::fitted`])
+    pub(crate) fits: Mutex<Vec<super::geometrize::Fitted>>,
 }
 
 impl Source {
     pub fn new(png: Vec<u8>, image: Image, design: [i32; 2], span: [i32; 2], made_from: Option<(String, u32)>) -> Source {
-        Source { png, image, design, span, made_from, light: OnceLock::new(), likeness: Mutex::new(Vec::new()), least: Mutex::new(Vec::new()), finding: Mutex::new(Vec::new()) }
+        Source { png, image, design, span, made_from, light: OnceLock::new(), likeness: Mutex::new(Vec::new()), least: Mutex::new(Vec::new()), finding: Mutex::new(Vec::new()), fits: Mutex::new(Vec::new()) }
     }
 
     /// The same picture with its pixels (read from its PNG by the editor).
@@ -282,30 +286,23 @@ pub fn place(source: &Source, canvas: &Canvas) -> Option<Map> {
     Some(Map { origin: [iw / 2.0 - centre[0] * per, ih / 2.0 + centre[1] * per], scale: [per, per] })
 }
 
-/// A face drawn from a picture: its pieces (which piece each cell is in,
-/// and each piece's colour; see [`pixels::regions`]) and where it is cut on
-/// the slant (see [`slants::slants`]).
-#[derive(Clone, Debug, Default)]
-pub struct Face {
-    pub w: usize,
-    pub h: usize,
-    pub regions: Regions,
-    pub slants: Vec<Slant>,
-}
-
-/// The face `canvas` drawn from `source` at Detail `detail`: each cell the
-/// mean of the picture it covers, cells within the Detail's colour
-/// distance joined into pieces, and slopes the picture shows cut on the
-/// slant. The slants' search is shared out over `threads`.
-pub fn paint(source: &Source, canvas: &Canvas, detail: i32, threads: Threads) -> Face {
+/// The face `canvas` drawn from `source` at Detail `detail`: the picture
+/// fitted with as many flat-colour shapes as the Detail asks
+/// ([`patches::shapes_for`]), the fit's workers shared out over
+/// `threads`, and its patches laid on the cells ([`patches::lay`]). A
+/// picture that cannot be fitted (see [`super::geometrize::Bitmap::check`])
+/// leaves the face blank, and says so.
+pub fn paint(source: &Source, canvas: &Canvas, detail: i32, threads: Threads) -> Patched {
     let (w, h) = (canvas.w, canvas.h);
-    let Some(map) = place(source, canvas) else { return Face { w, h, regions: pixels::regions(w, h, &canvas.inside, &vec![[0.0; 3]; w * h], 0.0), slants: Vec::new() } };
-    let (iw, ih) = (source.image.w, source.image.h);
-    let light = source.light();
-    let cells = pixels::cells(light, iw, ih, map, canvas);
-    let regions = pixels::regions(w, h, &canvas.inside, &cells, pixels::joined_within(detail));
-    let slants = slants::slants(w, h, &canvas.inside, &regions, |x, y| pixels::pixel(light, iw, ih, map.pixel(x, y)), threads);
-    Face { w, h, regions, slants }
+    let blank = || Patched { w, h, tone: canvas.inside.iter().map(|&i| if i { 0 } else { patches::NONE }).collect(), colours: vec![super::BLANK], cuts: Vec::new() };
+    let Some(map) = place(source, canvas) else { return blank() };
+    let Some(fit) = patches::fitted(source, patches::shapes_for(detail), threads) else { return blank() };
+    // (a place in cells to the fitted picture's pixels: through the picture's own pixels, then shrunk as it was fitted)
+    let (kx, ky) = (fit.w as f64 / source.image.w as f64, fit.h as f64 / source.image.h as f64);
+    patches::lay(&fit, canvas, |p| {
+        let q = map.pixel(p[0], p[1]);
+        [q[0] * kx, q[1] * ky]
+    })
 }
 
 /// How alike a face of `face` cells is to its picture, laid in

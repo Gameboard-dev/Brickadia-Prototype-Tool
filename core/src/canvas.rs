@@ -41,9 +41,11 @@ use crate::spec::{Form, Spec};
 
 mod settings;
 pub use settings::{Canvas, CanvasTable};
+pub mod faces;
+pub mod geometrize;
+pub mod patches;
 pub mod picture;
 pub mod pixels;
-pub mod slants;
 
 /// The colour of a Canvas with no picture yet: a primed canvas's
 /// off-white, so that the face shows where the picture will go.

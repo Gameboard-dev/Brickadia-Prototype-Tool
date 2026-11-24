@@ -8,23 +8,28 @@ settings! {
     /// as a Canvas starts: Detail 16, and opaque.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Canvas, table CanvasTable, new is "for a canvas the editor starts" {
-        /// How much of the picture's colour the faces keep (see
-        /// [`super::pixels::joined_within`]): at the top, every cell its own
-        /// colour, the mean of the picture it covers; each step down joins
-        /// neighbouring cells a hundredth further apart in Oklab into one
-        /// piece of their mean colour. The user asked for it (2026-11-23: "It
-        /// should have a sensitivity slider"), with higher meaning finer ("the
-        /// highest detail level ... should basically be the maximum fidelity
-        /// representation of the colours and contours in the input image"),
-        /// and named it Detail. It starts at 16, joining only colours under
-        /// 0.04 apart, twice the least difference the eye sees: faithful
-        /// first, with a photograph's grain and a generated picture's soft
-        /// shading joined (see docs/features.md for the pictures it was
-        /// chosen from).
-        detail: whole(0, super::pixels::MOST_DETAIL) = 16 => {
+        /// How many flat-colour shapes the picture is fitted with (see
+        /// [`super::patches::shapes_for`]): 20 at 0 and a quarter more each
+        /// step, 1730 at 20. The user asked for a Detail slider (2026-11-23),
+        /// higher meaning finer; with the picture fitted with shapes
+        /// (2026-11-24), low gives bold large patches and high fine ones.
+        /// The default was chosen from the pictures of
+        /// brickloft-notes/canvas101 (see docs/features.md).
+        detail: whole(0, super::pixels::MOST_DETAIL) = 12 => {
             label: "Detail",
-            help: "How finely the picture's colours are kept, 0 to 20. Higher keeps finer differences in colour; at the top every cell keeps its own colour, the mean of the picture it covers. Lower joins neighbouring cells of near colours into fewer, larger pieces of one colour. A larger face keeps more of the picture: each cell covers less of it.",
-            mcp: "how finely the picture's colours are kept: at 20 every cell keeps its own colour (the mean of the picture it covers), and each step down joins neighbouring cells whose colours are a hundredth further apart (in Oklab, a measure of how different two colours look) into one piece of their mean colour, up to 0.2 apart at 0",
+            help: "How many flat-colour shapes the picture is made of, 0 to 20: 20 shapes at 0, a quarter more each step, about 1700 at 20. Low gives bold, large patches of colour; high gives finer ones that follow the picture more closely and take longer to make the first time.",
+            mcp: "how many flat-colour shapes the picture is fitted with before it is laid in bricks: 20 at 0 and a quarter more each step (about 290 at 12, 1730 at 20); low gives bold large patches, high fine ones",
+        }
+        /// One picture for each face, where on (the user, 2026-11-24: "This
+        /// could be a mode which lets you assign a different canvas image per
+        /// face"): each face listed by the panel is given its own picture,
+        /// kept while the face is gone in case it comes back. A face not yet
+        /// given its own shows the form's picture. Off, every face shows the
+        /// form's picture.
+        per_face: flag = false => {
+            label: "One picture per face",
+            help: "Give each flat face its own picture. The faces the form has now are listed below; choose one, then generate a picture or drop a file for it. A face that grows too small to carry a picture keeps its picture for when it comes back. A face given none shows the form's picture.",
+            mcp: "whether each flat face has its own picture (see get_workspace's canvas_picture faces, and open_canvas_image's face); a face given none shows the form's picture",
         }
         /// How see-through the picture is: 0 opaque, the picture's bricks
         /// plain bricks of its colours, and 1 to 10 the game's steps of glass

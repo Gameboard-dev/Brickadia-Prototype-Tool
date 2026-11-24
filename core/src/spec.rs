@@ -195,6 +195,11 @@ pub struct Spec {
     /// it (see [`crate::canvas::picture`]). Kept when the Canvas is taken
     /// off, so that choosing it again brings the picture back.
     pub picture: crate::canvas::picture::Picture,
+    /// Each face's own picture, where the Canvas has one a face
+    /// (`Canvas::per_face`, see [`crate::canvas::faces`]): kept, with the
+    /// face's name, while the face is too small to carry it, so that it
+    /// comes back with the face, and saved with the form.
+    pub face_pictures: Vec<(crate::canvas::faces::Face, crate::canvas::picture::Picture)>,
     /// Whether the form is joined to the other forms on its grid, and how
     /// far the fillet where they meet reaches along each of them, in cells:
     /// `Some(0.0)` is a plain union with a sharp crease, `None` a form that
@@ -292,6 +297,7 @@ impl Default for Spec {
             glass: None,
             canvas: None,
             picture: Default::default(),
+            face_pictures: Vec::new(),
             blend: None,
             carve: false,
             hedge: false,

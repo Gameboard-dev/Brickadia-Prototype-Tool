@@ -57,6 +57,7 @@ pub mod report;
 pub mod sdf;
 pub mod settings;
 pub mod shapes;
+pub mod snap;
 pub mod special;
 pub mod spec;
 pub mod studded;

@@ -50,6 +50,9 @@ use super::*;
 /// and the edges stay frame, as in plain glass. Each face draws its picture
 /// from a seed of its own, so the box shows six and not one six times.
 pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> {
+    if painting(spec).is_some() {
+        return canvas_cube(spec, threads);
+    }
     let middle = *spec.points.first()?;
     let sides = crate::spec::cube_sides(spec, middle);
     let mut len = sides.map(|(lo, hi)| (hi - lo) as i32);
@@ -89,10 +92,6 @@ pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> 
             let (w, h) = (n[a], n[b]);
             let opening = (len[a] - 2 * edge).min(len[b] - 2 * edge);
             let inside: Vec<bool> = (0..w * h).map(|i| { let (u, v) = ((i % w) as i32, (i / w) as i32); u >= edge && v >= edge && u < len[a] - edge && v < len[b] - edge }).collect();
-            // (a Canvas: each cell its picture's colour, see `Tinted`; each face cut on the slant once the box is laid, below)
-            if let Some(drawn) = painting(spec) {
-                return Some(Drawing::Tinted(Tinted::drawn(drawn, &stained::Canvas { w, h, inside, outline: stained::Outline::Square, size: opening, orders: 1 }, threads)));
-            }
             let subject = subject_for(glass, Some(opening));
             let stripes = stripes_of(spec).filter(|_| subject == Subject::Geometric);
             if !stained::PICTURES.contains(&subject) && stripes.is_none() {
@@ -113,20 +112,7 @@ pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> 
         })
     });
     let mut laid = Laid::new(min, n, spec.most_cells)?;
-    // (the tones of the faces drawn from a picture, one after another: each face's first tone)
-    let mut first_tone = [[0u32; 2]; 3];
-    for k in 0..3 {
-        for side in 0..2 {
-            if let Some(Drawing::Tinted(t)) = &pictures[k][side] {
-                if laid.tone.is_empty() {
-                    laid.tone = vec![NO_TONE; laid.shape.len()];
-                }
-                first_tone[k][side] = laid.tints.len() as u32;
-                laid.tints.extend(&t.colours);
-            }
-        }
-    }
-    for (seed, groups) in pictures.iter().flatten().flatten().filter_map(|drawing| if let Drawing::Pieces(picture, _) = drawing { picture.groups.as_ref() } else { None }) {
+    for (seed, groups) in pictures.iter().flatten().flatten().filter_map(|Drawing::Pieces(picture, _)| picture.groups.as_ref()) {
         laid.hues.groups(*seed, groups);
     }
     for z in 0..n[2] {
@@ -152,27 +138,12 @@ pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> 
                 };
                 // (a stained face with a picture: lead or a colour of glass by the picture)
                 let side = face.map_or(0, |k| (rooms && o[k] >= len[k] / 2) as usize);
-                if let Some(drawing) = face.and_then(|k| pictures[k][side].as_ref()) {
+                if let Some(Drawing::Pieces(picture, lead)) = face.and_then(|k| pictures[k][side].as_ref()) {
                     let k = face.unwrap_or(through);
                     let (a, b) = plane_axes(k);
-                    let colour = match drawing {
-                        Drawing::Pieces(picture, lead) => picture.colour_at(at[a], at[b]).filter(|_| !lead[at[a] + n[a] * at[b]]).map(|_| (picture.tint_at(at[a], at[b]), NO_TONE)),
-                        Drawing::Tinted(t) => Some(t.tone[at[a] + n[a] * at[b]]).filter(|&tone| tone != NO_TONE).map(|tone| ((TINTED, hue::Hue::Fixed), first_tone[k][side] + tone)),
-                    };
-                    // (a Canvas's picture is one pane, a slice, at the middle of the wall (of an even one, the nearer
-                    // its outer face) or of the one window through, from its low face: `inward` is the same either
-                    // side of a window's middle, and would give an even depth's picture two slices)
-                    let in_glass = match drawing {
-                        Drawing::Tinted(_) => (if rooms { inward[k] } else { o[k] }) == (depth - 1) / 2,
-                        Drawing::Pieces(..) => sheet(depth).contains(&inward[k]),
-                    };
+                    let colour = picture.colour_at(at[a], at[b]).filter(|_| !lead[at[a] + n[a] * at[b]]).map(|_| picture.tint_at(at[a], at[b]));
                     match colour {
-                        Some((tint, tone)) if in_glass => {
-                            laid.put_hued(index, Choice::WHOLE, tint);
-                            if tone != NO_TONE {
-                                laid.tone[index] = tone;
-                            }
-                        }
+                        Some(tint) if sheet(depth).contains(&inward[k]) => laid.put_hued(index, Choice::WHOLE, tint),
                         Some(_) => {}
                         None => laid.put(index, Choice::WHOLE, FRAME),
                     }
@@ -200,15 +171,133 @@ pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> 
             }
         }
     }
-    // (each face drawn from a picture cut on the slant where its picture shows a slope, as a flat window's is, in
-    // its pane: the slice above, counted from the face outwards, so the far face's is counted back from the box's
-    // far side)
+    Some(laid)
+}
+
+/// How a Canvas box is laid (see [`crate::canvas::faces`]): its low corner
+/// and lengths, which of its sides (across each axis, low and high) have a
+/// canvas, how deep each axis's two sides are (a canvas's [`faces::SKIN`],
+/// a plain side's one cell), and each axis's two panes, counted from its
+/// low side.
+pub(crate) struct CanvasBox {
+    pub(crate) min: [i32; 3],
+    pub(crate) len: [i32; 3],
+    pub(crate) has: [[bool; 2]; 3],
+    pub(crate) skin: [i32; 3],
+    pub(crate) pane: [[i32; 2]; 3],
+}
+
+use crate::canvas::faces::{self, Face};
+
+impl CanvasBox {
+    /// `spec`'s box. A side has a canvas where its opening inside a rim
+    /// [`faces::SKIN`] wide is [`faces::LEAST_FACE`] each way; the sides
+    /// across the shortest length always do (as the one window through it
+    /// did before), the far one where the depth has room for a pane of its
+    /// own. A box less than [`LEAST_WINDOW`] through is built a cell deeper
+    /// each side, as a window is.
+    pub(crate) fn of(spec: &Spec) -> Option<CanvasBox> {
+        let middle = *spec.points.first()?;
+        let sides = crate::spec::cube_sides(spec, middle);
+        let mut len = sides.map(|(lo, hi)| (hi - lo) as i32);
+        let mut min = sides.map(|(lo, _)| lo as i32);
+        let through = (0..3).rev().min_by_key(|&k| len[k]).unwrap_or(2);
+        if len[through] < LEAST_WINDOW {
+            min[through] -= 1;
+            len[through] += 2;
+        }
+        let mut has = [[false; 2]; 3];
+        let mut pane = [[0; 2]; 3];
+        for k in 0..3 {
+            let (a, b) = plane_axes(k);
+            let (front, back) = faces::panes(len[k]);
+            pane[k] = [front, back];
+            has[k][0] = k == through || len[a].min(len[b]) >= 2 * faces::SKIN + faces::LEAST_FACE;
+            has[k][1] = has[k][0] && back != front;
+        }
+        let skin = std::array::from_fn(|k| if has[k][0] { faces::SKIN } else { 1 });
+        Some(CanvasBox { min, len, has, skin, pane })
+    }
+
+    /// The faces with a canvas, each with its axis and side.
+    pub(crate) fn faces(&self) -> Vec<(Face, usize, usize)> {
+        (0..3).flat_map(|k| (0..2).filter(move |&s| self.has[k][s]).map(move |s| (Face::of_box(k, s), k, s))).collect()
+    }
+
+    /// Whether the cell `o` (from the low corner) is in a side across `k`.
+    fn in_side(&self, k: usize, o: [i32; 3]) -> bool {
+        o[k] < self.skin[k] || self.len[k] - 1 - o[k] < self.skin[k]
+    }
+
+    /// The opening of the sides across `k`, in their plane: the cells in no
+    /// other axis's sides.
+    pub(crate) fn opening(&self, k: usize) -> [i32; 2] {
+        let (a, b) = plane_axes(k);
+        [self.len[a] - 2 * self.skin[a], self.len[b] - 2 * self.skin[b]]
+    }
+}
+
+/// A box laid as a Canvas (see [`crate::canvas::faces`]): each side with a
+/// canvas a rim of frame [`faces::SKIN`] wide and deep round its picture,
+/// which lies [`faces::INSET`] in from the face, the frame standing proud
+/// of it, the space before it open and the box's inside empty; each other
+/// side a skin of frame a cell deep; the edges and corners frame. A box
+/// whose shortest length has room for one pane only has one, seen from
+/// both sides. Each picture is drawn the right way round from outside its
+/// face ([`Face::mirrored`]) and cut on the slant in its pane.
+fn canvas_cube(spec: &Spec, threads: Threads) -> Option<Laid> {
+    let b = CanvasBox::of(spec)?;
+    let n = b.len.map(|l| l.max(0) as usize);
+    let mut laid = Laid::new(b.min, n, spec.most_cells)?;
+    laid.tone = vec![NO_TONE; laid.shape.len()];
+    // (each face's picture, and its first tone among the box's)
+    let mut drawn: [[Option<(Tinted, u32)>; 2]; 3] = Default::default();
+    for (face, k, s) in b.faces() {
+        let (u, v) = plane_axes(k);
+        let (w, h) = (n[u], n[v]);
+        let inside: Vec<bool> = (0..w * h).map(|i| { let (x, y) = ((i % w) as i32, (i / w) as i32); x >= b.skin[u] && y >= b.skin[v] && x < b.len[u] - b.skin[u] && y < b.len[v] - b.skin[v] }).collect();
+        let opening = b.opening(k);
+        let t = Tinted::drawn(spec, face, &stained::Canvas { w, h, inside, outline: stained::Outline::Square, size: opening[0].min(opening[1]), orders: 1 }, threads);
+        let first = laid.tints.len() as u32;
+        laid.tints.extend(&t.colours);
+        drawn[k][s] = Some((t, first));
+    }
+    for z in 0..n[2] {
+        for y in 0..n[1] {
+            for x in 0..n[0] {
+                let at = [x, y, z];
+                let o = at.map(|v| v as i32);
+                let mut axes = (0..3).filter(|&k| b.in_side(k, o));
+                let (Some(k), None) = (axes.next(), axes.next()) else {
+                    // (inside the box, empty; in the sides of two axes or three, an edge or a corner, frame)
+                    if (0..3).any(|k| b.in_side(k, o)) {
+                        let index = laid.index(at);
+                        laid.put(index, Choice::WHOLE, FRAME);
+                    }
+                    continue;
+                };
+                let index = laid.index(at);
+                if !b.has[k][0] {
+                    laid.put(index, Choice::WHOLE, FRAME);
+                    continue;
+                }
+                // (the front's pane, or the back's; any other cell of a side with a canvas is open, before or behind it)
+                let side = if o[k] == b.pane[k][0] { 0 } else if b.has[k][1] && o[k] == b.pane[k][1] { 1 } else { continue };
+                let Some((t, first)) = &drawn[k][side] else { continue };
+                let (u, v) = plane_axes(k);
+                let tone = t.tone[at[u] + n[u] * at[v]];
+                if tone != NO_TONE {
+                    laid.put_hued(index, Choice::WHOLE, (TINTED, hue::Hue::Fixed));
+                    laid.tone[index] = first + tone;
+                }
+            }
+        }
+    }
     for k in 0..3 {
-        for side in 0..2 {
-            let Some(Drawing::Tinted(t)) = &pictures[k][side] else { continue };
-            let depth = if rooms { wall } else { len[through] };
-            let pane = (depth - 1) / 2;
-            t.cut(&mut laid, k, first_tone[k][side], (if side == 1 { len[k] - 1 - pane } else { pane }) as usize);
+        for s in 0..2 {
+            if let Some((t, first)) = &drawn[k][s] {
+                t.cut(&mut laid, k, *first, b.pane[k][s] as usize);
+            }
         }
     }
     Some(laid)
@@ -607,7 +696,7 @@ fn windowed_cells(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec3) ->
     let smooth: Vec<snap::Snapped> = ridge.map_or_else(Vec::new, |r| (1..=n).map(|k| snap::Snapped::of(nu, nv, |x, y| r.picture.dark(x - r.at[0] as f64, y - r.at[1] as f64).map_or(1.0, |d| d + 0.5 * (k - 1) as f64), |c| r.face[c])).collect());
     let under = ridge.zip(smooth.first()).map(|(r, first)| r.under(first));
     let decide = |i: usize, cell: &Cell| {
-        let layer = ridge.zip(under.as_ref()).filter(|(r, _)| r.face[i]).map(|(_, under)| (smooth.iter().map(|s| s.choice(i, axis)).collect::<Vec<_>>(), under[i]));
+        let layer = ridge.zip(under.as_ref()).filter(|(r, _)| r.face[i]).map(|(_, under)| (smooth.iter().map(|s| snapped_choice(s, i, axis)).collect::<Vec<_>>(), under[i]));
         (roles.tint[i], cell.against(wall, faces), layer)
     };
     // (in a slice that stands proud of the glass, a cell that is not frame is empty)
@@ -658,68 +747,66 @@ pub(crate) fn orders(depth: i32) -> u32 {
 /// not its glass.
 pub(super) const NO_TONE: u32 = u32::MAX;
 
-/// A Canvas's face as the layout draws it (see [`crate::canvas`]): its
-/// picture, where it has one yet, and its Detail; `None` for a form that is
+/// A Canvas as the layout draws it (see [`crate::canvas`]): the form, whose
+/// faces' pictures and Detail it is drawn from; `None` for a form that is
 /// no Canvas, whose faces are glass.
-pub(super) type Painting<'a> = Option<(Option<&'a crate::canvas::picture::Source>, i32)>;
+pub(super) type Painting<'a> = Option<&'a Spec>;
 
 /// `spec`'s [`Painting`].
 pub(super) fn painting(spec: &Spec) -> Painting<'_> {
-    spec.canvas.map(|canvas| (spec.picture.drawable(), canvas.detail))
+    spec.canvas.map(|_| spec)
 }
 
 /// What a stained face is drawn as, on a box's face: pieces with lead
-/// round each (its picture and its cells of lead), or glass drawn from a
-/// picture (see [`Tinted`]).
+/// round each (its picture and its cells of lead). A Canvas box is laid by
+/// `canvas_cube`.
 pub(super) enum Drawing {
     Pieces(stained::Picture, Vec<bool>),
-    Tinted(Tinted),
 }
 
 /// A face drawn from a picture, as it is laid: each cell's tone (its
-/// piece, [`NO_TONE`] outside the face), each tone's colour, and the
-/// slants, each with the tones of its two sides (see [`crate::canvas::slants`]).
-/// Its glass is [`TINTED`], one part, and each brick of it its tone's
-/// colour (`Built::tints`): a picture's colours are its own, as many as it
-/// has, and not a palette's.
+/// patch, [`NO_TONE`] outside the face), each tone's colour, and the cuts
+/// between patches, each with the tones of its two sides (see
+/// [`crate::canvas::patches`]). Its glass is [`TINTED`], one part, and
+/// each brick of it its tone's colour (`Built::tints`): a picture's
+/// colours are its own, as many as it has, and not a palette's.
 pub(super) struct Tinted {
     w: usize,
     pub(super) tone: Vec<u32>,
     pub(super) colours: Vec<[u8; 3]>,
-    slants: Vec<(crate::canvas::slants::Slant, [u32; 2])>,
+    cuts: Vec<crate::snap::Cut>,
 }
 
 impl Tinted {
-    /// A Canvas's face on `canvas`: drawn from its picture at its Detail
-    /// (see [`crate::canvas::picture::paint`]), or blank, one tone of
-    /// [`crate::canvas::BLANK`], before it has one.
-    pub(super) fn drawn((source, detail): (Option<&crate::canvas::picture::Source>, i32), canvas: &stained::Canvas, threads: Threads) -> Tinted {
-        match source {
-            Some(source) => Tinted::of(crate::canvas::picture::paint(source, canvas, detail, threads)),
-            None => Tinted { w: canvas.w, tone: canvas.inside.iter().map(|&i| if i { 0 } else { NO_TONE }).collect(), colours: vec![crate::canvas::BLANK], slants: Vec::new() },
+    /// The face `face` of the Canvas `spec`, laid on `canvas`: drawn from
+    /// its picture ([`crate::canvas::faces::source_of`]) at the Canvas's
+    /// Detail (see [`crate::canvas::picture::paint`]), or blank, one tone
+    /// of [`crate::canvas::BLANK`], before it has one. A face that reads
+    /// mirrored in its plane ([`Face::mirrored`]) is drawn on the canvas
+    /// mirrored and then turned back, so that it reads the right way round
+    /// from outside.
+    pub(super) fn drawn(spec: &Spec, face: Face, canvas: &stained::Canvas, threads: Threads) -> Tinted {
+        let detail = spec.canvas.map_or(crate::canvas::Canvas::DEFAULT.detail, |c| c.detail);
+        let (w, h) = (canvas.w, canvas.h);
+        let flip = |inside: &[bool]| -> Vec<bool> { (0..w * h).map(|i| inside[(w - 1 - i % w) + w * (i / w)]).collect() };
+        let mirrored = face.mirrored();
+        let on = stained::Canvas { w, h, inside: if mirrored { flip(&canvas.inside) } else { canvas.inside.clone() }, outline: canvas.outline, size: canvas.size, orders: canvas.orders };
+        let t = match crate::canvas::faces::source_of(spec, face) {
+            Some(source) => Tinted::of(crate::canvas::picture::paint(source, &on, detail, threads)),
+            None => Tinted { w, tone: on.inside.iter().map(|&i| if i { 0 } else { NO_TONE }).collect(), colours: vec![crate::canvas::BLANK], cuts: Vec::new() },
+        };
+        if !mirrored {
+            return t;
         }
+        // (turned back across: each cell to its mirror image, each cut's box with it and its corner across)
+        let tone = (0..w * h).map(|i| t.tone[(w - 1 - i % w) + w * (i / w)]).collect();
+        let cuts = t.cuts.iter().map(|c| crate::snap::Cut { low: [w - c.low[0] - c.ext[0], c.low[1]], corner: c.corner ^ 1, ..*c }).collect();
+        Tinted { w, tone, colours: t.colours, cuts }
     }
 
-    /// The tones of a face drawn from a picture: a tone a piece, and one
-    /// more for each side of a slant of its own colour.
-    pub(super) fn of(face: crate::canvas::picture::Face) -> Tinted {
-        use crate::canvas::slants::Side;
-        let mut colours: Vec<[u8; 3]> = (0..face.regions.light.len() as u32).map(|r| face.regions.srgb(r)).collect();
-        let slants = face
-            .slants
-            .iter()
-            .map(|s| {
-                let tones = s.sides.map(|side| match side {
-                    Side::Piece(r) => r,
-                    Side::Own(c) => {
-                        colours.push(c.map(crate::canvas::pixels::encode));
-                        colours.len() as u32 - 1
-                    }
-                });
-                (*s, tones)
-            })
-            .collect();
-        Tinted { w: face.w, tone: face.regions.of, colours, slants }
+    /// A face's patches as tones: a tone a patch present on the face.
+    pub(super) fn of(face: crate::canvas::patches::Patched) -> Tinted {
+        Tinted { w: face.w, tone: face.tone, colours: face.colours, cuts: face.cuts }
     }
 
     /// Give the glass of `laid` (a flat outline pushed through its depth
@@ -749,12 +836,12 @@ impl Tinted {
         self.cut(laid, axis, base, pane);
     }
 
-    /// Cut the slants of a face whose picture is the slice `pane` across
+    /// Lay the cuts of a face whose picture is the slice `pane` across
     /// `axis` (its tones from `base` on in `laid.tints`): for a flat window
-    /// and for each face of a box alike. Each run of cells of a slant, whole
-    /// cubes of the picture, is laid as two ramps stretched along the run,
-    /// both in the pane and filling the run's box between them, each the
-    /// triangle of the run on its side of the cut. The face stays flush:
+    /// and for each face of a box alike. Each cut's cells (one, or a run),
+    /// whole cubes of the picture, are laid as two ramps stretched over the
+    /// box of them, both in the pane and filling the box between them, each
+    /// its patch's triangle of the box (see [`crate::snap::patches`]). The face stays flush:
     /// nothing stands proud of the pane or is set back from it. The user,
     /// 2026-11-24, of the ramps pixel80 laid one in the pane and the other
     /// in the slice in front: "I am seeing single ramps, often in a line,
@@ -778,11 +865,12 @@ impl Tinted {
             let (cu, cv) = ((corner & 1) as usize, (corner >> 1 & 1) as usize);
             (0..8u8).filter(|b| (*b as usize >> ua & 1) != cu && (*b as usize >> va & 1) != cv).fold(CUBE, |m, b| m & !(1 << b))
         };
-        for (slant, tones) in &self.slants {
+        for cut in &self.cuts {
+            let tones = cut.sides;
             if tones[0] == tones[1] {
                 continue;
             }
-            let cells: Vec<(usize, usize)> = (0..slant.ext[1]).flat_map(|j| (0..slant.ext[0]).map(move |i| (slant.min[0] + i, slant.min[1] + j))).collect();
+            let cells: Vec<(usize, usize)> = (0..cut.ext[1]).flat_map(|j| (0..cut.ext[0]).map(move |i| (cut.low[0] + i, cut.low[1] + j))).collect();
             let whole = cells.iter().all(|&(u, v)| {
                 let k = index(laid, u, v);
                 laid.shape[k] == CUBE && laid.part[k] == TINTED && laid.sampled.binary_search_by_key(&k, |s| s.0).is_err()
@@ -795,9 +883,9 @@ impl Tinted {
                 (laid.shape[k], laid.tone[k]) = (0, NO_TONE);
             }
             let (mut min, mut ext) = ([0i32; 3], [0i32; 3]);
-            (min[ua], min[va], min[axis]) = (slant.min[0] as i32, slant.min[1] as i32, pane as i32);
-            (ext[ua], ext[va], ext[axis]) = (slant.ext[0] as i32, slant.ext[1] as i32, 1);
-            for (side, corner) in [slant.corner, slant.corner ^ 3].into_iter().enumerate() {
+            (min[ua], min[va], min[axis]) = (cut.low[0] as i32, cut.low[1] as i32, pane as i32);
+            (ext[ua], ext[va], ext[axis]) = (cut.ext[0] as i32, cut.ext[1] as i32, 1);
+            for (side, corner) in [cut.corner, cut.corner ^ 3].into_iter().enumerate() {
                 laid.made.push((CellBrick { mask: wedge(corner), special: crate::shapes::Special::NONE, min, ext }, base + tones[side]));
             }
         }
@@ -986,7 +1074,8 @@ pub(super) fn stained_roles(glass: Glass, (painting, threads): (Painting, Thread
     let inside: Vec<bool> = (0..nu * nv).map(|i| face(middle(i))).collect();
     if let Some(drawn) = painting {
         let tint = inside.iter().map(|&i| fixed(if i { TINTED } else { FRAME })).collect();
-        let tinted = Tinted::drawn(drawn, &stained::Canvas { w: nu, h: nv, inside, outline, size, orders: orders(flat.depth) }, threads);
+        // (the front alone so far: a second pane for the back, at `faces::panes`, is not yet laid; see canvas101/handoff.md)
+        let tinted = Tinted::drawn(drawn, Face::Front, &stained::Canvas { w: nu, h: nv, inside, outline, size, orders: orders(flat.depth) }, threads);
         return Roles { tint, ridge: None, groups: None, tinted: Some(tinted) };
     }
     let picture = if stained::PICTURES.contains(&subject) {
