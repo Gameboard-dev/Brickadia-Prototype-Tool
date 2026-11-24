@@ -1067,11 +1067,11 @@ the colours are your own. How stained glass is laid is in
 | The form | Stained glass |
 |---|---|
 | a round window (a filled circle), an arched window (a filled arch), a spline's filled outline, a box's face | a **picture** where the face is at least 24 microbricks across in its shorter direction; smaller, coloured pieces |
-| a round window too small for a picture | rings and spokes about a boss, each ring's pieces in two colours in turn |
+| a round window too small for a picture, or Geometric asked | a grid of quarries cut by the circle, coloured as their own mirror image (it was rings and spokes, a rose window's layout, until the user had that removed on 2026-11-24: Cathedral draws a real rose window) |
 | a box's face too small for a picture | square quarries in a lead grid |
 | an arched window or an outline too small for a picture | a grid of quarries, coloured as their own mirror image |
 | a greenhouse, a spline's band | stripes along the curve to start; or across it; or random pieces three times as long round the curve as along the depth, so that the colour changes come mostly where the surface is straight and the curve stays smooth |
-| a ring | its one or more rings of pieces, in two colours in turn |
+| a ring | a grid of quarries cut by the ring, coloured as their own mirror image |
 | a sphere or a dome | the plain geodesic frame and panes, each pane one colour |
 
 The subjects are of two families. **Abstract** subjects are drawn by
@@ -1081,7 +1081,7 @@ random or striped; and **Rose**, the original rose flower (see below).
 **Pictorial** subjects are pictures of things: for now **Floral**, a rose
 of compartments (in a tall window at the head over a stem and leaves),
 which generated pictures are to replace. A picture's parts are coloured
-in the **Period**'s shares and cut into pieces as real glass is: pieces
+in the shares of real windows and cut into pieces as real glass is: pieces
 about the **Piece size**, twice as long as wide, lying along the drawing,
 with lead along every edge between two pieces, so that every change of
 colour is on a lead line. On a box each face has a picture of its own.
@@ -1104,8 +1104,7 @@ different window. The rose is exactly its own mirror image and the same
 copy after copy round; pieces that are copies of each other share a
 colour (or two colours in turn round a ring), and parts side by side are
 apart. It is led by deep blue and violet, with ruby, gold and emerald for
-its figures, in each Period's shares for a rose (the 13th century blue
-and violet first, the 15th paler). Its tracery is drawn as lines a lead
+its figures. Its tracery is drawn as lines a lead
 wide, so that the glass leads the window (about a quarter to a third of a
 round window's face is lead and stone); a foil's cusps are glass. A
 light is one lancet; a larger one has a roundel in its head over a
@@ -1145,7 +1144,7 @@ the line says so.
 about a gold middle on clear glass, a band of ruby and gold medallions
 round it, in a tall window at the head over a stem and leaves, and gold
 flowers in a box's corners, on a blue ground cut in pieces of every
-shape. It is in its own colours, so the panel shows no Period for it.
+shape. It is in its own colours, so Colours doesn't change it.
 
 | Setting | What it does |
 |---|---|
@@ -1154,22 +1153,21 @@ shape. It is in its own colours, so the panel shows no Period for it.
 | **Subject** | Abstract: **Any** (the usual: Cathedral or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Cathedral**, **Geometric** (coloured pieces), **Grisaille** or **Rose** (the original rose flower). Pictorial: **Floral**. Shown only on a form with a flat face for a picture. |
 | **Window type** | for Cathedral on a filled arch: **Rose over lancets** (the usual) or **Rose alone** |
 | **Lower arches' height** | for Rose over lancets on a tall arch: how high the two arches under the rose stand, 0 to 100%. 100: they spring where the main arch does and the rose is as small as that leaves it; lower pushes them down and gives the rose more room and detail; 0: the rose is as wide as the arch (in a short window the lancets are then cut at the sill). 60, the usual, is the window as it was before the setting. |
-| **Period** | for Cathedral, Floral and random pieces: whose colours, each as much of the glass as on real windows of the time: **Mixed** (the usual, windows of every period, from the Colours count), **13th century** (deep blue and ruby), **14th century** (paler, with yellow), **15th century** (mostly white touched with yellow) or **Grisaille** (nine tenths white) |
 | **Pattern** | under Geometric: **Random** or **Striped** (see below) |
 | **Direction** | for stripes: **Along the curve** or **Across the curve** on a band; **Upright**, **Level** or **Diagonal** on a flat window. A dome's stripes are rings, with no direction. |
-| **Piece size** | about how large each piece of glass is, 4 to 32 microbricks: a box's quarries, a round window's rings and spokes, the pieces a picture's sky and ground are cut into. Along a curve a piece is three times as long. |
+| **Piece size** | about how large each piece of glass is, 4 to 32 microbricks: a window's quarries, the pieces a picture's sky and ground are cut into. Along a curve a piece is three times as long. |
 | **Lead width** | how wide the lead round each piece is, 1 to 3 microbricks. A lead of 1 parts every two pieces at any angle. Across a greenhouse's curve it is at least 2, as a bar at an angle is. |
-| **Colours** | how many glasses of the set coloured pieces and stripes are drawn from, 2 to 8; the first four are blue, red, green and gold. Stripes use every one. Shown for stripes, and for random pieces in the Mixed period; a picture and the other periods colour by their shares. |
+| **Colours** | how many glasses of the set coloured pieces and stripes are drawn from, 2 to 8; the first four are blue, red, green and gold. Stripes use every one. Shown for coloured pieces and stripes; a picture colours by its shares. |
 | **Border** | how wide a picture's border of pieces is, 0 to 8 microbricks: square with gold corners on a box's face, cut by the angle round a round or arched window. Shown for a picture but Cathedral. |
 | **Seed** and **Another** | which pattern or picture; Another draws the next and moves the colours on to the next set |
 | **Transparency** | for plain and stained glass alike: how see-through every pane is, 0 (glass not seen through) to 10 (wholly clear), the game's steps of glass; 5 is the usual. It sets every pane over its colour's own alpha; the lead and the frame stay solid. |
 
-A change of **Period**, **Colours** or **Transparency** colours the
+A change of **Colours** or **Transparency** colours the
 bricks the window has and fits none: the pieces stay where they are and
 only their colours change, in a millisecond or so where fitting a large
 window again took up to three seconds. One Ctrl + Z puts the colours
 back the same way. A Cathedral, whose glass under its lead's own layer
-lies part to part, is built again for a Period or Colours, since two
+lies part to part, is built again for a change of Colours, since two
 neighbouring parts of one colour join into fewer bricks; so is a change
 of **Seed**, which moves the pieces.
 

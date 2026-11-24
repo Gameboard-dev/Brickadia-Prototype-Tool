@@ -3,15 +3,14 @@
 //!
 //! Every coloured piece of stained glass takes its colour by a rule from
 //! a key its place fixes: a random piece by [`Glass::piece_colour`] of its
-//! key, a round window's ring by [`Glass::ring_colour`], a stripe by
-//! [`stained::stripe_colour`] of its number, a part of a picture by the
+//! key, a stripe by [`stained::stripe_colour`] of its number, a part of a picture by the
 //! colour [`palette::colour_groups`] gives its group. The rule and the key
-//! are the piece's [`Hue`]. Period and Colours (the settings
-//! [`Glass::uncoloured`] leaves out) change the colour a hue comes out as,
+//! are the piece's [`Hue`]. Colours (the setting [`Glass::uncoloured`]
+//! leaves out, with Transparency) changes the colour a hue comes out as,
 //! and neither the hue nor a cell of the piece. So a build keeps each
 //! brick's hue ([`Tints`], `Built::tints`), and the editor colours the
 //! bricks it has from them (`Built::recoloured`) where it built them again:
-//! a large window took a second or more to fit for a change of Period
+//! a large window took a second or more to fit for a change of colours
 //! (the user, 2026-11-23: "When the edit is a colour change only it should
 //! not require refitting the bricks or rerunning the algorithm, only
 //! recolouring the existing bricks").
@@ -22,9 +21,9 @@
 //! colour side by side are joined into one brick, and where the join of
 //! alike bricks after (`fit_volume::join_alike`) joined none of two hues
 //! ([`Tinting::tints`]). The Cathedral fails the first: the glass under its
-//! lead's own layer is laid part to part with no lead between, so a
-//! period that gives two parts beside each other one colour joins them, a
-//! few percent fewer bricks, and it is built again for a change of colour.
+//! lead's own layer is laid part to part with no lead between, so colours
+//! that give two parts beside each other one colour join them, a few
+//! percent fewer bricks, and it is built again for a change of colour.
 //! So does a picture that says nothing of its hues (`Picture::hue` empty),
 //! which is any picture but those drawn here.
 
@@ -38,13 +37,11 @@ use std::collections::HashMap;
 pub enum Hue {
     /// The colour it was built in, whatever the colour settings: lead,
     /// frame, stone, a plain pane, and glass no setting recolours (a
-    /// Grisaille subject's, in grisaille's colours whatever the period, or
+    /// Grisaille subject's, in grisaille's colours whatever Colours says, or
     /// the Rose subject's own).
     Fixed,
     /// A random piece: [`Glass::piece_colour`] of its key.
     Piece(u64),
-    /// A piece of a round window's rings: [`Glass::ring_colour`] of its key.
-    Ring(u64),
     /// A stripe: [`stained::stripe_colour`] of its number `k`, with the
     /// seed it was drawn with (each face of a box its own).
     Stripe { seed: u64, k: i64 },
@@ -63,7 +60,6 @@ impl Hue {
         match self {
             Hue::Fixed | Hue::Unknown => None,
             Hue::Piece(key) => Some(glass.piece_colour(key)),
-            Hue::Ring(key) => Some(glass.ring_colour(key)),
             Hue::Stripe { seed, k } => Some(stained::stripe_colour(seed, k, glass.colours)),
             Hue::Group { seed, g } => groups.iter().find(|(s, _)| *s == seed).and_then(|(_, colours)| colours.get(g as usize).copied()),
         }
@@ -217,7 +213,7 @@ impl Tints {
     /// being those it was built in, which a fixed hue keeps. Each hue's
     /// colour is found once, and each picture's groups coloured once.
     pub fn shades(&self, glass: &Glass, shades: &[u8]) -> Vec<u8> {
-        let groups: Vec<(u64, Vec<u8>)> = self.groups.iter().map(|(seed, groups)| (*seed, palette::colour_groups(groups, glass.period, *seed))).collect();
+        let groups: Vec<(u64, Vec<u8>)> = self.groups.iter().map(|(seed, groups)| (*seed, palette::colour_groups(groups, *seed))).collect();
         let colour: Vec<Option<u8>> = self.hues.iter().map(|hue| hue.colour(glass, &groups)).collect();
         self.of.iter().zip(shades).map(|(&n, &was)| colour.get(n as usize).copied().flatten().unwrap_or(was)).collect()
     }

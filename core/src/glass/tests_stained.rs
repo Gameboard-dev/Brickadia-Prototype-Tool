@@ -1,5 +1,5 @@
 //! Tests of the redesigned stained glass (2026-11-20): the real-glass cut,
-//! the period palettes, the measured roses and grisaille. Kept apart from
+//! the colour shares, the measured roses and grisaille. Kept apart from
 //! `tests.rs`, which is near the length a file may have.
 
 use super::stained::{paint, Canvas, Outline, Picture, OUTSIDE};
@@ -22,21 +22,19 @@ fn lancet(w: usize, h: usize) -> Canvas {
     Canvas { w, h, inside, outline: Outline::Arched, size: w as i32 + 4, orders: 1 }
 }
 
-fn stained_glass(period: Period) -> Glass {
-    Glass { kind: Kind::Stained, piece: 8, lead: 1, border: 2, period, ..Glass::DEFAULT }
+fn stained_glass() -> Glass {
+    Glass { kind: Kind::Stained, piece: 8, lead: 1, border: 2, ..Glass::DEFAULT }
 }
 
 /// Every picture of the redesign on a small and a large round window and a
-/// lancet: the Floral rose in each period, the cathedral rose, and grisaille.
+/// lancet: the Floral rose, the cathedral rose, and grisaille.
 fn pictures() -> Vec<(String, Picture)> {
     let mut all = Vec::new();
     for (canvas_name, canvas) in [("disc 14", disc(14)), ("disc 70", disc(70)), ("lancet", lancet(40, 110))] {
-        for (period, period_name) in PERIODS {
-            let glass = stained_glass(period);
-            all.push((format!("{canvas_name} floral {period_name}"), paint(Subject::Floral, &canvas, &glass, 3)));
-            all.push((format!("{canvas_name} cathedral {period_name}"), paint(Subject::Cathedral, &canvas, &glass, 3)));
-        }
-        all.push((format!("{canvas_name} subject grisaille"), paint(Subject::Grisaille, &canvas, &stained_glass(Period::Mixed), 3)));
+        let glass = stained_glass();
+        all.push((format!("{canvas_name} floral"), paint(Subject::Floral, &canvas, &glass, 3)));
+        all.push((format!("{canvas_name} cathedral"), paint(Subject::Cathedral, &canvas, &glass, 3)));
+        all.push((format!("{canvas_name} subject grisaille"), paint(Subject::Grisaille, &canvas, &glass, 3)));
     }
     all
 }
@@ -113,7 +111,7 @@ fn pieces_are_of_a_glaziers_size_and_longer_than_wide() {
     }
 }
 
-/// A picture's glass comes in its period's shares (report 4.4): each
+/// A picture's glass comes in its shares (report 4.4): each
 /// family within 0.15 of its share on a large rose, blue and red together
 /// and white and yellow together within 0.12; and a grisaille nine tenths
 /// white and yellow or more (report 5.2f: "about 0.9 white and yellow").
@@ -121,7 +119,7 @@ fn pieces_are_of_a_glaziers_size_and_longer_than_wide() {
 /// glass, is one colour, as a lancet's ground is, and no colouring of a
 /// few parts can come near six shares.
 #[test]
-fn a_pictures_colours_come_in_its_periods_shares() {
+fn a_pictures_colours_come_in_its_shares() {
     for (name, picture) in pictures().into_iter().filter(|(name, _)| name.starts_with("disc 70") || name.ends_with("subject grisaille")) {
         let lead = picture.lead(1);
         let got = shares(&picture, &lead);
@@ -129,9 +127,8 @@ fn a_pictures_colours_come_in_its_periods_shares() {
             assert!(got[palette::WHITES] + got[palette::YELLOWS] >= 0.85, "{name}: {got:.2?}");
             continue;
         }
-        let period = PERIODS.iter().find(|p| name.ends_with(p.1)).unwrap().0;
-        // (a cathedral rose in a rose's shares, deep blue and violet first: see `palette::rose_shares`)
-        let want = if name.contains("cathedral") { palette::rose_shares(period) } else { palette::shares(period) }.map(|s| s as f64 / 1000.0);
+        // (a cathedral rose in a rose's shares, deep blue and violet first: see `palette::ROSE`)
+        let want = if name.contains("cathedral") { palette::ROSE } else { palette::SHARES }.map(|s| s as f64 / 1000.0);
         for f in 0..6 {
             assert!((got[f] - want[f]).abs() <= 0.15, "{name}: family {f} is {:.2} against {:.2}: {got:.2?}", got[f], want[f]);
         }
@@ -184,11 +181,11 @@ fn a_rose_window_has_its_presets_spokes_as_its_size_allows() {
 #[test]
 fn a_larger_window_is_drawn_in_more_detail() {
     for subject in [Subject::Floral, Subject::Cathedral] {
-        let glass = stained_glass(Period::Thirteenth);
+        let glass = stained_glass();
         let counts: Vec<usize> = [14, 30, 50, 80].into_iter().map(|r| paint(subject, &disc(r), &glass, 3).colour.len()).collect();
         assert!(counts.windows(2).all(|w| w[1] > w[0]), "{subject:?}: {counts:?} pieces");
     }
-    let counts: Vec<usize> = [(24, 60), (40, 110), (60, 160)].into_iter().map(|(w, h)| paint(Subject::Grisaille, &lancet(w, h), &stained_glass(Period::Mixed), 3).colour.len()).collect();
+    let counts: Vec<usize> = [(24, 60), (40, 110), (60, 160)].into_iter().map(|(w, h)| paint(Subject::Grisaille, &lancet(w, h), &stained_glass(), 3).colour.len()).collect();
     assert!(counts.windows(2).all(|w| w[1] > w[0]), "grisaille: {counts:?} pieces");
 }
 
@@ -211,7 +208,7 @@ fn no_two_bricks_of_a_stained_picture_share_a_cell() {
     let window = Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 30.5, stretch: DVec3::new(1.0, 3.0 / 61.0, 41.0 / 61.0), fill: true, glass: Some(Glass::DEFAULT), ..Spec::default() };
     for subject in [Subject::Floral, Subject::Grisaille, Subject::Cathedral] {
         for (name, spec) in [("round window", rose_window(20.0)), ("large round window", rose_window(45.0)), ("arched window", arched.clone()), ("window", window.clone())] {
-            let glass = Glass { kind: Kind::Stained, subject, period: Period::Fourteenth, ..spec.glass.unwrap() };
+            let glass = Glass { kind: Kind::Stained, subject, ..spec.glass.unwrap() };
             let built = build_with(&Spec { glass: Some(glass), ..spec }, true, crate::par::Threads::ONE).unwrap();
             assert!(!cells(&built).is_empty(), "{subject:?} {name}");
             assert!(built.shades.iter().any(|s| *s > 1), "{subject:?} {name}: one colour");
@@ -230,7 +227,7 @@ fn a_symmetric_picture_is_drawn_symmetrically() {
     {
         {
             let (preset, tracery) = ("paris", "petal");
-            let glass = stained_glass(Period::Thirteenth);
+            let glass = stained_glass();
             let picture = paint(Subject::Floral, &canvas, &glass, 3);
             let lead = picture.lead(1);
             let (w, h) = (picture.w, picture.h);
@@ -269,7 +266,7 @@ fn a_symmetric_picture_is_drawn_symmetrically() {
         }
     }
     let canvas = lancet(40, 110);
-    let picture = paint(Subject::Grisaille, &canvas, &stained_glass(Period::Mixed), 3);
+    let picture = paint(Subject::Grisaille, &canvas, &stained_glass(), 3);
     // (colour by colour, its lead aside: a lead of one cell lies on the low side of each edge, so a mirrored edge has its lead a cell over)
     let look = |i: usize| (picture.piece[i] != OUTSIDE).then(|| picture.colour[picture.piece[i] as usize]);
     let (w, h) = (picture.w, picture.h);
@@ -280,7 +277,7 @@ fn a_symmetric_picture_is_drawn_symmetrically() {
 
 /// Stained glass as it was before the periods, roses and grisaille (built
 /// at commit 43a60bb) is built the same, brick for brick and colour for
-/// colour, while its Period is Mixed: greenhouses random and striped, round
+/// colour: greenhouses random and striped, round
 /// windows striped and random, an arched window's and a box window's
 /// quarries, and domes random and striped (the user, 2026-11-20: Striped
 /// stays as it is on greenhouses).
@@ -297,7 +294,9 @@ fn stained_glass_of_before_is_unchanged() {
         ("greenhouse along", geometric(&greenhouse, Pattern::Striped, Direction::Along), 1253, 0xeb3c8aa3e85d20f2, (13200, 18303908836678425061)),
         ("greenhouse across", geometric(&greenhouse, Pattern::Striped, Direction::Across), 477, 0xa7a29830c037de91, (13312, 17518893965285028645)),
         ("round window striped", geometric(&round, Pattern::Striped, Direction::Diagonal), 282, 0x1acb071ece50ce2d, (2245, 15805184839238376728)),
-        ("round window random", geometric(&round, Pattern::Random, Direction::Along), 302, 0xc67e73e5fc25b6a4, (2439, 4008941381185702607)),
+        // (pinned again, 2026-11-24: a round window's coloured pieces are the quarries every window has, no longer rings
+        // and spokes, which the user had removed as "the rose that doesn't look like a rose")
+        ("round window random", geometric(&round, Pattern::Random, Direction::Along), 149, 0xa7c4a122d72634ed, (2361, 2719306492386024600)),
         // (pinned again, 2026-11-23: the box it was laid in cut its band's outer half; its pieces are as they were)
         ("arched window random", geometric(&arched, Pattern::Random, Direction::Along), 112, 0x71f335c03cc65968, (4153, 14487196275390570770)),
         ("window random", geometric(&window, Pattern::Random, Direction::Along), 65, 0xbca19adac2c10e50, (3687, 9854728502076392102)),
@@ -354,7 +353,7 @@ fn picture_windows(subject: Subject, glass: Glass) -> [(&'static str, Spec); 4] 
 /// stem and leaves, and a box window with its corner flowers, at the start
 /// and at another piece, lead, border and seed (the user, 2026-11-23: "I
 /// liked the original stained glass design with the rose flower. Can we
-/// keep it in addition to the new one?"). Period changes nothing of it.
+/// keep it in addition to the new one?").
 ///
 /// Pinned again (2026-11-23) when its ground was cut in scattered pieces
 /// in place of squares, at the user's asking ("They should be voronoi
@@ -377,15 +376,9 @@ fn the_rose_is_built_as_before() {
     let mut got = Vec::new();
     for ((name, spec), (pinned_name, ..)) in forms.zip(pins) {
         assert!(pinned_name.starts_with(name), "{name} against {pinned_name}");
-        let mut each = Vec::new();
-        for period in [Period::Mixed, Period::Fifteenth] {
-            let spec = Spec { glass: spec.glass.map(|g| Glass { period, ..g }), ..spec.clone() };
-            let built = build_with(&spec, true, crate::par::Threads::ONE).unwrap();
-            each.push(pin_of(pinned_name, &built));
-            assert_eq!((subject_used(&spec), rose_used(&spec), detail_note(&spec)), (Some(Subject::Rose), None, None), "{pinned_name}");
-        }
-        assert_eq!(each[0], each[1], "{pinned_name}: the period changed it");
-        got.push(each[0]);
+        let built = build_with(&spec, true, crate::par::Threads::ONE).unwrap();
+        assert_eq!((subject_used(&spec), rose_used(&spec), detail_note(&spec)), (Some(Subject::Rose), None, None), "{pinned_name}");
+        got.push(pin_of(pinned_name, &built));
     }
     check_pins(&got, &pins);
 }
@@ -399,13 +392,15 @@ fn the_rose_is_built_as_before() {
 #[test]
 fn the_floral_roses_are_unchanged_by_the_rose() {
     let pins = [
-        ("large round window", 1838, 0x687e16922f8ba098, (14111, 15860868714523999828)),
+        // (pinned again, 2026-11-24: drawn in the usual shares, as Period, which was 13th century here, was cut)
+        ("large round window", 1838, 0xb95fd1741c547a50, (14111, 16216281657066170261)),
         // (pinned again, 2026-11-23: the box it was laid in cut its band's outer half; the picture is as it was)
-        ("tall arched window", 452, 0x3fcaee1cd27bac4, (4945, 2443826204368510388)),
+        // (pinned again, 2026-11-24, in the usual shares: Period was cut)
+        ("tall arched window", 452, 0x70e0068fbaf7942e, (4945, 14102001002146284336)),
     ];
     let mut pins = pins.into_iter();
     {
-        let windows = picture_windows(Subject::Floral, Glass { period: Period::Thirteenth, ..Glass::DEFAULT });
+        let windows = picture_windows(Subject::Floral, Glass::DEFAULT);
         for (form, spec) in [&windows[1], &windows[2]] {
             let (name, count, pinned, shape) = pins.next().unwrap();
             assert_eq!(name, *form);
@@ -418,7 +413,7 @@ fn the_floral_roses_are_unchanged_by_the_rose() {
 
 /// A cathedral picture of `seed` on `canvas`, in the 13th century's colours.
 fn cathedral(canvas: &Canvas, seed: u64) -> Picture {
-    paint(Subject::Cathedral, canvas, &Glass { seed, ..stained_glass(Period::Thirteenth) }, seed)
+    paint(Subject::Cathedral, canvas, &Glass { seed, ..stained_glass() }, seed)
 }
 
 /// A cathedral window is exactly its own mirror image, cell for cell:
@@ -588,7 +583,7 @@ fn a_small_cathedral_box_names_its_sizes() {
 fn a_cathedral_arch_has_lancets_under_its_rose() {
     let canvas = lancet(60, 150);
     let mullions = |window: cathedral::Window| {
-        let picture = paint(Subject::Cathedral, &canvas, &Glass { window, ..stained_glass(Period::Thirteenth) }, 3);
+        let picture = paint(Subject::Cathedral, &canvas, &Glass { window, ..stained_glass() }, 3);
         // (a row a quarter of the way up: its stretches of stone, the outer ones beside the jambs among them)
         let y = 150 / 4;
         let row: Vec<bool> = (0..60).map(|x| picture.piece[x + 60 * y] != OUTSIDE && picture.colour[picture.piece[x + 60 * y] as usize] == 0).collect();

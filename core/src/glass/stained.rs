@@ -420,7 +420,7 @@ pub struct Picture {
     /// it under the lead. Empty for a picture without a layer.
     pub behind: Vec<u8>,
     /// Each piece's hue, what its colour follows (see [`super::hue`]), so
-    /// that a change of Period or Colours recolours the form's bricks
+    /// that a change of Colours recolours the form's bricks
     /// without fitting them again. Empty where the picture does not say:
     /// the form is then built again for such a change.
     pub hue: Vec<super::hue::Hue>,
@@ -742,7 +742,7 @@ fn floral(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Drawn {
 /// A picture of `subject` on `canvas` from `glass`'s settings and `seed`:
 /// its parts drawn by rule (Floral or Grisaille), any speck of fewer than
 /// three cells joined to the part round it, a border of pieces round it,
-/// its parts coloured in the period's shares (see
+/// its parts coloured in the shares of [`super::palette`] (see
 /// [`super::palette::colour_groups`]), and every part cut into pieces as
 /// real glass is (see [`super::cut`]), lead between every two.
 ///
@@ -752,9 +752,9 @@ fn floral(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Drawn {
 /// The caller asks for a picture only of [`PICTURES`].
 pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64) -> Picture {
     use super::cut;
-    use super::palette::{self, Group, Period};
+    use super::palette::{self, Group};
     if subject == Subject::Rose {
-        // (in its own colours, whatever Period and Colours say)
+        // (in its own colours, whatever Colours says)
         let mut picture = super::flower::paint(canvas, seed, glass.piece, glass.border);
         picture.hue = vec![super::hue::Hue::Fixed; picture.colour.len()];
         return picture;
@@ -786,9 +786,13 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
     for &g in drawn.group.iter().filter(|g| **g != OUTSIDE && **g != STONE) {
         drawn.groups[g as usize].area += 1.0;
     }
-    let period = if subject == Subject::Grisaille { Period::Grisaille } else { glass.period };
-    // (a cathedral rose in a rose's shares of the period, deep blue and violet first: see `palette::rose_shares`)
-    let colours = palette::colour_groups_in(&drawn.groups, if subject == Subject::Cathedral { palette::rose_shares(period) } else { palette::shares(period) }, seed);
+    // (a cathedral rose in a rose's shares, deep blue and violet first, a grisaille in grisaille's: see `palette`)
+    let shares = match subject {
+        Subject::Cathedral => palette::ROSE,
+        Subject::Grisaille => palette::GRISAILLE,
+        _ => palette::SHARES,
+    };
+    let colours = palette::colour_groups_in(&drawn.groups, shares, seed);
     // the cut, each cell's piece key with its group in the top 12 bits
     if drawn.cells.iter().any(|c| c.part != OUTSIDE && c.along == DVec2::ZERO) {
         let edges = cut::along_edges(w, h, &drawn.group);
@@ -815,11 +819,9 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
     }
     let keys: Vec<Option<u64>> = key.iter().map(|k| (*k != u64::MAX).then_some(*k)).collect();
     // Each part's hue (see `super::hue`): a Floral picture's its group's,
-    // which a period recolours as `palette::colour_groups` colours it here;
-    // a Grisaille's fixed, in grisaille's colours whatever the period; and a
-    // Cathedral's not said, since the glass under its lead's own layer is
-    // laid part to part, and a period that makes two parts beside each
-    // other one colour joins their bricks.
+    // as `palette::colour_groups` colours it here; a Grisaille's fixed, in
+    // grisaille's colours; and a Cathedral's not said, since the glass
+    // under its lead's own layer is laid part to part.
     use super::hue::Hue;
     let colour = |k: u64| if k >> 52 == 0xfff { 0 } else { colours[(k >> 52) as usize] };
     let mut picture = match subject {
