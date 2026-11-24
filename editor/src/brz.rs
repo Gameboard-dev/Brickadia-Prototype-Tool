@@ -43,12 +43,19 @@ pub(crate) const MAX_FILE: u64 = 64 << 20;
 /// A chunk of more bricks than the game reads has those over it put on
 /// grids of their own (see [`pieces`]).
 pub fn prefab(bricks: &[Painted], forms: &[Placed]) -> Result<World, String> {
-    prefab_within(bricks, forms, MOST_IN_A_CHUNK)
+    prefab_within(bricks, forms, MOST_IN_A_CHUNK, 0)
 }
 
-/// [`prefab`], with no chunk of more than `most` bricks: the game's
-/// limit, or a small one in a test.
-pub(crate) fn prefab_within(bricks: &[Painted], forms: &[Placed], most: usize) -> Result<World, String> {
+/// [`prefab`], with no chunk of more than `most` bricks (the game's
+/// limit, or a small one in a test), and every brick `raise` game units
+/// higher: a world's Z offset (see `world::save`). A prefab is never
+/// raised, since the game sets it down by its own box wherever the
+/// player puts it.
+///
+/// Raised here, before the chunks are counted, and not by moving the
+/// bricks of the world made: bricks moved after [`pieces`] would fall
+/// into other chunks, which could then hold more than `most`.
+pub(crate) fn prefab_within(bricks: &[Painted], forms: &[Placed], most: usize, raise: i32) -> Result<World, String> {
     let solver = Solver::new(&Models::default());
     let mut world = World::new();
     world.meta.bundle.description = describe(forms);
@@ -67,26 +74,29 @@ pub(crate) fn prefab_within(bricks: &[Painted], forms: &[Placed], most: usize) -
         if placed.is_some_and(|spec| spec.form == brickloft_core::spec::Form::Bricks) {
             continue;
         }
-        let brick = brick_for(&solver, cell, *colour, *place, stuff(*form, cell))?;
-        match placed.filter(|spec| crate::state::on_own_grid(spec)) {
+        // (a brick on a grid of its own stands on that grid, which is raised whole, below)
+        let own_grid = placed.filter(|spec| crate::state::on_own_grid(spec));
+        let at = if own_grid.is_some() { *place } else { [place[0], place[1], place[2] + raise] };
+        let brick = brick_for(&solver, cell, *colour, at, stuff(*form, cell))?;
+        match own_grid {
             Some(spec) => own.entry(spec.on_grid).or_insert_with(|| (Vec::new(), spec)).0.push(brick),
             None => world.bricks.push(brick),
         }
     }
     for (spec, _, place) in forms.iter().filter(|f| f.0.form == brickloft_core::spec::Form::Bricks) {
-        let written = spec.bricks.iter().map(|b| placed_brick(b, *place));
         if crate::state::on_own_grid(spec) {
-            own.entry(spec.on_grid).or_insert_with(|| (Vec::new(), spec)).0.extend(written);
+            own.entry(spec.on_grid).or_insert_with(|| (Vec::new(), spec)).0.extend(spec.bricks.iter().map(|b| placed_brick(b, *place)));
         } else {
-            world.bricks.extend(written);
+            let at = [place[0], place[1], place[2] + raise];
+            world.bricks.extend(spec.bricks.iter().map(|b| placed_brick(b, at)));
         }
     }
     for (on_grid, spec) in own.into_values() {
         // (a level grid of its own, kept turned by nothing in another way, is written as the game wrote it: see `state::APART`)
         let [x, y, z, w] = if spec.grid == crate::state::APART { crate::state::LEVEL } else { spec.grid }.map(|v| v as f32);
-        // where the grid is, in units, of which there are two to a cell
+        // where the grid is, in units, of which there are two to a cell; raised as the world's bricks are
         let at = spec.grid_at.map(|v| (v * 2.0) as f32);
-        let grid = brdb::Entity { frozen: true, location: (at[0], at[1], at[2]).into(), rotation: brdb::Quat4f { x, y, z, w }, ..Default::default() };
+        let grid = brdb::Entity { frozen: true, location: (at[0], at[1], (spec.grid_at[2] * 2.0 + f64::from(raise)) as f32).into(), rotation: brdb::Quat4f { x, y, z, w }, ..Default::default() };
         for piece in pieces(on_grid, brdb::CHUNK_HALF, most) {
             world.add_brick_grid(grid.clone(), piece);
         }
@@ -107,6 +117,55 @@ pub(crate) fn prefab_within(bricks: &[Painted], forms: &[Placed], most: usize) -
         world.register_used_components();
     }
     Ok(world)
+}
+
+/// The bottom of the lowest brick as [`prefab`] writes it, in game units
+/// up from the world's 0, which is the game's ground (a brick written at
+/// height 6 with the half-height of 6 that a 1x1 brick has rests on it in
+/// the `brdb` crate's `write_brick` example). Of a brick on the world's
+/// grid, the floor of its box; of one on a grid at an angle, the lowest
+/// corner of its box, turned and moved as the grid is. `None` with no
+/// bricks. What Save as World's "Sit on the ground" raises a world by
+/// (see `world::on_ground`).
+///
+/// From the cells and the Bricks forms' bricks, whose boxes are already
+/// along the world's axes, as [`brick_for`] and `placed_brick` place
+/// them; not from the bricks written, whose boxes are their assets' sizes
+/// still to be turned by their orientations.
+pub fn lowest(bricks: &[Painted], forms: &[Placed]) -> Option<f64> {
+    use brickloft_core::{spec::Form, DVec3};
+    // of each form on a grid of its own, how far up the world each of the grid's axes goes
+    let ups: Vec<Option<[f64; 3]>> = forms
+        .iter()
+        .map(|(spec, ..)| {
+            crate::state::on_own_grid(spec).then(|| {
+                let turn = if spec.grid == crate::state::APART { crate::state::LEVEL } else { spec.grid };
+                [DVec3::X, DVec3::Y, DVec3::Z].map(|axis| crate::state::turned_way(turn, axis, false).z)
+            })
+        })
+        .collect();
+    // The lowest of a box, `lo` to `hi` in units on its form's grid, in the
+    // world: on the world's grid its floor; on a grid at an angle its
+    // lowest corner, which, height being linear in a point, takes along
+    // each axis whichever end the turn carries lower (one sum, not eight
+    // corners turned).
+    let low = |form: usize, lo: [i32; 3], hi: [i32; 3]| match (ups.get(form).copied().flatten(), forms.get(form)) {
+        (Some(up), Some((spec, ..))) => spec.grid_at[2] * 2.0 + (0..3).map(|k| (up[k] * f64::from(lo[k])).min(up[k] * f64::from(hi[k]))).sum::<f64>(),
+        _ => f64::from(lo[2]),
+    };
+    // (a Bricks form's bricks are those of the form itself, as `prefab_within` writes them)
+    let cells = bricks.iter().filter(|b| forms.get(b.2).is_none_or(|f| f.0.form != Form::Bricks)).map(|(cell, _, form, place)| {
+        // (cell 0 spans -1 to 1 units: see `brick_for`)
+        low(*form, [0, 1, 2].map(|k| 2 * cell.min[k] - 1 + place[k]), [0, 1, 2].map(|k| 2 * (cell.min[k] + cell.ext[k]) - 1 + place[k]))
+    });
+    let placed = forms.iter().enumerate().filter(|(_, f)| f.0.form == Form::Bricks).flat_map(|(form, (spec, _, place))| {
+        spec.bricks.iter().map(move |b| {
+            // (its middle is its low corner and its half-extent, a unit down: see `placed_brick`)
+            let high = b.high();
+            low(form, [0, 1, 2].map(|k| b.low[k] - 1 + place[k]), [0, 1, 2].map(|k| high[k] - 1 + place[k]))
+        })
+    });
+    cells.chain(placed).reduce(f64::min)
 }
 
 /// The most bricks the game reads in one chunk of a grid. A chunk is a
@@ -620,8 +679,8 @@ pub fn read_file(path: &std::path::Path) -> Result<Vec<Placed>, String> {
 }
 
 /// The kinds of file the editor takes, dropped or pasted: a prefab, a
-/// mesh, or a picture for a stained-glass window. Both are taken whichever form is being edited (see
-/// `State::take_file`).
+/// mesh, or a picture for a Canvas. A prefab or a mesh is taken whichever form is being edited; a
+/// picture only by a Canvas, and any other form says how to make it one (see `State::take_file`).
 pub const TAKEN: [&str; 7] = ["brz", "glb", "obj", "ply", "png", "jpg", "jpeg"];
 
 /// The first file among the files on the clipboard that is one of [`TAKEN`].

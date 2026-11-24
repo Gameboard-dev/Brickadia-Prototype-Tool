@@ -4,7 +4,7 @@
 //! temporary folder, never the game's.
 
 use super::*;
-use crate::brz::{prefab, prefab_within, seen};
+use crate::brz::{prefab_within, seen};
 use crate::paint::Paint;
 use brdb::{BrFsReader, BrReader, Brdb, Brz, IntoReader};
 use brickloft_core::shapes::{all_masks, CellBrick, Special};
@@ -97,7 +97,7 @@ fn a_large_build_is_saved_as_a_world_brick_for_brick_as_its_prefab() {
     assert!(bricks.len() > 100_000, "{} bricks", bricks.len());
     let folder = scratch("large");
     let began = std::time::Instant::now();
-    let saved = save(&bricks, &forms, &folder, "Large ball", false).unwrap();
+    let saved = save(&bricks, &forms, &folder, "Large ball", false, 0).unwrap();
     let took = began.elapsed();
     println!("{} bricks saved as a world of {} bytes in {took:?}", saved.bricks, saved.bytes);
     assert_eq!(saved.path, folder.join("Large ball.brdb"));
@@ -105,7 +105,8 @@ fn a_large_build_is_saved_as_a_world_brick_for_brick_as_its_prefab() {
     // (the part it was written as has been moved, not left beside it)
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
 
-    let prefab_bytes = prefab(&bricks, &forms).unwrap().to_brz_vec().unwrap();
+    // (the prefab raised as the world was, onto the ground: see `on_ground`)
+    let prefab_bytes = prefab_within(&bricks, &forms, crate::brz::MOST_IN_A_CHUNK, saved.raise).unwrap().to_brz_vec().unwrap();
     let from_prefab = every_brick(&Brz::read_slice(&prefab_bytes).unwrap().into_reader());
     let file = Brdb::open(&saved.path).unwrap().into_reader();
     let from_world = every_brick(&file);
@@ -234,13 +235,13 @@ fn bricks_over_a_chunks_limit_go_on_grids_of_their_own_each_where_it_was() {
     // the ball, whose chunks of the world's grid hold tens of thousands each, at a limit of 500; and the arches
     // alone, whose grid at an angle holds a few dozen, at a limit of a third of them
     let arches: Vec<Painted> = bricks.iter().filter(|b| b.2 > 0).copied().collect();
-    let on_arches = prefab_within(&arches, &forms, usize::MAX).unwrap().grids[0].1.len();
+    let on_arches = prefab_within(&arches, &forms, usize::MAX, 0).unwrap().grids[0].1.len();
     assert!(on_arches > 30, "{on_arches}");
     let folder = scratch("split");
     std::fs::create_dir_all(&folder).unwrap();
     for (bricks, most) in [(&bricks, 500), (&arches, on_arches / 3)] {
-        let whole = prefab_within(bricks, &forms, usize::MAX).unwrap();
-        let split = prefab_within(bricks, &forms, most).unwrap();
+        let whole = prefab_within(bricks, &forms, usize::MAX, 0).unwrap();
+        let split = prefab_within(bricks, &forms, most, 0).unwrap();
         assert!(split.grids.len() >= whole.grids.len() + 2, "{} grids", split.grids.len());
         // the bricks of the world in memory are those of the whole one, each where it was, each grid frozen
         let meant = bricks_in(&whole);
@@ -260,7 +261,7 @@ fn bricks_over_a_chunks_limit_go_on_grids_of_their_own_each_where_it_was() {
         assert_eq!(bounds(&split), bounds(&whole));
     }
     // a build under the limit is written as it was
-    let few = prefab_within(&bricks[..500], &forms[..1], 500).unwrap();
+    let few = prefab_within(&bricks[..500], &forms[..1], 500, 0).unwrap();
     assert!(few.grids.is_empty() && few.bricks.len() == 500);
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -273,13 +274,13 @@ fn a_world_of_over_a_million_bricks_in_one_chunk_is_saved_with_no_chunk_over_the
     assert!(bricks.len() > crate::brz::MOST_IN_A_CHUNK, "{}", bricks.len());
     let folder = scratch("dense");
     let began = std::time::Instant::now();
-    let saved = save(&bricks, &forms, &folder, "Dense", false).unwrap();
+    let saved = save(&bricks, &forms, &folder, "Dense", false, 0).unwrap();
     println!("{} bricks saved as a world of {} bytes in {:?}", saved.bricks, saved.bytes, began.elapsed());
     let (got, most, grids) = bricks_by_place(&Brdb::open(&saved.path).unwrap().into_reader());
     // two grids: the world's, and one at its origin, of about half each
     assert_eq!(grids, 2);
     assert!(most <= crate::brz::MOST_IN_A_CHUNK && most < bricks.len() * 6 / 10, "{most} in a chunk");
-    same_bricks(&got, &bricks_in(&prefab_within(&bricks, &forms, usize::MAX).unwrap()));
+    same_bricks(&got, &bricks_in(&prefab_within(&bricks, &forms, usize::MAX, saved.raise).unwrap()));
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -287,28 +288,156 @@ fn a_world_of_over_a_million_bricks_in_one_chunk_is_saved_with_no_chunk_over_the
 fn a_world_already_there_is_replaced_only_when_asked_and_the_old_is_kept_otherwise() {
     let (bricks, forms) = large_build(3);
     let folder = scratch("taken");
-    let first = save(&bricks, &forms, &folder, "Taken", false).unwrap();
+    let first = save(&bricks, &forms, &folder, "Taken", false, 0).unwrap();
     let before = std::fs::read(&first.path).unwrap();
     // a second of the same name is refused, naming the file, and the first is untouched
     let fewer = &bricks[..10];
-    assert_eq!(save(fewer, &forms, &folder, "Taken", false).unwrap_err(), NotSaved::Taken(first.path.clone()));
+    assert_eq!(save(fewer, &forms, &folder, "Taken", false, 0).unwrap_err(), NotSaved::Taken(first.path.clone()));
     // (as is one whose name cleans to the same file)
-    assert_eq!(save(fewer, &forms, &folder, "  Ta:ken. ", false).unwrap_err(), NotSaved::Taken(first.path.clone()));
+    assert_eq!(save(fewer, &forms, &folder, "  Ta:ken. ", false, 0).unwrap_err(), NotSaved::Taken(first.path.clone()));
     assert_eq!(std::fs::read(&first.path).unwrap(), before);
     // asked to, it is replaced: the new world alone, not a revision added to the old
-    let replaced = save(fewer, &forms, &folder, "Taken", true).unwrap();
+    let replaced = save(fewer, &forms, &folder, "Taken", true, 0).unwrap();
     assert_eq!(replaced.path, first.path);
     let file = Brdb::open(&replaced.path).unwrap().into_reader();
     assert_eq!(every_brick(&file).iter().map(|g| g.1.len()).sum::<usize>(), 10);
     drop(file);
     // another name is another world beside it
-    assert_eq!(save(fewer, &forms, &folder, "Taken 2", false).unwrap().path, folder.join("Taken 2.brdb"));
+    assert_eq!(save(fewer, &forms, &folder, "Taken 2", false, 0).unwrap().path, folder.join("Taken 2.brdb"));
     let mut names: Vec<String> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     assert_eq!(names, ["Taken 2.brdb", "Taken.brdb"], "nothing else is left in the folder");
     // nothing to save is said, and writes nothing
-    assert!(matches!(save(&[], &forms, &folder, "Empty", false), Err(NotSaved::Failed(_))));
+    assert!(matches!(save(&[], &forms, &folder, "Empty", false, 0), Err(NotSaved::Failed(_))));
     assert!(!folder.join("Empty.brdb").exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The lowest point of a world's bricks, in game units, from the `brdb`
+/// crate's own box of each brick (its asset's size turned by its
+/// orientation), not from the cells `brz::lowest` reads: on a grid at an
+/// angle, the lowest corner, turned and moved as the grid is.
+fn lowest_of(world: &brdb::World) -> f64 {
+    use brickloft_core::DVec3;
+    let main = world.bricks.iter().map(|b| f64::from(b.local_bounds().0.z));
+    let turned = world.grids.iter().flat_map(|(grid, bricks)| {
+        let q = [grid.rotation.x, grid.rotation.y, grid.rotation.z, grid.rotation.w].map(f64::from);
+        bricks.iter().flat_map(move |b| {
+            let (lo, hi) = b.local_bounds();
+            (0..8).map(move |c: usize| {
+                // (`add_brick_grid` has taken half a chunk off each brick)
+                let p = DVec3::new(f64::from([lo.x, hi.x][c & 1]), f64::from([lo.y, hi.y][c >> 1 & 1]), f64::from([lo.z, hi.z][c >> 2 & 1])) + DVec3::splat(f64::from(brdb::CHUNK_HALF));
+                f64::from(grid.location.z) + crate::state::turned_way(q, p, false).z
+            })
+        })
+    });
+    main.chain(turned).fold(f64::MAX, f64::min)
+}
+
+/// A world is set with its lowest brick on the game's ground, and the Z
+/// offset raises every brick of it by exactly itself from there: the
+/// world's grid brick by brick, a Bricks form's among them, and a grid at
+/// an angle by its place.
+#[test]
+fn a_world_sits_on_the_ground_and_its_z_offset_raises_every_brick_by_exactly_itself() {
+    use brickloft_core::spec::Form;
+    let (bricks, mut forms) = large_build(4);
+    // a Bricks form on the world's grid, below the ball
+    let asset = brickloft_core::bricks::find("PB_DefaultMicroBrick").unwrap();
+    let placed: Vec<brickloft_core::bricks::Brick> = (0..3).map(|i| brickloft_core::bricks::Brick { size: [1; 3], ..brickloft_core::bricks::Brick::new(asset, [40 + 2 * i, 0, -9], [9, 9, 9, 255]) }).collect();
+    forms.push((Spec { form: Form::Bricks, points: crate::state::usual_points(crate::state::Menu::Bricks, 0.0).0, bricks: std::sync::Arc::new(placed), ..Spec::default() }, Paint::default(), [0; 3]));
+    let folder = scratch("offset");
+    let ground = save(&bricks, &forms, &folder, "Ground", false, 0).unwrap();
+    // (its floor 10 units down: the low corner 9 down, and a unit, see `placed_brick`)
+    assert_eq!((ground.raise, on_ground(&bricks, &forms)), (10, Some(10)));
+    // on the ground: the lowest brick at 0, by the crate's own boxes, grids at an angle and all
+    assert_eq!(lowest_of(&world_of(&bricks, &forms, "Ground", ground.raise).unwrap()), 0.0);
+    // 3.5 microbricks up: every brick 7 units higher than on the ground
+    let raised = save(&bricks, &forms, &folder, "Raised", false, 7).unwrap();
+    assert_eq!(raised.raise, ground.raise + 7);
+    let mut meant = world_of(&bricks, &forms, "Raised", ground.raise).unwrap();
+    meant.bricks.iter_mut().for_each(|b| b.position.z += 7);
+    meant.grids.iter_mut().for_each(|g| g.0.location.z += 7.0);
+    let (got, _, grids) = bricks_by_place(&Brdb::open(&raised.path).unwrap().into_reader());
+    assert_eq!(grids, 2, "the world's grid and the one at an angle");
+    same_bricks(&got, &bricks_in(&meant));
+    // and sunk, less than 0: below the ground
+    let sunk = save(&bricks, &forms, &folder, "Sunk", false, -5).unwrap();
+    assert_eq!(sunk.raise, ground.raise - 5);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A build cut onto extra grids for its over-full chunks (`brz::pieces`)
+/// rises as one: every brick, on the world's grid, on a grid made for an
+/// over-full chunk or on a grid at an angle (itself cut too), stands
+/// exactly the offset higher in the file, so that none falls out of step
+/// with another. (A tool that raised a world already written put its
+/// extra grids out of step, the bricks of a grid other than the world's
+/// being read back half a chunk, 1024 units, from where they stand.)
+#[test]
+fn a_build_cut_onto_extra_grids_is_raised_as_one() {
+    let (bricks, forms) = large_build(6);
+    let folder = scratch("cut-raised");
+    std::fs::create_dir_all(&folder).unwrap();
+    // (a limit far under the ball's bricks, and the arches', so that both are cut)
+    let most = 20;
+    let level = prefab_within(&bricks, &forms, most, 0).unwrap();
+    let raised = prefab_within(&bricks, &forms, most, 7).unwrap();
+    let path = folder.join("Cut.brdb");
+    Brdb::create(&path).unwrap().save("test", &raised).unwrap();
+    let (got, in_chunk, grids) = bricks_by_place(&Brdb::open(&path).unwrap().into_reader());
+    assert!(in_chunk <= most && grids > 4, "{grids} grids, {in_chunk} in a chunk: nothing was cut");
+    // the bricks at the editor's heights moved by hand, each as it stands: a grid at the world's place and turn (the world's and an over-full chunk's) brick by brick, another by its place
+    let mut meant = level;
+    meant.bricks.iter_mut().for_each(|b| b.position.z += 7);
+    for (grid, on) in meant.grids.iter_mut() {
+        let (l, r) = (grid.location, grid.rotation);
+        if [l.x, l.y, l.z] == [0.0; 3] && [r.x, r.y, r.z, r.w] == [0.0, 0.0, 0.0, 1.0] {
+            on.iter_mut().for_each(|b| b.position.z += 7);
+        } else {
+            grid.location.z += 7.0;
+        }
+    }
+    same_bricks(&got, &bricks_in(&meant));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The landscape the user saved (2026-11-23: "for some reason Landscape
+/// always loads in as a world with half of its bricks under ground level
+/// (negative Z)"): one of Randomize's, with a river, set down as the
+/// editor sets a lawn down. Its lowest brick, the foot of its edge, is
+/// far below the editor's 0; saved with no offset, it rests on the ground.
+#[test]
+fn a_landscape_with_a_river_is_saved_with_its_lowest_brick_on_the_ground() {
+    use brickloft_core::grass::land;
+    use brickloft_core::spec::{build, Form, FLATTENS, SHARP};
+    use brickloft_core::DVec3;
+    let corners = [(-90.0, -60.0), (90.0, -60.0), (90.0, 60.0), (-90.0, 60.0)];
+    let lawn = land::settings(&Spec { form: Form::Landscape, points: corners.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), closed: true, protrude: true, radius: 4.0, ..Spec::default() });
+    let spec = Spec { pulls: land::compose(&lawn, 7, None).unwrap().pulls, ..lawn }.snapped();
+    // (Randomize's river: the touches that lay its bed, see `land::laid_out`)
+    assert!(spec.pulls.iter().any(|(_, by)| by.y == SHARP + FLATTENS), "no river");
+    let built = build(&spec).unwrap();
+    let bricks: Vec<Painted> = built.bricks.iter().map(|c| (*c, None, 0, [0; 3])).collect();
+    let forms = vec![(spec, Paint::default(), [0; 3])];
+    let (low, high) = (built.bricks.iter().map(|c| c.min[2]).min().unwrap(), built.bricks.iter().map(|c| c.min[2] + c.ext[2]).max().unwrap());
+    let below = built.bricks.iter().filter(|c| c.min[2] < 0).count();
+    println!("the landscape's cells run from {low} to {high}; {below} of its {} bricks are below the editor's 0", built.bricks.len());
+    assert!(low < -4, "the lawn's lowest cell, {low}, is not below the editor's 0");
+    let folder = scratch("landscape");
+    let saved = save(&bricks, &forms, &folder, "Landscape", false, 0).unwrap();
+    assert_eq!(saved.raise, -(2 * low - 1));
+    // read back from the file: the lowest brick's floor at the world's 0, by the crate's own boxes
+    let file = Brdb::open(&saved.path).unwrap().into_reader();
+    let data = file.read_global_data().unwrap();
+    let mut lowest = i32::MAX;
+    for chunk in file.brick_chunk_index(1).unwrap() {
+        for b in file.brick_chunk_soa(1, chunk.index).unwrap().iter_bricks(chunk.index, data.clone()) {
+            lowest = lowest.min(b.unwrap().local_bounds().0.z);
+        }
+    }
+    assert_eq!(lowest, 0);
+    drop(file);
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -318,7 +447,7 @@ fn a_save_cancelled_while_it_is_written_leaves_nothing_in_the_folder() {
     let folder = scratch("cancelled");
     let progress = brickloft_core::progress::Progress::new();
     progress.cancel();
-    assert!(brickloft_core::progress::run(&progress, || save(&bricks, &forms, &folder, "Cancelled", false)).is_err());
+    assert!(brickloft_core::progress::run(&progress, || save(&bricks, &forms, &folder, "Cancelled", false, 0)).is_err());
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0, "neither the world nor its part is left");
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -372,7 +501,7 @@ fn the_folder_is_the_one_asked_for_else_the_games_else_the_editors_with_why() {
     let fallen = choose(None, Some(game.clone()), ours()).unwrap();
     assert_eq!(fallen.path, PathBuf::from("ours"));
     assert!(fallen.fallback.as_ref().unwrap().contains(&game.display().to_string()), "{fallen:?}");
-    let said = told(&Saved { path: PathBuf::from("ours").join("A.brdb"), bricks: 1, bytes: 2 }, &fallen);
+    let said = told(&Saved { path: PathBuf::from("ours").join("A.brdb"), bricks: 1, bytes: 2, raise: 0 }, &fallen);
     assert!(said.starts_with("Saved the world") && said.contains("was not found, so it was saved here instead") && said.contains(FOLDER_VARIABLE), "{said}");
     assert!(choose(None, None, ours()).unwrap().fallback.unwrap().contains("not known"));
     // the game's, there: used

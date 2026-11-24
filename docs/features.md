@@ -43,6 +43,23 @@ closes. The browser page keeps the same choice in the page's own storage.
 **Most cells in one form** is kept the same way, as `most_cells = 32000000`
 (see [Fit and brick count](#fit-and-brick-count)).
 
+**Rest in the background**, under **Tooltips**, stops the editor drawing
+while its window is not the one in use: another window has the focus, or
+it is minimised. It is off unless you tick it, and kept on this computer
+as `rest_in_background = on`. While it rests, the graphics card draws
+nothing: no view, no panel and no shadows. Everything else goes on,
+fifteen times a second instead of at the screen's rate. Claude's calls
+are answered, forms built behind the window and a landscape's plants
+arrive, progress bars advance, and copies, saves and reports are written.
+A GIF being recorded is still drawn at its full rate, and a screenshot or
+a picture Claude asks for is drawn when it is asked for. When the window
+is back in front it draws at once. `--rest-in-background` at launch turns
+it on for that run ([development.md](development.md)). A hidden editor
+rests only when given that word, never because of the value kept. The
+browser page has no such setting, because the browser already stops
+drawing a tab that is not shown. [performance.md](performance.md#resting-in-the-background)
+has what it saves.
+
 Every drop-down list is in alphabetical order, with **Random** and
 **None** first where a list has them. Lists of sizes and counts (a
 recording's size and rate, a maze's **Cells double**, a chandelier's arms, a bed's pillows) keep the order of their sizes or
@@ -490,6 +507,20 @@ The line under it shows the file the name makes: characters Windows does
 not allow in a file name (`< > : " / \ | ? *`) are left out, spaces and
 dots at the ends are dropped, a name is cut at 100 characters, and a
 Windows device name such as `CON` gets a `_` before it.
+
+A world is set on the game's ground: it is lifted (or lowered) whole so
+that its lowest brick rests on the ground, z = 0 in the world file, and no
+brick is below it. The editor's floor is drawn under the lowest brick,
+wherever that is, while the editor's 0 is where a lawn is set down. A
+landscape's lowest brick is the foot of its edge, which comes down to the
+bed of its deepest pond or river, far below that 0, so a landscape saved
+at the editor's heights was half sunk in the game's ground. **Z offset**,
+under the name, raises the world that many microbricks above the ground,
+or sinks it into the ground if less than 0; 0 unless set, whole or ending
+in a half (half a microbrick is the game's finest step for where a brick
+stands). It is kept while the editor is open. Copy to Clipboard is not
+moved: the game sets a prefab down by its own box wherever the player puts
+it, so an offset would change nothing there.
 
 A world of that name already there is never written over unasked. The
 editor asks **Replace** or **Choose another name**; Escape chooses another

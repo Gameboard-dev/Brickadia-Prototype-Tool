@@ -16,6 +16,11 @@
 //! crate's `brdb` feature (see editor/Cargo.toml). Desktop only: a web page
 //! writes no files.
 //!
+//! A world is lifted whole so that its lowest brick rests on the game's
+//! ground ([`on_ground`]), and raised or lowered from there by the
+//! panel's Z offset. A prefab is not: the game sets it down by its own
+//! box wherever the player puts it.
+//!
 //! A world already there is never written over unasked: [`save`] refuses
 //! with [`NotSaved::Taken`], and the panel and MCP then ask (Replace, or
 //! another name). The file is written beside its place under another name
@@ -138,8 +143,11 @@ pub fn usual_name(save_name: &str, form: &str) -> String {
 /// changed. The game's own world has a `GameMode/` folder of settings and
 /// an author too; the crate writes neither for a world it makes, and
 /// the game is left to give its defaults.
-pub fn world_of(bricks: &[Painted], forms: &[Placed], name: &str) -> Result<brdb::World, String> {
-    let mut world = crate::brz::prefab(bricks, forms)?;
+///
+/// Every brick is `raise` game units higher than the editor has it (two
+/// to a microbrick: see [`on_ground`]), grids at an angle with them.
+pub fn world_of(bricks: &[Painted], forms: &[Placed], name: &str, raise: i32) -> Result<brdb::World, String> {
+    let mut world = crate::brz::prefab_within(bricks, forms, crate::brz::MOST_IN_A_CHUNK, raise)?;
     // (all `make_prefab` changed: the type, and Prefab.json in place of World.json)
     world.meta.prefab = None;
     world.meta.world = brdb::WorldJson::default();
@@ -149,6 +157,32 @@ pub fn world_of(bricks: &[Painted], forms: &[Placed], name: &str) -> Result<brdb
     let now = stamp(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
     (bundle.created_at, bundle.updated_at) = (now.clone(), now);
     Ok(world)
+}
+
+/// The lift that sets the bricks on the game's ground, in game units:
+/// what raises the bottom of the lowest brick to the world's 0 (see
+/// `brz::lowest`), or lowers it there if the build floats. Every world is
+/// given it ([`save`]); the panel's Z offset is added to it. `None` with
+/// no bricks.
+///
+/// Why: the editor's floor is drawn under its lowest brick, wherever that
+/// is, while the world's 0 is the game's ground. A landscape's lowest
+/// brick is the foot of its edge, brought down to the bed of its deepest
+/// pond or river, well below the editor's 0 where the lawn is set down,
+/// so a world saved as the editor has it was part sunk in the game's
+/// ground (the user, 2026-11-23: "The landscape is saving part of it
+/// submerged into the ground of Brickadia"; "It should be pushed up
+/// accordingly so all are above the ground").
+///
+/// Game units, of which a microbrick is two: the file places bricks in
+/// them, and a brick written from the editor's cells has its floor on an
+/// odd unit when its form stands on an even one (cell 0 spans -1 to 1), so
+/// that sitting it on the ground can take half a microbrick. A grid at an
+/// angle may leave its lowest corner between units: it is raised to the
+/// unit above, so that nothing is below the ground.
+pub fn on_ground(bricks: &[Painted], forms: &[Placed]) -> Option<i32> {
+    // (less a hair, so that a corner a rounding error above a whole unit is not raised a unit more)
+    crate::brz::lowest(bricks, forms).map(|low| (-low - 1e-6).ceil() as i32)
 }
 
 /// A time as the game writes it in a bundle, `2026.11.17-22.35.53`, in
@@ -175,6 +209,9 @@ pub struct Saved {
     pub path: PathBuf,
     pub bricks: usize,
     pub bytes: u64,
+    /// how far every brick was raised from where the editor has it, in
+    /// game units: the lift to the ground and the Z offset together
+    pub raise: i32,
 }
 
 /// Why a world was not written.
@@ -210,15 +247,18 @@ impl Drop for Part {
 }
 
 /// Write the bricks as a world called `name` (cleaned: see [`file_stem`])
-/// into `folder`, made if it is not there. Refused with
-/// [`NotSaved::Taken`] if a world of that name is there, unless `replace`.
+/// into `folder`, made if it is not there, lifted so that its lowest
+/// brick rests on the game's ground ([`on_ground`]) and then `offset`
+/// game units higher (the panel's Z offset, 0 unless set; less than 0
+/// sinks it). Refused with [`NotSaved::Taken`] if a world of that name is
+/// there, unless `replace`.
 ///
 /// Written first as `<name>.brdb.part` beside it, a name the game does not
 /// list, and moved over `<name>.brdb` once whole (a move within a folder,
 /// which replaces a file at once on Windows). Writing into the world's own
 /// file would have SQLite add a revision to the world that is there
 /// rather than replace it (`Brdb::new` opens a file that exists).
-pub fn save(bricks: &[Painted], forms: &[Placed], folder: &Path, name: &str, replace: bool) -> Result<Saved, NotSaved> {
+pub fn save(bricks: &[Painted], forms: &[Placed], folder: &Path, name: &str, replace: bool, offset: i32) -> Result<Saved, NotSaved> {
     use NotSaved::{Failed, Taken};
     if bricks.is_empty() {
         return Err(Failed("there are no bricks to save".into()));
@@ -228,7 +268,9 @@ pub fn save(bricks: &[Painted], forms: &[Placed], folder: &Path, name: &str, rep
     if !replace && path.exists() {
         return Err(Taken(path));
     }
-    let world = world_of(bricks, forms, &stem).map_err(|e| Failed(format!("could not make the world: {e}")))?;
+    // (one pass over the bricks, cheap beside writing them)
+    let raise = on_ground(bricks, forms).unwrap_or(0).saturating_add(offset);
+    let world = world_of(bricks, forms, &stem, raise).map_err(|e| Failed(format!("could not make the world: {e}")))?;
     std::fs::create_dir_all(folder).map_err(|e| Failed(format!("could not make the folder {}: {e}", folder.display())))?;
     let part = Part(folder.join(format!("{stem}.brdb.part")), false);
     // (one left by a save the computer stopped in the middle of: SQLite would open it as a world and add to it)
@@ -248,7 +290,7 @@ pub fn save(bricks: &[Painted], forms: &[Placed], folder: &Path, name: &str, rep
     let mut part = part;
     part.1 = true;
     let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
-    Ok(Saved { path, bricks: bricks.len(), bytes })
+    Ok(Saved { path, bricks: bricks.len(), bytes, raise })
 }
 
 /// What to tell the player of a world saved: where, and, if it is not in
@@ -264,12 +306,12 @@ pub fn told(saved: &Saved, folder: &Folder) -> String {
 /// Save the bricks as a world in the worlds folder ([`folder`]): what
 /// the panel's Save as World does, behind the window. Returns what to
 /// tell the player, which begins "Saved" if it was.
-pub fn save_named(bricks: &[Painted], forms: &[Placed], name: &str, replace: bool) -> String {
+pub fn save_named(bricks: &[Painted], forms: &[Placed], name: &str, replace: bool, offset: i32) -> String {
     let folder = match folder() {
         Ok(folder) => folder,
         Err(e) => return format!("Not saved as a world: {e}"),
     };
-    match save(bricks, forms, &folder.path, name, replace) {
+    match save(bricks, forms, &folder.path, name, replace, offset) {
         Ok(saved) => told(&saved, &folder),
         Err(e) => format!("Not saved as a world: {}", e.told()),
     }

@@ -112,7 +112,7 @@ options and what a hidden editor cannot do.
 
 | Tool | What it does |
 |---|---|
-| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) why its ground is not as deep as dug (`depth_held_because`), and what a bound on its plants' bricks left out of its last randomize_lawn (`plants_held_because`); for the form being edited, how high an arch on legs stands above their floor (`pillar_height`), why it was built in bricks larger than a microbrick (`size_set_because`), why a plant's ivy was unticked where it could not be grown (`ivy_set_because`), and a Canvas's settings, picture and generator job (`canvas_picture`, see [Canvas](#forms-and-their-settings)); a plant still being built behind the window is `still_building`, with no bricks yet, and `forms_still_building` counts them. It waits for none of them. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span at its brick size. A form over it at single microbricks is built in larger bricks, and refused as too large only where even the coarsest size it may be built in is over. And `most_plant_bricks` is the panel's **Most plant bricks**, the most bricks `randomize_lawn` gives a landscape's plants; it is set in the panel only, as `most_cells_in_one_form` is. |
+| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) why its ground is not as deep as dug (`depth_held_because`), and what a bound on its plants' bricks left out of its last randomize_lawn (`plants_held_because`); for the form being edited, how high an arch on legs stands above their floor (`pillar_height`), why it was built in bricks larger than a microbrick (`size_set_because`), why a plant's ivy was unticked where it could not be grown (`ivy_set_because`), and a Canvas's settings, picture and generator job (`canvas_picture`, see [Canvas](#forms-and-their-settings)); a plant still being built behind the window is `still_building`, with no bricks yet, and `forms_still_building` counts them. It waits for none of them. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span at its brick size. A form over it at single microbricks is built in larger bricks, and refused as too large only where even the coarsest size it may be built in is over. And `most_plant_bricks` is the panel's **Most plant bricks**, the most bricks `randomize_lawn` gives a landscape's plants; it is set in the panel only, as `most_cells_in_one_form` is. `rest_in_background` is the panel's **Rest in the background** (or `--rest-in-background`), and `frames_rested` counts the frames that drew nothing because of it ([features.md](features.md)). |
 | `add_form` | Adds a form of a given kind with given settings, colour and position. The camera turns to face it. |
 | `update_form` | Changes one form's settings, colour or position. Only what is given changes, but for the colours that come with a change of form or texture (below). With `wait: false` the form being edited is built behind the window (see [Long work](#long-work)). |
 | `remove_form` | Takes a form out of the workspace. |
@@ -143,7 +143,7 @@ options and what a hidden editor cannot do.
 | `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, or presses and lets go of one of a few keys (`key_down`, `key_up`: R, X, Y, Z, Escape, 7, 9, Numpad7, Numpad9), one step a frame, through the same handling as the player's, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
 | `get_jobs` | Lists the long work under way: each job's name, stage, how far it has got, how long it has run, and the word `cancel_job` takes to stop it (see [Long work](#long-work)). |
 | `cancel_job` | Stops a job that `get_jobs` lists, leaving the workspace as it was before the job began. |
-| `save_world` | Saves what Copy to Clipboard would copy (the form being edited and any picked with it) as a Brickadia world, `<name>.brdb`, in the game's worlds folder, as **Save as World** does (see [Saving a world](#saving-a-world)). A world of that name already there is refused, naming it, unless `replace` is true. Returns the file's path, its bricks and its size. |
+| `save_world` | Saves what Copy to Clipboard would copy (the form being edited and any picked with it) as a Brickadia world, `<name>.brdb`, in the game's worlds folder, as **Save as World** does (see [Saving a world](#saving-a-world)). A world of that name already there is refused, naming it, unless `replace` is true. The world's lowest brick is set on the game's ground, and `z_offset` (microbricks) raises or sinks it from there. Returns the file's path, its bricks, its size and how far it was raised. |
 | `generate_canvas_picture` | Draws a picture for the Canvas being edited with the picture generator on this computer, from a prompt, and lays it on the Canvas. Returns at once; `get_workspace`'s `canvas_picture` tells how far the job has got. Refused on a form that is not a Canvas, or when the generator is not running (see [generator.md](generator.md)). |
 | `open_canvas_image` | Lays a PNG or JPG file on the Canvas being edited, as dropping it on the editor does. Refused on a form that is not a Canvas. |
 | `quit` | Closes a hidden editor once the answer has been sent (see [For automated testing](#for-automated-testing)). An editor with a window refuses. |
@@ -238,10 +238,17 @@ a world being saved from the panel.
 
 ### Saving a world
 
-`save_world` takes `name`, which it needs, and `replace`, false unless
-given. It writes the bricks a copy would copy as a Brickadia world in the
+`save_world` takes `name`, which it needs, `replace`, false unless
+given, and `z_offset`, 0 unless given. It writes the bricks a copy would copy as a Brickadia world in the
 game's worlds folder (`%LOCALAPPDATA%\Brickadia\Saved\Worlds`), where the
 game lists it, for builds too large for the game to paste as a prefab.
+The world is lifted (or lowered) whole so that its lowest brick rests on
+the game's ground (z = 0 in the file), as **Save as World** does, so that
+a landscape's river and pond beds are not sunk below it. `z_offset` raises
+it that many microbricks above the ground, or sinks it if less than 0,
+whole or ending in a half (`2.5`; `2.25` is refused). The answer gives
+`z_offset` and `raised`: how many microbricks every brick moved up from
+its height in the editor, the lift to the ground and the offset together.
 The name is cleaned as the panel cleans it (characters Windows does not
 allow in a file name are left out; see
 [features.md](features.md#saving-as-a-world)), so it cannot name another
@@ -872,9 +879,10 @@ microbrick, each cell the mean colour of the picture it covers (see
 [features.md](features.md#canvas)): a cube's largest face through its
 shortest length, or each face of a box thick enough to be hollow; a
 filled arch; a circle; or a spline's filled outline lying flat in one
-plane. A sphere takes no notice of it. `none` (the usual) is none. It is
-laid in a frame a microbrick wide, through a depth held to 3, and takes
-the place of `glass`, `mosaic`, `stones` and `hedge`. A ring (a circle
+plane. Any other form, a sphere among them, takes no notice of it.
+`none`, the default, lays no picture. The picture is laid in a frame a
+microbrick wide, through the form's depth held to 3 microbricks, and a
+Canvas takes the place of `glass`, `mosaic`, `stones` and `hedge`. A ring (a circle
 not filled) has its `fill` set to true; an unfilled arch or spline, a
 round tube or a hedge has its `canvas` set to `none`, the picture kept
 with the form; the workspace says which, and what to set, as
@@ -883,14 +891,14 @@ with the form; the workspace says which, and what to set, as
 <!-- rows of canvas -->
 | Value | Meaning |
 |---|---|
-| `detail` | 0 to 20 (16 if not given): how finely the picture's colours are kept, 0 to 20; at 20 every cell keeps its own colour (the mean of the picture it covers), and each step down joins neighbouring cells a hundredth further apart in Oklab into one piece of their mean colour (0.2 at 0). |
-| `transparency` | 0 to 10 (0 if not given): how see-through the picture is: 0 opaque (plain bricks in the picture's colours), 1 to 10 the game's glass from barely see-through to wholly clear; the frame stays opaque, and a change of it builds nothing. |
+| `detail` | 0 to 20 (16 if not given): how finely the picture's colours are kept: at 20 every cell keeps its own colour (the mean of the picture it covers), and each step down joins neighbouring cells whose colours are a hundredth further apart (in Oklab, a measure of how different two colours look) into one piece of their mean colour, up to 0.2 apart at 0. |
+| `transparency` | 0 to 10 (0 if not given): how see-through the picture is: 0 opaque (plain bricks in the picture's colours), 1 to 10 the game's glass from barely see-through to wholly clear; the frame stays opaque, and changing Transparency builds nothing. |
 <!-- end of rows -->
 
 The picture is given by `generate_canvas_picture`, from a prompt, or by
 `open_canvas_image`, from a PNG or JPG file, and is saved with the form.
-With none yet the face is one off-white colour. The form being edited's
-`canvas_picture` in `get_workspace` tells its `detail` and
+With none yet the face is one off-white colour. For the form being
+edited, `canvas_picture` in `get_workspace` tells its `detail` and
 `transparency`, its `prompt` and `seed`, its `picture` (its pixels, the
 face it was made for, and for a generated one the prompt and seed it was
 made from), what a generated picture `needs` at the face's size
@@ -901,8 +909,9 @@ smaller: "This face is 41 across; the picture keeps all its shapes from
 107 across, so finer shapes and lines merge. Set Radius to 53 or more
 for the full picture." A Canvas comes in its frame's colour and its
 face's (mode `pattern`); each brick of a picture is its own colour from
-the picture, and `transparency` sets how see-through those bricks are
-drawn and written, which builds nothing again.
+the picture, and `transparency` sets how see-through those bricks are,
+on screen and in the file written for the game; changing it builds
+nothing.
 
 For example, this call adds a circle of radius 40 standing upright,
 facing Y, as a Canvas half see-through:

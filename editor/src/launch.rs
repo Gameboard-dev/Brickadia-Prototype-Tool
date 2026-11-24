@@ -38,7 +38,7 @@ const SIDES: std::ops::RangeInclusive<u32> = 64..=8192;
 
 /// What the program takes, said when it is given something else.
 pub const USAGE: &str = "\
-usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH] [--renderer gl|vulkan] [--most-plant-bricks N]
+usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH] [--renderer gl|vulkan] [--most-plant-bricks N] [--rest-in-background]
 
   form        which form to open on, by its place in the menu counted from 0
   --claude    listen for Claude (MCP) from the start
@@ -55,7 +55,11 @@ usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH] [--rendere
   --most-plant-bricks N
               the most bricks Randomize may give a landscape's plants on
               this computer, in place of the hard 4 million; the share of
-              its memory still holds (see memory.rs)";
+              its memory still holds (see memory.rs)
+  --rest-in-background
+              draw nothing while the window is not the one in use, for
+              this run, as the panel's Rest in the background does; a
+              hidden editor then draws only the pictures asked of it";
 
 /// How the editor is started.
 #[derive(Clone, Debug, PartialEq)]
@@ -74,13 +78,16 @@ pub struct Launch {
     pub renderer: Option<crate::render::Kind>,
     /// the most bricks a landscape's plants may be, in place of `memory::HARD_MOST`
     pub most_plant_bricks: Option<f64>,
+    /// whether to rest in the background for this run, in place of the
+    /// setting kept (see `rest`); the one way a hidden editor rests
+    pub rest_in_background: bool,
 }
 
 impl Default for Launch {
     /// As the program starts with nothing after its name, and as the
     /// browser page starts.
     fn default() -> Launch {
-        Launch { form: Menu::Cube, claude: false, port: PORT, hidden: false, size: None, renderer: None, most_plant_bricks: None }
+        Launch { form: Menu::Cube, claude: false, port: PORT, hidden: false, size: None, renderer: None, most_plant_bricks: None, rest_in_background: false }
     }
 }
 
@@ -99,9 +106,10 @@ pub fn parse(args: &[String], port_from_env: Option<&str>) -> Result<Launch, Str
         };
         let mut value = || joined.clone().or_else(|| words.next().cloned()).ok_or(format!("{flag} needs a value after it"));
         match flag {
-            "--claude" | "--hidden" if joined.is_some() => return Err(format!("{flag} takes no value")),
+            "--claude" | "--hidden" | "--rest-in-background" if joined.is_some() => return Err(format!("{flag} takes no value")),
             "--claude" => launch.claude = true,
             "--hidden" => launch.hidden = true,
+            "--rest-in-background" => launch.rest_in_background = true,
             "--port" => port = Some(port_of(&value()?).map_err(|why| format!("--port {why}"))?),
             "--size" => launch.size = Some(size_of(&value()?)?),
             "--renderer" => {
@@ -205,6 +213,8 @@ mod tests {
         assert!(parse(&words("--renderer dx12"), None).is_err());
         assert_eq!(launch("--most-plant-bricks 30000000").most_plant_bricks, Some(3e7));
         assert!(parse(&words("--most-plant-bricks 0"), None).is_err() && parse(&words("--most-plant-bricks many"), None).is_err());
+        assert!(launch("--hidden --rest-in-background").rest_in_background && !launch("--hidden").rest_in_background);
+        assert!(parse(&words("--rest-in-background=yes"), None).is_err());
         // a size without --hidden is the window's
         assert_eq!(launch("--size=800X600"), Launch { size: Some([800, 600]), ..Launch::default() });
         for refused in ["--size 10x10", "--size 9000x600", "--size 800", "--size x", "--size 800x600x2"] {

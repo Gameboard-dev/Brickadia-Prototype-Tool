@@ -25,7 +25,7 @@
 //! here with no graphics context (`render::input`), and each frame is
 //! given the renderer to draw with.
 
-use crate::render::{input::Events, Frame, Renderer};
+use crate::render::{input::Events, Ended, Frame, Renderer};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -87,50 +87,84 @@ impl Desk {
     }
 
     /// Call `frame` for every frame, with the renderer to draw it with,
-    /// for as long as the window is open, or until it returns true.
+    /// for as long as the window is open, or until it ends with
+    /// [`Ended::Quit`]. A frame drawn is shown; one that rested in the
+    /// background (`rest`) is not.
     ///
     /// A window is drawn when winit says it is to be redrawn. Whether a
     /// window that is not on the screen is told so is the system's choice
     /// (on Windows the redraw comes as a paint message), so a hidden editor
     /// draws by the clock instead, every [`HIDDEN_FRAME`], once winit has
-    /// handed over the events that came.
+    /// handed over the events that came. A frame that rests is followed by
+    /// the clock too, [`crate::rest::FRAME`] later, in a window as in a
+    /// hidden editor, and no redraw is asked for until the window is back
+    /// in front, when one is asked for at once.
     /// https://docs.rs/winit/0.28/winit/event/enum.Event.html#variant.MainEventsCleared
-    pub fn render_loop<F: 'static + FnMut(Frame, &mut dyn Renderer) -> bool>(self, mut renderer: Box<dyn Renderer>, mut frame: F) {
+    pub fn render_loop<F: 'static + FnMut(Frame, &mut dyn Renderer) -> Ended>(self, mut renderer: Box<dyn Renderer>, mut frame: F) {
         let Desk { window, event_loop, dropped, hidden } = self;
         let mut input = Events::from_winit_window(&window);
         let mut due = Instant::now();
         // (none between frames, to measure what the card can do flat out: see `timing::unpaced`)
         let pace = if crate::timing::unpaced() { Duration::ZERO } else { HIDDEN_FRAME };
+        // whether the window is in front, and whether the last frame rested (see `rest`)
+        let mut seen = crate::rest::Seen::new(window.has_focus());
+        let mut resting = false;
         event_loop.run(move |event, _, control_flow| match event {
-            Event::MainEventsCleared => match hidden {
-                None => window.request_redraw(),
-                Some(size) => {
-                    // (woken early by an event, it waits on for the rest of the frame)
-                    if Instant::now() >= due {
-                        let mut given = input.generate();
+            Event::MainEventsCleared if hidden.is_none() && !resting => window.request_redraw(),
+            Event::MainEventsCleared => {
+                // (woken early by an event, it waits on for the rest of the frame)
+                if Instant::now() >= due {
+                    let mut given = input.generate();
+                    // (a hidden editor has no window in front: it rests only if asked to, see `rest`)
+                    given.background = hidden.is_some() || seen.background();
+                    if let Some(size) = hidden {
                         (given.viewport, given.device_pixel_ratio) = (size, 1.0);
-                        if frame(given, renderer.as_mut()) {
+                    }
+                    match frame(given, renderer.as_mut()) {
+                        Ended::Quit => {
                             *control_flow = ControlFlow::Exit;
                             return;
                         }
-                        renderer.present();
-                        // (a frame that took longer than one is followed at once, not by a burst to catch up)
-                        due = (due + pace).max(Instant::now());
+                        Ended::Rested => {
+                            renderer.rest();
+                            (resting, due) = (true, Instant::now() + crate::rest::FRAME);
+                        }
+                        Ended::Drawn => {
+                            renderer.present();
+                            resting = false;
+                            // (a window that rested and drew, for a picture or with the setting switched off, goes back to its redraws)
+                            if hidden.is_none() {
+                                *control_flow = ControlFlow::Poll;
+                                window.request_redraw();
+                                return;
+                            }
+                            // (a frame that took longer than one is followed at once, not by a burst to catch up)
+                            due = (due + pace).max(Instant::now());
+                        }
                     }
-                    *control_flow = ControlFlow::WaitUntil(due);
                 }
-            },
+                *control_flow = ControlFlow::WaitUntil(due);
+            }
             Event::RedrawRequested(_) if hidden.is_none() => {
-                if frame(input.generate(), renderer.as_mut()) {
-                    *control_flow = ControlFlow::Exit;
-                    return;
+                let mut given = input.generate();
+                given.background = seen.background();
+                match frame(given, renderer.as_mut()) {
+                    Ended::Quit => *control_flow = ControlFlow::Exit,
+                    Ended::Rested => {
+                        renderer.rest();
+                        (resting, due) = (true, Instant::now() + crate::rest::FRAME);
+                        *control_flow = ControlFlow::WaitUntil(due);
+                    }
+                    Ended::Drawn => {
+                        renderer.present();
+                        *control_flow = ControlFlow::Poll;
+                        window.request_redraw();
+                    }
                 }
-                renderer.present();
-                *control_flow = ControlFlow::Poll;
-                window.request_redraw();
             }
             Event::WindowEvent { ref event, .. } => {
                 input.handle_winit_window_event(event);
+                seen.note(event);
                 match event {
                     WindowEvent::Resized(size) => renderer.resize(size.width, size.height),
                     WindowEvent::ScaleFactorChanged { new_inner_size, .. } => renderer.resize(new_inner_size.width, new_inner_size.height),
@@ -138,6 +172,12 @@ impl Desk {
                     // (several files dropped together come one event each)
                     WindowEvent::DroppedFile(path) => dropped.borrow_mut().push(path.clone()),
                     _ => {}
+                }
+                // (back in front: drawn at once, and then at the screen's rate)
+                if resting && hidden.is_none() && !seen.background() && *control_flow != ControlFlow::Exit {
+                    resting = false;
+                    *control_flow = ControlFlow::Poll;
+                    window.request_redraw();
                 }
             }
             _ => {}

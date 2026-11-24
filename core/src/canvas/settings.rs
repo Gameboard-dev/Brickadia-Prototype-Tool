@@ -24,7 +24,7 @@ settings! {
         detail: whole(0, super::pixels::MOST_DETAIL) = 16 => {
             label: "Detail",
             help: "How finely the picture's colours are kept, 0 to 20. Higher keeps finer differences in colour; at the top every cell keeps its own colour, the mean of the picture it covers. Lower joins neighbouring cells of near colours into fewer, larger pieces of one colour. A larger face keeps more of the picture: each cell covers less of it.",
-            mcp: "how finely the picture's colours are kept, 0 to 20; at 20 every cell keeps its own colour (the mean of the picture it covers), and each step down joins neighbouring cells a hundredth further apart in Oklab into one piece of their mean colour (0.2 at 0)",
+            mcp: "how finely the picture's colours are kept: at 20 every cell keeps its own colour (the mean of the picture it covers), and each step down joins neighbouring cells whose colours are a hundredth further apart (in Oklab, a measure of how different two colours look) into one piece of their mean colour, up to 0.2 apart at 0",
         }
         /// How see-through the picture is: 0 opaque, the picture's bricks
         /// plain bricks of its colours, and 1 to 10 the game's steps of glass
@@ -38,7 +38,7 @@ settings! {
         transparency: whole(0, 10) = 0 => {
             label: "Transparency",
             help: "How see-through the picture is. 0: opaque, plain bricks in the picture's colours. 1 to 10: the game's glass, from barely see-through to wholly clear. The frame stays solid. It changes no brick, so nothing is built again.",
-            mcp: "how see-through the picture is: 0 opaque (plain bricks in the picture's colours), 1 to 10 the game's glass from barely see-through to wholly clear; the frame stays opaque, and a change of it builds nothing",
+            mcp: "how see-through the picture is: 0 opaque (plain bricks in the picture's colours), 1 to 10 the game's glass from barely see-through to wholly clear; the frame stays opaque, and changing Transparency builds nothing",
         }
     }
 }

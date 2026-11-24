@@ -342,7 +342,8 @@ pub(super) fn workspace(state: &State) -> Value {
     // (a Canvas: its settings, its prompt, its picture, what it needs and the generator's job)
     listed[0]["canvas_picture"] = json!(state.picture_summary());
     // (a setting of this computer and not of any form: see `State::most_cells`)
-    let mut told = json!({ "forms": listed, "most_cells_in_one_form": state.most_cells, "most_plant_bricks": state.most_plant_bricks.0 });
+    // (and whether frames rest in the background, and how many have: see `rest`)
+    let mut told = json!({ "forms": listed, "most_cells_in_one_form": state.most_cells, "most_plant_bricks": state.most_plant_bricks.0, "rest_in_background": state.rest_in_background, "frames_rested": state.frames_rested });
     let left = building.iter().filter(|b| **b).count();
     if left > 0 {
         told["forms_still_building"] = json!(left);
@@ -733,17 +734,26 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
         "save_world" => {
             let name = arguments.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).ok_or("name is the world's name; its file in the game's worlds folder is that name with .brdb")?;
             let replace = arguments.get("replace").and_then(Value::as_bool).unwrap_or(false);
+            // The Z offset above the ground, where every world is set (see
+            // `world::on_ground`), in microbricks whole or ending in a half,
+            // as every length MCP is given; in game units, two to a
+            // microbrick, as `world::save` takes it.
+            let most = brickloft_core::spec::MAX_SPAN;
+            let offset = match arguments.get("z_offset") {
+                None => 0,
+                Some(v) => v.as_f64().map(|v| v * 2.0).filter(|u| u.fract() == 0.0 && u.abs() <= 2.0 * most).ok_or(format!("z_offset is a number of microbricks, whole or ending in a half (2.5), within {most} of 0"))? as i32,
+            };
             // (every brick, those of plants still waiting to be built among them, as a copy has)
             state.build_owed_now();
             let (bricks, forms) = state.copied();
             let folder = crate::world::folder()?;
-            let saved = crate::world::save(&bricks, &forms, &folder.path, name, replace).map_err(|e| match e {
+            let saved = crate::world::save(&bricks, &forms, &folder.path, name, replace, offset).map_err(|e| match e {
                 crate::world::NotSaved::Taken(path) => format!("a world is already saved as {}. Call save_world again with replace: true to replace it, or give another name", path.display()),
                 crate::world::NotSaved::Failed(why) => format!("Not saved as a world: {why}"),
             })?;
             let said = crate::world::told(&saved, &folder);
             state.toast = Some((said, None));
-            return Ok(json!({ "saved": saved.path.display().to_string(), "bricks": saved.bricks, "bytes": saved.bytes, "outside_the_games_folder": folder.fallback }).to_string());
+            return Ok(json!({ "saved": saved.path.display().to_string(), "bricks": saved.bricks, "bytes": saved.bytes, "z_offset": f64::from(offset) / 2.0, "raised": f64::from(saved.raise) / 2.0, "outside_the_games_folder": folder.fallback }).to_string());
         }
         // A Canvas's picture: generated from a prompt on this computer, or
         // read from a file (see `state::canvas`). Each acts on the form

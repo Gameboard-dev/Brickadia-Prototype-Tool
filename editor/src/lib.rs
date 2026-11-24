@@ -38,6 +38,8 @@ pub mod panel;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod places;
 pub mod render;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod rest;
 pub mod eyedropper;
 pub mod ruler;
 pub mod turn_cube;
@@ -311,6 +313,8 @@ pub fn run_form(launch: launch::Launch) {
             state.gif.set_longest(minutes);
         }
         state.gif.clipboard = !launch.hidden;
+        // (and whether to rest in the background: --rest-in-background, else as kept; a hidden editor only when asked at launch, see `rest`)
+        state.rest_in_background = rest::at_start(launch.rest_in_background, kept.get(rest::KEPT_AS).filter(|_| !launch.hidden));
     }
     // the leg of a flight the camera is on: where it set out from and
     // which way it was looking, and how long ago in seconds
@@ -349,7 +353,7 @@ pub fn run_form(launch: launch::Launch) {
     let dropped = window.dropped();
     // Where each frame's time goes, written to the file BRICKLOFT_FRAME_TIMES names, and nothing when it names none (see `timing`).
     let mut timing = timing::Timing::from_env();
-    let body = move |mut frame: render::Frame, renderer: &mut dyn render::Renderer| -> bool {
+    let body = move |mut frame: render::Frame, renderer: &mut dyn render::Renderer| -> render::Ended {
         // (the time since the last lap to `stage`: a test of an `Option` when timing is off)
         macro_rules! lap {
             ($stage:ident) => {
@@ -752,7 +756,7 @@ pub fn run_form(launch: launch::Launch) {
                 // and closes itself: nobody can see it to close it.
                 if server.closed() {
                     timing = None;
-                    return true;
+                    return render::Ended::Quit;
                 }
                 // (a change over MCP, a touch of the brush among them, is timed until its bricks are drawn)
                 if let Some(t) = timing.as_mut() {
@@ -760,7 +764,7 @@ pub fn run_form(launch: launch::Launch) {
                 }
                 if hidden && server.idle() > mcp::LEFT_BEHIND {
                     eprintln!("brickloft: a hidden editor has had no MCP request for {} minutes, so it closes itself.", mcp::LEFT_BEHIND.as_secs() / 60);
-                    return true;
+                    return render::Ended::Quit;
                 }
                 if called.iter().any(|name| name == "take_screenshot") {
                     // a picture is of the editor, not of the notice that one was asked for
@@ -1189,13 +1193,20 @@ pub fn run_form(launch: launch::Launch) {
             shadow_due = true;
         }
 
+        // Resting in the background (see `rest`): everything above and below
+        // goes on, but no shadows are cast and nothing is drawn or shown,
+        // unless a picture is wanted of this frame, a recording's among them.
+        #[cfg(not(target_arch = "wasm32"))]
+        let rest = frame.background && state.rest_in_background && !(state.gif.recording() || gif_keyed.is_some() || asked.gif || shot_keyed.is_some() || asked.screenshot || claude.as_ref().is_some_and(|server| server.wants_picture(false) || server.wants_picture(true)));
+        #[cfg(target_arch = "wasm32")]
+        let rest = false;
         // The shadow map is redrawn only when the bricks have changed, not
         // every frame: turning the camera does not move a shadow. And
         // while something is being dragged, no more than thirty times a
         // second: each redrawing draws every brick once more, and a drag
         // changes the bricks at every frame. The shadows are then a frame
         // behind the bricks at most, and are right the moment the drag ends.
-        if shadow_due && (!state.busy || now_ms() - shadow_at >= 1000.0 / 30.0) {
+        if !rest && shadow_due &&(!state.busy || now_ms() - shadow_at >= 1000.0 / 30.0) {
             (shadow_due, shadow_at) = (false, now_ms());
             lap!(Other);
             if let Some(t) = timing.as_mut() {
@@ -1254,11 +1265,11 @@ pub fn run_form(launch: launch::Launch) {
         }
         // (the same bricks as a copy, saved as a world in the game's worlds folder: see `world`)
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some((name, replace)) = asked.world.take() {
+        if let Some((name, replace, raise)) = asked.world.take() {
             state.build_owed_now();
             let (bricks, forms) = state.copied();
             let job = format!("Saving {} bricks as a world", bricks.len());
-            finished.extend(state.chore(job, jobs::Cancel::World, move || world::save_named(&bricks, &forms, &name, replace)).map(|said| (jobs::Cancel::World, said)));
+            finished.extend(state.chore(job, jobs::Cancel::World, move || world::save_named(&bricks, &forms, &name, replace, raise)).map(|said| (jobs::Cancel::World, said)));
         }
         if asked.clear_reports {
             state.report_note = send::clear_reports();
@@ -1322,8 +1333,10 @@ pub fn run_form(launch: launch::Launch) {
                 Mat4::from_translation(v(middle)) * turns[k] * Mat4::from_nonuniform_scale(length, thick, thick)
             })
         });
-        renderer.draw_scene(&camera, &render::Scene { rings, arrows, carried: state.carried.is_some() });
-        if let Some(t) = timing.as_mut() {
+        if !rest {
+            renderer.draw_scene(&camera, &render::Scene { rings, arrows, carried: state.carried.is_some() });
+        }
+        if let Some(t) = timing.as_mut().filter(|_| !rest) {
             t.card_end(renderer.clock());
             t.lap(timing::Stage::Scene);
             // What was drawn: each form's bricks as its set counted them.
@@ -1370,7 +1383,8 @@ pub fn run_form(launch: launch::Launch) {
         if let Some(t) = timing.as_mut() {
             t.card_begin(timing::Card::Egui, renderer.clock());
         }
-        if let Some(painted) = gui.take() {
+        // (left untaken while resting: its textures' changes are kept for the frame that paints it, see `render::panel::Panel::update`)
+        if let Some(painted) = (!rest).then(|| gui.take()).flatten() {
             renderer.draw_egui(render::Egui::Panel, &painted);
         }
         if let Some(t) = timing.as_mut() {
@@ -1404,7 +1418,7 @@ pub fn run_form(launch: launch::Launch) {
             }
             // the mark of a recording, drawn last: after every picture of
             // the window has been read back, so that it is in none of them
-            if let Some(status) = state.gif.status(gif_at) {
+            if let Some(status) = state.gif.status(gif_at).filter(|_| !rest) {
                 if let Some(painted) = gif_mark.get_or_insert_with(gif::Mark::default).draw(frame.accumulated_time, frame.viewport, frame.device_pixel_ratio, &status) {
                     renderer.draw_egui(render::Egui::Mark, &painted);
                 }
@@ -1415,7 +1429,11 @@ pub fn run_form(launch: launch::Launch) {
         if let Some(t) = timing.as_mut() {
             t.end(renderer.clock());
         }
-        false
+        if rest {
+            state.frames_rested += 1;
+            return render::Ended::Rested;
+        }
+        render::Ended::Drawn
     };
     #[cfg(not(target_arch = "wasm32"))]
     window.render_loop(renderer, body);
@@ -1424,8 +1442,8 @@ pub fn run_form(launch: launch::Launch) {
     {
         let (mut renderer, mut body) = (renderer, body);
         window.render_loop(move |input| {
-            let frame = render::Frame { events: input.events, elapsed_time: input.elapsed_time, accumulated_time: input.accumulated_time, viewport: input.viewport, device_pixel_ratio: input.device_pixel_ratio, numpad: Vec::new() };
-            FrameOutput { exit: body(frame, renderer.as_mut()), ..FrameOutput::default() }
+            let frame = render::Frame { events: input.events, elapsed_time: input.elapsed_time, accumulated_time: input.accumulated_time, viewport: input.viewport, device_pixel_ratio: input.device_pixel_ratio, numpad: Vec::new(), background: false };
+            FrameOutput { exit: body(frame, renderer.as_mut()) == render::Ended::Quit, ..FrameOutput::default() }
         });
     }
 }
