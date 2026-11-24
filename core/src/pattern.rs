@@ -47,7 +47,7 @@
 use crate::fit_planar::{fit_planar, Fit, Opts};
 use crate::par::Threads;
 use crate::shapes::{CellBrick, Special};
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use std::collections::HashMap;
 
 mod settings;
@@ -82,6 +82,39 @@ pub const STYLES: [Style; 5] = [
     Style { name: "bricks", drawn: Drawn::Bricks },
     Style { name: "cobblestone", drawn: Drawn::Cobbles },
 ];
+
+/// Take bricks off a curved form, and say why, in the three parts the
+/// user asked of a note (2026-11-19 and 2026-11-23): the issue, what it
+/// means, and the control and value to set. `None` where nothing was set.
+///
+/// The user, 2026-11-24: "'bevelled' only makes sense for flat surfaces.
+/// Bricks should NOT be offered for curved forms like the Pyramid,
+/// Revolve, or Sphere." Bricks are courses laid on a flat face; on such a
+/// form a pattern is laid only on whatever few columns happen to be flat
+/// all through (see `spec::pattern_flat_faces`), which shows as a patch
+/// of courses on a curve. The Texture list leaves bricks out for those
+/// forms (a sphere's offers glass alone; a pyramid, a turned form and an
+/// imported model have no list), and for a band built as a round tube. A
+/// form can still come by them: a form changed in the panel keeps the
+/// texture it had, and MCP or a save may ask for them; then they are taken
+/// off here. The other styles are left as they are: the user named bricks.
+pub fn settle(spec: &mut crate::spec::Spec) -> Option<String> {
+    use crate::spec::Form;
+    let mosaic = spec.mosaic?;
+    if STYLES.get(mosaic.style).map(|s| s.name) != Some("bricks") {
+        return None;
+    }
+    let (why, then) = match spec.form {
+        Form::Sphere => ("a sphere is curved all over", "Change the form to Cube, Circle, Spline or Arch, then set Texture to bricks"),
+        Form::Pyramid => ("a pyramid's sides slope", "Change the form to Cube, Circle, Spline or Arch, then set Texture to bricks"),
+        Form::Revolve => ("a turned form is curved all round", "Change the form to Cube, Circle, Spline or Arch, then set Texture to bricks"),
+        Form::Imported => ("an imported model's faces are curved or sloped", "Change the form to Cube, Circle, Spline or Arch, then set Texture to bricks"),
+        Form::Arc | Form::Circle | Form::Arch(_) | Form::Spline | Form::Bezier if spec.tube => ("a round tube is curved all round", "Untick Round tube, then set Texture to bricks"),
+        _ => return None,
+    };
+    spec.mosaic = None;
+    Some(format!("Bricks are laid in courses on a flat face, and {why}, so it is built without them: Texture is set to none. {then}."))
+}
 
 /// A tile of a mosaic, as the colour at each of its four corners: top
 /// left, top right, bottom left, bottom right, with the rows of tiles

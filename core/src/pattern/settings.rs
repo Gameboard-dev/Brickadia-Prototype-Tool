@@ -88,11 +88,13 @@ settings! {
         /// as so many hundredths of a brick's length: 0 stacks the bricks in
         /// columns, 50 is the half-brick step of a running bond. For bricks
         /// all of one length, in level courses: with either stagger below
-        /// ticked, the joints are placed by that.
+        /// ticked, the joints are placed by that. Not in the panel, which
+        /// has the two staggers alone (the user, 2026-11-24: "There should
+        /// only be two tickboxes"); a save or MCP may set it.
         stagger: whole(0, 100) = 50 => {
             label: "Stagger", unit: "%",
-            help: "How far each course is moved along from the one before, 0 to 50% of a brick. 50% is the usual half-brick bond. For bricks of one length: shown while neither Horizontal Stagger nor Vertical Stagger is ticked.",
-            mcp: "for bricks of one length (both staggers below 0), how far each course is moved along from the one before, in hundredths of a brick (50 is the usual bond, 0 stacks them)",
+            help: "How far each course is moved along from the one before, 0 to 50% of a brick. 50% is the usual half-brick bond. For bricks of one length, with neither Horizontal Stagger nor Vertical Stagger ticked.",
+            mcp: "for bricks of one length (both staggers below set to 0), how far each course is moved along from the one before, in hundredths of a brick (50 is the usual bond, 0 stacks them)",
         }
         /// whether the courses of bricks run up the floor and not across it,
         /// so that the stagger is from side to side

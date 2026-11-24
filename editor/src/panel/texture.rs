@@ -35,6 +35,10 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let arch = state.form == Menu::Arch;
     let ball = state.form == Menu::Sphere;
     if !(state.form.curve() || state.form == Menu::Cube || walls || ball) {
+        // (a form with no list, given bricks by the form before it or over MCP: why they were taken off, where the list would be; see `State::pattern_note`)
+        if let Some(note) = state.pattern_note() {
+            note_line(ui, note.to_string(), help("pattern"));
+        }
         return;
     }
     // A warm tint laid over whichever theme the panel is in, and the
@@ -45,7 +49,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     egui::Frame::group(ui.style()).fill(fill).show(ui, |ui| {
         ui.set_width(ui.available_width());
         // (why the glass or the Canvas was set to what is built, where it could not be built as chosen: asked before the spec is borrowed)
-        let glass_note = state.glass_note().or(state.canvas_note()).map(str::to_string);
+        let glass_note = state.glass_note().or(state.canvas_note()).or(state.pattern_note()).map(str::to_string);
         // Asked of the form as it is built, and not of `state.spec`, whose
         // form is never set: it is the arch every spec starts as, and the
         // form built is put in by `State::full_spec`. Asked of that arch, a
@@ -94,14 +98,16 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     // What of the list a form may have: a maze no stepping stones, no rug,
     // no glass and no Canvas; a sphere none or glass; and nothing else a
     // hedge, or glass but an arch or a cube, or a Canvas but a box, an
-    // arch, a circle or a spline.
+    // arch, a circle or a spline; and a round tube no bricks, which are
+    // laid on flat faces (see `brickloft_core::pattern::settle`).
+    let tube = s.tube && state.form.curve();
     let offered = |choice: usize| {
         if walls {
             choice != 1 && named(choice) != "rug" && choice != glassy && choice != canvased
         } else if ball {
             choice == 0 || choice == glassy
         } else {
-            (choice != hedge || arch) && (choice != glassy || glazes) && (choice != canvased || canvases)
+            (choice != hedge || arch) && (choice != glassy || glazes) && (choice != canvased || canvases) && !(tube && named(choice) == "bricks")
         }
     };
     // the sets of colours a choice comes in, which for a maze have the floor and the way through among them
@@ -376,9 +382,11 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         if style == "planks" || masonry {
             slider(ui, &mut laid.size, &M.size);
         }
-        if masonry {
-            // how unlike one another the pieces are, each way (see `brickloft_core::pattern::Masonry`)
+        // how unlike one another the cobbles are, each way (see `brickloft_core::pattern::Masonry`; bricks have the two staggers below instead)
+        if style == "cobblestone" {
             pair(ui, &mut laid.uneven, &M.uneven);
+        }
+        if masonry {
             tick(ui, &mut laid.mortar, &M.mortar);
         }
         // The depth each of these styles has, off unless asked for (see
@@ -410,15 +418,13 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 });
                 (laid.bevel, laid.sunk) = choice;
             }
-            // below nothing, every course is moved along by an amount of its own
-            let mut uneven = laid.stagger < 0;
-            if helped(ui, help("pattern_stagger_uneven"), |ui| ui.checkbox(&mut uneven, "Uneven stagger")).changed() {
-                laid.stagger = if uneven { -1 } else { 50 };
-            }
-            if !uneven {
-                // (to 50 only: a stagger past half a brick is the same bond the other way)
-                helped(ui, M.stagger.help, |ui| ui.add(Slider::new(&mut laid.stagger, 0..=50).suffix(M.stagger.unit).text(M.stagger.label)));
-            }
+            // The two staggers and nothing else for how the bricks are laid
+            // out (the user, 2026-11-24: "There should only be two
+            // tickboxes"). The Stagger slider of bricks of one length is
+            // not shown: with both unticked the bricks are the usual
+            // half-brick bond, and a save or MCP may still set it.
+            tick(ui, &mut laid.horizontal_stagger, &M.horizontal_stagger);
+            tick(ui, &mut laid.vertical_stagger, &M.vertical_stagger);
             tick(ui, &mut laid.upright, &M.upright);
         }
         if matches!(style, "medallions" | "rug") && !walls {

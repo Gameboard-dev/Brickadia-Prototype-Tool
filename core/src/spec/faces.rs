@@ -196,10 +196,10 @@ pub(super) fn bevel_back_face(mosaic: &crate::pattern::Mosaic, axis: usize, w0: 
     }
 }
 
-/// A solid box with a pattern, built as a core one cell in from every
-/// face and over it a shell one cell deep, each of its six faces laid with
-/// the pattern on its whole area. Returns whether the build was such a box
-/// and was rebuilt.
+/// A box with a pattern, solid or hollow and closed, built as a core one
+/// cell in from every face and over it a shell one cell deep, each of its
+/// six faces laid with the pattern on its whole area. Returns whether the
+/// build was such a box and was rebuilt.
 ///
 /// What the shell is goes by the pattern's depth. Flat, it is the pattern
 /// as it is, mortar and all, and the core is hidden. With the mortar sunk
@@ -226,8 +226,8 @@ pub(super) fn bevel_back_face(mosaic: &crate::pattern::Mosaic, axis: usize, w0: 
 /// is laid as a flat form's outline is (`pattern::lay_mosaic`), so that a
 /// medallion or a rug has its plain border on every face.
 pub(super) fn shell_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mut Built, threads: Threads) -> bool {
-    // (a solid box: a hollow one or a frame keeps its faces as they were laid. Known by the form.)
-    if spec.form != Form::Cube || !spec.fill || !spec.pulls.is_empty() {
+    // (a box, known by the form: a pulled one is not a box any more)
+    if spec.form != Form::Cube || !spec.pulls.is_empty() {
         return false;
     }
     let Some((lo, hi)) = crate::shapes::bounds(&built.bricks) else { return false };
@@ -237,18 +237,21 @@ pub(super) fn shell_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mu
         return false;
     }
     let (sunk, bevel) = (mortar_sunk(mosaic), bevelled(mosaic));
+    // Solid, or hollow and closed all round (see `box_hollow`). A frame,
+    // open through its shortest length, keeps its faces as they were laid: its
+    // two faces with the opening are no rectangles. A closed box's walls
+    // were laid with the pattern pushed through one pair of them, so that
+    // pair's faces were plain over the hollow, a square of ground colour in
+    // the middle of each, which the shell covers. (A wall of one cell is
+    // the shell alone, and has no core for sunk mortar or the foot of a
+    // bevel to show: such a box keeps its faces as they were laid.)
+    let Ok(hollow) = box_hollow(spec, size) else { return false };
+    if hollow.is_some_and(|wall| (sunk || bevel) && wall < 2) {
+        return false;
+    }
     let limit = spec.max_ext.max(1);
     let (mut bricks, mut shades): (Vec<CellBrick>, Vec<u8>) = (Vec::new(), Vec::new());
-    // the core, in as few bricks as the longest brick allows
-    let pieces = |from: i32, to: i32| (from..to).step_by(limit as usize).map(move |at| (at, (to - at).min(limit)));
-    for (z, d) in pieces(lo[2] + 1, hi[2] - 1) {
-        for (y, h) in pieces(lo[1] + 1, hi[1] - 1) {
-            for (x, w) in pieces(lo[0] + 1, hi[0] - 1) {
-                bricks.push(CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, z], ext: [w, h, d] });
-                shades.push(0);
-            }
-        }
-    }
+    box_core(lo, hi, 1, hollow, limit, &mut bricks, &mut shades);
     // the shell: each face's pattern, cut where a face before it has a cell
     let opts = fit_planar::Opts { max_ext: spec.max_ext, reach: spec.reach, threads };
     // (sunk mortar is the pattern laid flat without its mortar; a bevel is laid two deep, for its top cells)
@@ -306,6 +309,90 @@ pub(super) fn shell_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mu
     true
 }
 
+/// The core of a box of cells `lo..hi` under a shell `inset` deep: the
+/// box `inset` in from every face, less the hollow `wall` in from every
+/// face where it is hollow, in as few bricks as the longest brick
+/// (`limit`) allows, in the ground colour 0.
+fn box_core(lo: [i32; 3], hi: [i32; 3], inset: i32, hollow: Option<i32>, limit: i32, bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>) {
+    let pieces = |from: i32, to: i32| (from..to).step_by(limit as usize).map(move |at| (at, (to - at).min(limit)));
+    let mut block = |from: [i32; 3], to: [i32; 3]| {
+        for (z, d) in pieces(from[2], to[2]) {
+            for (y, h) in pieces(from[1], to[1]) {
+                for (x, w) in pieces(from[0], to[0]) {
+                    bricks.push(CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, z], ext: [w, h, d] });
+                    shades.push(0);
+                }
+            }
+        }
+    };
+    let (inner_lo, inner_hi) = (lo.map(|v| v + inset), hi.map(|v| v - inset));
+    let Some(wall) = hollow else {
+        block(inner_lo, inner_hi);
+        return;
+    };
+    // (the hollow's faces, and the core's walls: floor and lid across z, then the x walls between them, then the y walls between those)
+    let (h_lo, h_hi) = (lo.map(|v| v + wall), hi.map(|v| v - wall));
+    block(inner_lo, [inner_hi[0], inner_hi[1], h_lo[2]]);
+    block([inner_lo[0], inner_lo[1], h_hi[2]], inner_hi);
+    block([inner_lo[0], inner_lo[1], h_lo[2]], [h_lo[0], inner_hi[1], h_hi[2]]);
+    block([h_hi[0], inner_lo[1], h_lo[2]], [inner_hi[0], inner_hi[1], h_hi[2]]);
+    block([h_lo[0], inner_lo[1], h_lo[2]], [h_hi[0], h_lo[1], h_hi[2]]);
+    block([h_lo[0], h_hi[1], h_lo[2]], [h_hi[0], inner_hi[1], h_hi[2]]);
+}
+
+/// Whether a box is hollow, as `cube::cube` builds it from its sizes
+/// (cells along each axis): `Some(wall)` for one hollow and closed all
+/// round, `None` for a solid one, and `Err(())` for a frame, hollow right
+/// through its shortest length. Hollow where two walls are shorter than
+/// the box's middle length, closed where they are shorter than its
+/// shortest too.
+fn box_hollow(spec: &Spec, size: [i32; 3]) -> Result<Option<i32>, ()> {
+    let wall = spec.thick.round().max(1.0) as i32;
+    let mut sorted = size;
+    sorted.sort_unstable();
+    if spec.fill || 2 * wall >= sorted[1] {
+        Ok(None)
+    } else if 2 * wall < sorted[0] {
+        Ok(Some(wall))
+    } else {
+        Err(())
+    }
+}
+
+/// A box with stepping stones, solid or hollow and closed: stones over
+/// all six faces, each a stone's depth (see
+/// `pattern::box_stone_depth`) over a core, the stones running on round
+/// the edges (see `pattern::lay_box_stones`). The bricks, their numbers,
+/// and the volume and the volume amiss; `None` for any other form, which
+/// lays its stones through it as a path's are.
+///
+/// The user, 2026-11-24: on a cube the stones were "set ... with depth
+/// from the top face to the bottom", as a path's stones are pushed
+/// through a floor, and the sides showed their ends. Where the box is too
+/// thin for a stone's depth on both faces and a core between, or its
+/// hollow walls too thin for a core, it is laid that way still: a floor a
+/// few cells deep is a path.
+pub(super) fn stones_box(spec: &Spec, threads: Threads) -> Option<(Vec<CellBrick>, Vec<u8>, f64, f64)> {
+    let stones = spec.stones.as_ref()?;
+    if spec.form != Form::Cube || !spec.pulls.is_empty() || spec.points.is_empty() {
+        return None;
+    }
+    let sides = cube_sides(spec, spec.points[0]);
+    let (lo, hi) = (sides.map(|s| s.0 as i32), sides.map(|s| s.1 as i32));
+    let size = [0, 1, 2].map(|k| hi[k] - lo[k]);
+    let depth = crate::pattern::box_stone_depth(stones);
+    let hollow = box_hollow(spec, size).ok()?;
+    if size.iter().any(|s| *s <= 2 * depth + 1) || hollow.is_some_and(|wall| wall <= depth) {
+        return None;
+    }
+    let (mut bricks, mut shades) = (Vec::new(), Vec::new());
+    box_core(lo, hi, depth, hollow, spec.max_ext.max(1), &mut bricks, &mut shades);
+    let core: f64 = bricks.iter().map(|b| b.ext.iter().map(|e| *e as f64).product::<f64>()).sum();
+    let opts = fit_planar::Opts { max_ext: spec.max_ext, reach: spec.reach, threads };
+    let fit = crate::pattern::lay_box_stones(lo, hi, depth, stones, &opts, &mut bricks, &mut shades);
+    Some((bricks, shades, core + fit.solid * depth as f64, fit.error * depth as f64))
+}
+
 /// Whether a brick's shape is the same all along `axis`: a box, or a
 /// piece whose slope lies across the axis. Such a brick can be made a
 /// cell shorter along the axis and still be the same shape.
@@ -358,8 +445,9 @@ pub(super) fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Thread
     // other, as the bricks under a bevelled top do. (Counting only those
     // that ran the whole way, a wall of bevelled bricks had none, some
     // other way was taken, and the wall's own face was patterned over as
-    // if it were a side.)
-    let through = (0..3).max_by_key(|k| built.bricks.iter().filter(|b| b.min[*k] == lo[*k] && b.ext[*k] >= (hi[*k] - lo[*k] - 1).max(1)).count()).unwrap_or(2);
+    // if it were a side. Since the back face is bevelled too, the bricks
+    // under the bevels stop a cell short of both faces.)
+    let through = (0..3).max_by_key(|k| built.bricks.iter().filter(|b| b.min[*k] <= lo[*k] + 1 && b.min[*k] + b.ext[*k] >= hi[*k] - 1 && b.ext[*k] >= (hi[*k] - lo[*k] - 2).max(1)).count()).unwrap_or(2);
     if hi[through] - lo[through] < LEAST_SIDE + 2 {
         return;
     }

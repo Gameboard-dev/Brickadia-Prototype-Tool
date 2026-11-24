@@ -126,7 +126,8 @@ impl Laid {
             while s1 < laying.w && laying.sky[s1 as usize] == y {
                 s1 += 1;
             }
-            for start in laying.fill(&rules, s0, s1, y) {
+            // (a stretch's end at the grid's right edge, `w`, starts nothing)
+            for start in laying.fill(&rules, s0, s1, y).into_iter().filter(|s| (0..laying.w).contains(s)) {
                 heap.push(std::cmp::Reverse((laying.sky[start as usize], start)));
             }
             // (a brick made taller, or the stretch it leaves: its stretch is asked again)
@@ -248,7 +249,17 @@ impl Laying {
                 return vec![s0, end];
             }
             let b = self.bricks[n as usize];
-            let grown = (1..=3).map(|g| b[3] + g).find(|top| !rules.up || self.side_free(b[0], b[2], b[1], *top)).unwrap_or(b[3] + 1);
+            // Up to the top of a brick beside the well (no more than two
+            // courses up), so that the well joins that one's stretch and
+            // the next row covers both; else by one to three tiles. (Open:
+            // with both staggers a narrow brick can still be grown again
+            // and again into a pillar; see brickloft-notes/fixes102/handoff.md.)
+            let tallest = *rules.heights.last().unwrap();
+            let beside: Vec<i32> = [b[0] - 1, b[2]].into_iter().filter(|x| (0..self.w).contains(x)).map(|x| self.sky[x as usize]).filter(|top| *top > b[3] && *top <= b[3] + 2 * tallest).collect();
+            // (the lower first, then the higher, each or a tile or two past it, where a brick beside has the same bottom and so may not have the same top)
+            let mut tops: Vec<i32> = beside.clone();
+            tops.sort_unstable();
+            let grown = tops.into_iter().flat_map(|top| top..top + 3).chain((1..=3).map(|g| b[3] + g)).find(|top| !rules.up || self.side_free(b[0], b[2], b[1], *top)).unwrap_or(b[3] + 1);
             for yy in b[3]..grown {
                 for x in b[0].max(0)..b[2].min(self.w) {
                     let k = ((yy - self.y0) * self.w + x) as usize;
@@ -285,7 +296,7 @@ impl Laying {
             last_top = Some(top);
             x = *end;
         }
-        starts.push(s1.min(self.w - 1));
+        starts.push(s1);
         starts
     }
 

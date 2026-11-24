@@ -388,17 +388,21 @@ form = circle
 points = 0.5,0.5,0.5
 mosaic = {values}
 ")).map(|spec| spec.mosaic);
-        // five values: mortar, courses each moved by their own amount, level, all alike
+        // five values: mortar, the half-brick bond, level, all alike, and bricks of many lengths whose joints never line up (Horizontal Stagger) in level courses
         let short = read("bricks,2,1,0,7").unwrap().unwrap();
-        assert_eq!((crate::pattern::STYLES[short.style].name, short.size, short.bevel, short.seed, short.mortar, short.stagger, short.upright, short.uneven), ("bricks", 2, true, 7, true, -1, false, [0, 0]));
+        assert_eq!((crate::pattern::STYLES[short.style].name, short.size, short.bevel, short.seed, short.mortar, short.stagger, short.upright, short.uneven), ("bricks", 2, true, 7, true, 50, false, [0, 0]));
+        assert!(short.horizontal_stagger && !short.vertical_stagger);
+        // thirteen: the two staggers last
+        let all = read("bricks,2,1,0,7,1,30,0,0,0,0,0,1").unwrap().unwrap();
+        assert_eq!((all.stagger, all.horizontal_stagger, all.vertical_stagger), (30, false, true));
         // ten
         let ten = read("bricks,3,1,0,7,0,50,1,40,30").unwrap().unwrap();
         assert_eq!((ten.bevel, ten.mortar, ten.stagger, ten.upright, ten.uneven), (true, false, 50, true, [40, 30]));
         // only bricks are bevelled, whatever a file says
         assert!(!read("cobblestone,2,1,0,7").unwrap().unwrap().bevel);
         // planks are grooved by the third value, as bricks are bevelled, and cobblestone's and bricks' mortar sunk by the eleventh, and are written and read back as them
-        assert!(read("cobblestone,2,0,0,7,1,-1,0,60,60,1").unwrap().unwrap().sunk && read("planks,2,1,0,7").unwrap().unwrap().bevel);
-        assert!(!read("cobblestone,2,1,0,7,1,-1,0,60,60,0").unwrap().unwrap().sunk && !read("rug,2,1,0,7,1,-1,0,0,0,1").unwrap().unwrap().bevel && !read("planks,2,0,0,7,1,-1,0,0,0,1").unwrap().unwrap().sunk);
+        assert!(read("cobblestone,2,0,0,7,1,50,0,60,60,1").unwrap().unwrap().sunk && read("planks,2,1,0,7").unwrap().unwrap().bevel);
+        assert!(!read("cobblestone,2,1,0,7,1,50,0,60,60,0").unwrap().unwrap().sunk && !read("rug,2,1,0,7,1,50,0,0,0,1").unwrap().unwrap().bevel && !read("planks,2,0,0,7,1,50,0,0,0,1").unwrap().unwrap().sunk);
         // bricks' sunk mortar takes the place of a bevel
         let sunk = read("bricks,2,1,0,7,1,50,0,0,0,1").unwrap().unwrap();
         assert!(sunk.sunk && !sunk.bevel);
@@ -410,11 +414,11 @@ mosaic = {values}
         // what is written is read back the same
         let text = spec_text(&Spec { mosaic: Some(ten), ..Spec::default() });
         assert_eq!(parse_spec(&text).unwrap().mosaic, Some(ten));
-        // between five values and eleven, any number is the first so many of the eleven, as every comma setting's are
+        // between five values and thirteen, any number is the first so many of the thirteen, as every comma setting's are
         let eight = read("bricks,2,0,0,7,0,50,1").unwrap().unwrap();
         assert_eq!((eight.mortar, eight.stagger, eight.upright, eight.uneven), (false, 50, true, [0, 0]));
         // and what is no mosaic is refused, the styles of earlier versions with it: masonry, slabs and a snowflake
-        for wrong in ["bricks,2,0,0", "bricks,2,0,0,7,1,50,0,1,2,3,1,4", "tartan,2,0,0,7", "bricks,2,x,0,7", "masonry,2,1,0,7", "slabs,2,2,0,7", "snowflake,2,1,0,7"] {
+        for wrong in ["bricks,2,0,0", "bricks,2,0,0,7,1,50,0,1,2,3,1,0,4", "tartan,2,0,0,7", "bricks,2,x,0,7", "masonry,2,1,0,7", "slabs,2,2,0,7", "snowflake,2,1,0,7"] {
             assert!(read(wrong).is_err(), "{wrong} was read");
         }
     }
@@ -584,7 +588,7 @@ furniture = bench,1,2,0,11,34,3,1,1,85,0,0,2,1,1,12,1").unwrap().furniture;
         assert!(fails("tree = oak,1,lush").to_string() == "line 1: tree, its fullness is `lush`, which is not a whole number");
         // too many values: the message names them all, from the list the reader reads by
         assert_eq!(fails("maze = grid,1,2,3,4,5,6,7,8,9,10").to_string(), "line 1: maze: expected `kind,rings,divisions,grow,seed,entrance,floor,solution,hedge,path`, or the first few of them");
-        assert_eq!(fails("mosaic = bricks,2").to_string(), "line 1: mosaic: expected `style,size,bevel,border,seed,mortar,stagger,upright,uneven_along,uneven_across,sunk`, or the first 5 or more of them, or `none`");
+        assert_eq!(fails("mosaic = bricks,2").to_string(), "line 1: mosaic: expected `style,size,bevel,border,seed,mortar,stagger,upright,uneven_along,uneven_across,sunk,horizontal_stagger,vertical_stagger`, or the first 5 or more of them, or `none`");
         assert!(matches!(fails("points = 1,2"), ReadError::WrongCount { setting: "points", least: 3, .. }));
         assert!(matches!(fails("pulls = 1,2,3 to 4,5,6"), ReadError::NotAPull { line: 1, .. }));
         assert!(matches!(fails("blend = 7"), ReadError::OutOfRange { setting: "blend", .. }) && matches!(fails("stones = inf,1,0,1"), ReadError::OutOfRange { setting: "stones", field: "size", .. }));
@@ -627,7 +631,7 @@ pull_reach = 6.5
 blend = 2.5
 carve = true
 hedge = true
-mosaic = bricks,3,1,2,41,0,50,1,40,30,0
+mosaic = bricks,3,1,2,41,0,50,1,40,30,0,0,1
 tree = palm,12345678901234567890,35,23,80,1,165,70,1,2,0,55,1,37,4
 bloom = gerbera,35,250,1,0
 pot = 3,-1,4,2,5,4,45
@@ -668,7 +672,7 @@ stones = 6.5,1.5,0.25,99
             blend: Some(2.5),
             carve: true,
             hedge: true,
-            mosaic: Some(pattern::Mosaic { style: pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap(), size: 3, bevel: true, border: 2, seed: 41, mortar: false, sunk: false, stagger: 50, upright: true, horizontal_stagger: false, vertical_stagger: false, uneven: [40, 30] }),
+            mosaic: Some(pattern::Mosaic { style: pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap(), size: 3, bevel: true, border: 2, seed: 41, mortar: false, sunk: false, stagger: 50, upright: true, horizontal_stagger: false, vertical_stagger: true, uneven: [40, 30] }),
             tree: tree::Tree { kind: tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, lights: 2, shine: false, hang: 55, bloom: tree::Bloom { flower: tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: false }, pot: tree::Pot { shape: 3, plant: -1, height: 4, lattice: 2, slats: 5, climber: 4, cover: 45 }, trunk: 0, climb: tree::Climb::Wall, ivy: true, growth: 37, stems: 4 },
             grass: crate::grass::Grass { seed: 31, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 80, rough: 65, river: 220, pond: 75, soft: false, climate: crate::grass::land::Climate::Desert, bushes: 30, flowers: 70, fungi: 10, island: true, protrude: 85, depth: 30, curvy: 60, shore: 5, river_depth: 9, pond_depth: 20, coverage: 45, cover: 55, separation: 20, tips: 9, area: 60, fall: 12, relief: 80, tree_height: [25, 200], trunk: [70, 120], lean: [0, 100], ivy: [5, 95], vines: [35, 80] },
             furniture: furniture::Furniture { kind: furniture::Kind::Chair, seed: 77, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: true, moulding: false, books: 35, count: 6, choice: 2, second: 1, extra: true, shine: false, span: 20, bevel: true },
@@ -705,9 +709,10 @@ stones = 6.5,1.5,0.25,99
         assert_eq!(lawn.pulls, vec![(DVec3::new(1.0, 2.5, -3.0), DVec3::new(20.0, 32.0, -4.0)), (DVec3::new(0.5, 0.5, 0.5), DVec3::new(9.0, 16.0, 2.0))]);
         assert!(spec_text(&lawn).contains("\npulls = 1,2.5,-3 > 20,32,-4; 0.5,0.5,0.5 > 9,16,2\n"));
         // the eleventh value of a mosaic is the sunk mortar of cobblestone and bricks
-        let cobbled = parse_spec("mosaic = cobblestone,2,0,0,7,1,-1,0,60,50,1").unwrap().mosaic.unwrap();
-        assert!(cobbled.sunk && !cobbled.bevel && cobbled.uneven == [60, 50] && cobbled.stagger == -1 && cobbled.mortar);
-        assert!(spec_text(&Spec { mosaic: Some(cobbled), ..Spec::default() }).contains("mosaic = cobblestone,2,0,0,7,1,-1,0,60,50,1\n"));
+        let cobbled = parse_spec("mosaic = cobblestone,2,0,0,7,1,50,0,60,50,1").unwrap().mosaic.unwrap();
+        assert!(cobbled.sunk && !cobbled.bevel && cobbled.uneven == [60, 50] && cobbled.stagger == 50 && cobbled.mortar);
+        // (and the two staggers after it, which were left out and are as MCP documents them: Horizontal on, Vertical off)
+        assert!(spec_text(&Spec { mosaic: Some(cobbled), ..Spec::default() }).contains("mosaic = cobblestone,2,0,0,7,1,50,0,60,50,1,1,0\n"));
     }
 
     /// A save may be anyone's: one opened from a file is held to the counts

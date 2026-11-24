@@ -299,7 +299,7 @@ The settings Claude can give:
 | `vine` | what a `vine` climbs: `wall` or `post` |
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine, span, bevel]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
-| `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `sunk` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
+| `mosaic` | `[style, size, bevel, border, seed]`, with as many as wanted of `mortar, stagger, upright, uneven_along, uneven_across, sunk, horizontal_stagger, vertical_stagger` after it, lays a form as a pattern of tiles; `none` for no pattern (see below) |
 | `glass` | `[width, height, post, rail, corners, frame, floor, kind, subject, piece, lead, colours, border, seed]` glazes a sphere, an arch, a cube, a circle or a spline lying flat with panes of the game's glass in a frame, plain or stained; `none` for none (see below) |
 | `pillar` | `[order, square, fluted, base, composite, pedestal, entablature, shafts, count, spacing]` says which pillar a `pillar` form is; only the order is needed (see below) |
 | `legs` | `[ground, impost, plinth, column]` stands an arch on pillars to the ground; `none` (the usual) for none (see below) |
@@ -621,7 +621,7 @@ A bookcase has no discrepancy and answers at once. `thick`, `depth`,
 `fill`, `tube`, `rise`, `mirror`, `pulls`, `mosaic` and `stones`
 do nothing to it, and it is joined to other forms by cutting alone.
 
-`mosaic` takes five values, and for bricks and cobblestone six more may
+`mosaic` takes five values, and for bricks and cobblestone eight more may
 follow. A form has `mosaic` or `stones`, and if both are given the stones
 are laid.
 
@@ -630,34 +630,40 @@ are laid.
 |---|---|
 | `style` | `medallions` if not given: `medallions` (ringed figures repeated over the floor), `rug` (a Persian carpet: nested borders, a lobed medallion with pendants, corner pieces, scrolling stems with flowers; it wants a rectangle 100 or more across to show its detail), both mirror-symmetric and set out from the middle of the floor; `planks` (a floor of boards); `bricks` (courses of bricks, every one a rectangle); or `cobblestone` (stones of any shape fitted together). |
 | `size` | 1 to 8 (2 if not given): how large the boards, bricks or cobbles are (2 is usual). |
-| `bevel` | 1 or 0 (0 if not given): 1 to slope the top microbrick of every brick down to its edge, or to groove planks of size 3 or more (each row of boards one microbrick proud of the next), in a form 2 or more deep, and 0 for flat, which it is for every other style. |
+| `bevel` | 1 or 0 (0 if not given): 1 to slope the outer microbrick of every brick down to its edge on every flat face of the form (a box's six, a slab's top and bottom where it is 3 or more deep), or to groove planks of size 3 or more (each row of boards one microbrick proud of the next), in a form 2 or more deep, and 0 for flat, which it is for every other style. |
 | `border` | 0 to 6 (0 if not given): how many microbricks of plain border. |
 | `seed` | 0 if not given, 1 for a mosaic the editor starts: any whole number, each a different pattern. |
 | `mortar` | 1 or 0 (1 if not given): for bricks and cobblestone, 1 for a microbrick of mortar between pieces and 0 for none. |
-| `stagger` | -1 to 100 (-1 if not given): for bricks, how far each course is moved along from the one before, in hundredths of a brick (50 is the usual bond, 0 stacks them, -1 moves each course by its own amount). |
+| `stagger` | 0 to 100 (50 if not given): for bricks of one length (both staggers below set to 0), how far each course is moved along from the one before, in hundredths of a brick (50 is the usual bond, 0 stacks them). |
 | `upright` | 1 or 0 (0 if not given): for bricks, 1 for courses running up the floor and 0 for across. |
-| `uneven_along`, `uneven_across` | 0 to 100 each (0 and 0 if not given): for bricks and cobblestone, how unlike one another the pieces are along the courses and across them; give cobblestone about 60 and 60, since cobbles all alike are a grid of squares. |
+| `uneven_along`, `uneven_across` | 0 to 100 each (0 and 0 if not given): for cobblestone, how unlike one another the cobbles are along the rows and across them; give it about 60 and 60, since cobbles all alike are a grid of squares. |
 | `sunk` | 1 or 0 (0 if not given): 1 to lay the mortar of cobblestone or bricks one microbrick below them (on bricks in place of a bevel), in a form 2 or more deep, and 0 for flat. |
+| `horizontal_stagger` | 1 or 0 (1 if not given): for bricks, 1 for bricks of many lengths whose upright joints never line up from one course to the next, and 0 for bricks of one length laid by `stagger`. |
+| `vertical_stagger` | 1 or 0 (0 if not given): for bricks, 1 for bricks of several heights whose sides never start and end where those of the brick beside them do, so that no line between courses runs on, and 0 for level courses. |
 <!-- end of rows -->
 
 Cobblestone wants about 60
 for both `uneven` values, because cobbles all alike are a grid of squares.
 
 A tile pattern colours a form and does not reshape it. It is laid through
-a flat form, on the flat part of a form that is not flat all over, and on
-the four sides of a box 6 microbricks or more through its shortest
-length.
+a flat form, on the flat part of a form that is not flat all over, on all
+six faces of a cube (solid, or hollow and closed all round) over a core,
+and on the sides of another form 6 microbricks or more through. Bricks
+are laid on flat faces only: on a sphere, a pyramid, a revolve, an
+imported form or a round tube they are taken off, `mosaic` is set to
+`none`, and `get_workspace` gives the reason as `texture_set_because`.
 
-For example, this call lays a floor of bevelled bricks in a half-brick
-bond, 80 microbricks by 60 and 4 deep. The cube's `radius` is half its
-longest side and `stretch` scales the other two, and the bevel needs a
-depth of 2 or more.
+For example, this call lays a floor of bevelled bricks all of one length
+in a half-brick bond, 80 microbricks by 60 and 4 deep. The cube's
+`radius` is half its longest side and `stretch` scales the other two, and
+the bevel needs a depth of 2 or more. The last two values turn both
+staggers off.
 
 ```json
 {
   "name": "add_form",
   "arguments": {
-    "settings": { "form": "cube", "radius": 40, "stretch": [1, 0.75, 0.05], "mosaic": ["bricks", 2, 1, 0, 3, 1, 50, 0, 0, 0] }
+    "settings": { "form": "cube", "radius": 40, "stretch": [1, 0.75, 0.05], "mosaic": ["bricks", 2, 1, 0, 3, 1, 50, 0, 0, 0, 0, 0, 0] }
   }
 }
 ```

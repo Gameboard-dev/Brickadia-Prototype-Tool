@@ -605,8 +605,7 @@ fn staggered_bricks_meet_no_brick_over_under_or_beside_them_corner_to_corner() {
                         let deep = (1.5 * size as f64).round() as i32 + mortar as i32;
                         if !up {
                             assert!(bricks.iter().all(|b| b[3] - b[1] == deep && b[1].rem_euclid(deep) == bricks[0][1].rem_euclid(deep)), "{what}: the courses are not level");
-                        }
-                        // bricks of many lengths (on a floor with room for several)
+                        }                        // bricks of many lengths (on a floor with room for several)
                         let lengths: HashSet<i32> = bricks.iter().map(|b| b[2] - b[0]).collect();
                         if across && area[0] >= 40 {
                             assert!(lengths.len() >= 3, "{what}: bricks of lengths {lengths:?}");
@@ -648,7 +647,7 @@ fn cobblestone_without_mortar_covers_a_box_in_stones_with_no_long_bricks() {
         for (b, shade) in built.bricks.iter().zip(&built.shades) {
             let outer = (0..3).any(|k| b.min[k] == lo[k] || b.min[k] + b.ext[k] == hi[k]);
             if outer {
-                assert!(b.ext.iter().all(|e| *e <= 2 * stone), "fill {fill}: a brick {:?} long on a face", b.ext);
+                assert!(b.ext.iter().all(|e| *e <= 2 * stone), "fill {fill}: a brick {:?} {:?} shade {shade} mask {} long on a face, box {lo:?} {hi:?}", b.min, b.ext, b.mask);
             }
             for cell in b.cells().filter(|c| (0..3).any(|k| c[k] == lo[k] || c[k] == hi[k] - 1)) {
                 faces.insert(cell, *shade);
@@ -688,4 +687,148 @@ fn cobblestone_without_mortar_covers_a_box_in_stones_with_no_long_bricks() {
         }
         assert!(touching > 500);
     }
+}
+
+/// Bevelled bricks on a box, solid and hollow: every one of its six faces
+/// is bevelled, as its top is. The user, 2026-11-24: "the 'bevelled'
+/// setting only applies to the top face of a cube with the bricks
+/// texture". On each face, the outer layer of cells is the bricks' tops
+/// alone (the mortar a cell down), each standing on its four inner
+/// corners, with the four ramps and four hips of a brick's bevel.
+#[test]
+fn every_face_of_a_bevelled_box_is_bevelled() {
+    use crate::shapes::Kind;
+    use crate::spec::{build, Form, Spec};
+    let style = STYLES.iter().position(|s| s.name == "bricks").unwrap();
+    for (fill, staggered) in [(true, false), (true, true), (false, true)] {
+        let mosaic = Mosaic { style, bevel: true, horizontal_stagger: staggered, vertical_stagger: staggered, ..Mosaic::usual() };
+        let spec = Spec { form: Form::Cube, points: vec![glam::DVec3::splat(0.5)], radius: 15.0, fill, thick: 4.0, mosaic: Some(mosaic), ..Spec::default() };
+        let built = build(&spec).unwrap();
+        let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+        for k in 0..3 {
+            for outwards in [-1, 1] {
+                let what = format!("fill {fill}, staggered {staggered}, the face looking {outwards} along {k}");
+                let layer = if outwards < 0 { lo[k] } else { hi[k] - 1 };
+                // (within the face's rim: a cell of an edge is the face's laid before it, bevelled its way)
+                let within = |b: &CellBrick| (0..3).filter(|a| *a != k).all(|a| b.min[a] > lo[a] && b.min[a] + b.ext[a] < hi[a]);
+                let face: Vec<(&CellBrick, u8)> = built.bricks.iter().zip(built.shades.iter().copied()).filter(|(b, _)| b.min[k] <= layer && b.min[k] + b.ext[k] > layer && within(b)).collect();
+                assert!(face.iter().all(|(b, shade)| b.ext[k] == 1 && *shade != 0), "{what}: mortar, or a brick deeper than its bevel, reaches the face");
+                // (the corners on the side away from the air: bit k of a corner is 0 on the low side)
+                let inner = (0..8u8).filter(|c| (c >> k & 1 == 1) == (outwards < 0)).fold(0u8, |m, c| m | 1 << c);
+                assert!(face.iter().all(|(b, _)| b.mask & inner == inner), "{what}: a top does not stand on its inner corners");
+                let kind = |b: &CellBrick| crate::shapes::shape_info(b.mask).expect("no shape of brick").kind;
+                let masks = |which: Kind| face.iter().filter(|(b, _)| kind(b) == which).map(|(b, _)| b.mask).collect::<HashSet<u8>>();
+                assert_eq!((masks(Kind::Ramp).len(), masks(Kind::Hip).len()), (4, 4), "{what}: not bevelled all round each brick");
+                assert!(face.iter().filter(|(b, _)| kind(b) != Kind::Cube).count() > 20, "{what}: few bevels");
+            }
+        }
+    }
+}
+
+/// Stepping stones on a box, solid and hollow: stones on all six faces,
+/// each a stone's depth over a core, a stone that runs over an edge the
+/// same stone on both faces. The user, 2026-11-24: "When set on a cube,
+/// it only sets the top face to stepping stones and doesn't wrap around
+/// to the other faces. Instead, it sets stepping stones with depth from
+/// the top face to the bottom."
+#[test]
+fn stepping_stones_wrap_a_box_a_stone_deep_over_a_core() {
+    use crate::spec::{build, Form, Spec};
+    for (fill, gap) in [(true, 1.5), (true, 0.0), (false, 1.0)] {
+        let stones = Stones { size: 9.0, gap, uneven: 0.5, seed: 3 };
+        let d = box_stone_depth(&stones);
+        assert_eq!(d, 2);
+        let spec = Spec { form: Form::Cube, points: vec![glam::DVec3::splat(0.5)], radius: 20.0, stretch: glam::DVec3::new(1.0, 0.8, 0.6), fill, thick: 6.0, stones: Some(stones), ..Spec::default() };
+        let built = build(&spec).unwrap();
+        assert_eq!(built.shades.len(), built.bricks.len());
+        let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+        let what = format!("fill {fill}, gap {gap}, box {lo:?} {hi:?}");
+        let mut at: HashMap<[i32; 3], u8> = HashMap::new();
+        for (b, shade) in built.bricks.iter().zip(&built.shades) {
+            for cell in b.cells() {
+                at.insert(cell, *shade);
+            }
+            // a stone lies within the shell, a stone's depth from a face, and is never pushed through the box
+            let shell = (0..3).any(|k| b.min[k] >= hi[k] - d || b.min[k] + b.ext[k] <= lo[k] + d);
+            assert!(*shade == 0 || shell, "{what}: a stone {:?} {:?} runs into the box", b.min, b.ext);
+        }
+        // the core is whole and in the ground colour, d in from every face
+        let core = |c: [i32; 3]| (0..3).all(|k| c[k] >= lo[k] + d && c[k] < hi[k] - d) && (fill || (0..3).any(|k| c[k] < lo[k] + 6 || c[k] >= hi[k] - 6));
+        for x in lo[0]..hi[0] {
+            for y in lo[1]..hi[1] {
+                for z in lo[2]..hi[2] {
+                    if core([x, y, z]) {
+                        assert_eq!(at.get(&[x, y, z]), Some(&0), "{what}: the core at {:?}", [x, y, z]);
+                    }
+                }
+            }
+        }
+        // each face: mostly stones, several of them
+        for k in 0..3 {
+            let (ua, va) = [(1, 2), (0, 2), (0, 1)][k];
+            for layer in [lo[k], hi[k] - 1] {
+                let mut cell = [0; 3];
+                cell[k] = layer;
+                let (mut stone, mut all, mut numbers) = (0, 0, HashSet::new());
+                for u in lo[ua] + d..hi[ua] - d {
+                    for v in lo[va] + d..hi[va] - d {
+                        (cell[ua], cell[va]) = (u, v);
+                        all += 1;
+                        if let Some(s) = at.get(&cell).filter(|s| **s != 0) {
+                            stone += 1;
+                            numbers.insert(*s);
+                        }
+                    }
+                }
+                assert!(2 * stone > all && numbers.len() >= 4, "{what}: the face across {k} at {layer} has {stone} of {all} cells of stone, numbered {numbers:?}");
+            }
+        }
+        // Round an edge, a stone goes on as the same stone: along each
+        // edge of the top, the top's cell on the edge and the side's
+        // first cell below the top's strip, three cells down, are of one
+        // stone far more often than two stones' numbers would agree by
+        // chance (one time in seven).
+        let (mut same, mut both) = (0, 0);
+        for (k, side) in [(0, lo[0]), (0, hi[0] - 1), (1, lo[1]), (1, hi[1] - 1)] {
+            let along = 1 - k;
+            for t in lo[along] + d..hi[along] - d {
+                let (mut top, mut below) = ([0; 3], [0; 3]);
+                (top[k], top[along], top[2]) = (side, t, hi[2] - 1);
+                (below[k], below[along], below[2]) = (side, t, hi[2] - 1 - d);
+                if let (Some(a), Some(b)) = (at.get(&top).filter(|s| **s != 0), at.get(&below).filter(|s| **s != 0)) {
+                    both += 1;
+                    same += (a == b) as i32;
+                }
+            }
+        }
+        // (about three in four agree, as two cells three apart on one face do; counted without each stone's height off the face, the side's few stones and the top's agreed 6 times in 11)
+        assert!(both > 40 && same * 10 > both * 6, "{what}: round the top's edges {same} of {both} agree");
+    }
+}
+
+/// Bricks are not laid on a curved form (the user, 2026-11-24: "Bricks
+/// should NOT be offered for curved forms like the Pyramid, Revolve, or
+/// Sphere"): they are taken off with a note of the issue, what it means
+/// and what to set. A box and a flat band keep them, and the other
+/// styles are left as they are.
+#[test]
+fn bricks_are_taken_off_a_curved_form_with_a_note_of_what_to_set() {
+    use crate::spec::{settle_orders, Form, Spec};
+    let bricks = Mosaic { style: STYLES.iter().position(|s| s.name == "bricks").unwrap(), ..Mosaic::usual() };
+    for form in [Form::Sphere, Form::Pyramid, Form::Revolve, Form::Imported] {
+        let mut spec = Spec { form, mosaic: Some(bricks), ..Spec::default() };
+        let note = settle_orders(&mut spec).expect("no note");
+        assert!(spec.mosaic.is_none(), "{form:?} keeps its bricks");
+        assert!(note.contains("flat face") && note.contains("Texture is set to none") && note.contains("then set Texture to bricks"), "{form:?}: {note}");
+    }
+    let mut tube = Spec { form: Form::Spline, tube: true, mosaic: Some(bricks), ..Spec::default() };
+    assert!(settle_orders(&mut tube).is_some_and(|note| note.contains("Untick Round tube")) && tube.mosaic.is_none());
+    for form in [Form::Cube, Form::Spline, Form::Circle] {
+        let mut flat = Spec { form, mosaic: Some(bricks), ..Spec::default() };
+        assert_eq!(settle_orders(&mut flat), None, "{form:?}");
+        assert_eq!(flat.mosaic, Some(bricks));
+    }
+    let cobbles = Mosaic { style: STYLES.iter().position(|s| s.name == "cobblestone").unwrap(), ..Mosaic::usual() };
+    let mut sphere = Spec { form: Form::Sphere, mosaic: Some(cobbles), ..Spec::default() };
+    assert_eq!(settle_orders(&mut sphere), None);
 }

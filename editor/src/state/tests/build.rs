@@ -187,6 +187,36 @@ fn a_form_too_large_for_single_microbricks_is_built_in_larger_ones_and_says_why(
     assert!(state.built.grain == 1 && note(&state).is_none());
 }
 
+/// Bricks carried from a box to a sphere, as a form changed in the panel
+/// keeps its texture, are taken off with a note that stays until the form
+/// changes, and is told to MCP as `texture_set_because` (see
+/// `brickloft_core::pattern::settle`). The user, 2026-11-24: "Bricks
+/// should NOT be offered for curved forms like the Pyramid, Revolve, or
+/// Sphere."
+#[test]
+fn bricks_carried_to_a_sphere_are_taken_off_with_a_note_until_the_form_changes() {
+    let note = |state: &State| State::NOTES.iter().find(|(name, _)| *name == "texture_set_because").and_then(|(_, note)| note(state));
+    let bricks = brickloft_core::pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap();
+    let mut state = State::new();
+    state.form = Menu::Cube;
+    state.preset();
+    state.set_texture(crate::state::Texture::Mosaic(bricks));
+    assert!(state.refresh(|| 0.0) && state.spec.mosaic.is_some() && note(&state).is_none());
+    state.form = Menu::Sphere;
+    state.preset();
+    assert!(state.refresh(|| 0.0));
+    let said = note(&state).expect("no note");
+    assert!(state.spec.mosaic.is_none() && state.built.shades.is_empty(), "the sphere kept its bricks");
+    assert!(said.contains("a sphere is curved all over") && said.contains("Texture is set to none") && said.contains("then set Texture to bricks"), "{said}");
+    assert_eq!(state.pattern_note(), Some(said.as_str()));
+    // back to a box: the note goes, and the box may have bricks again
+    state.form = Menu::Cube;
+    state.preset();
+    assert!(state.refresh(|| 0.0) && note(&state).is_none());
+    state.set_texture(crate::state::Texture::Mosaic(bricks));
+    assert!(state.refresh(|| 0.0) && state.spec.mosaic.is_some() && note(&state).is_none());
+}
+
 #[test]
 fn a_form_over_the_limit_is_refused_and_said_once_in_a_popup_that_goes_to_the_setting() {
     // a sphere 17 across at single microbricks: some 5,000 cells

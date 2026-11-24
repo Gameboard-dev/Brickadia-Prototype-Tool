@@ -300,6 +300,16 @@ pub(super) fn in_piece(mask: u8, u: f64, v: f64) -> bool {
 /// but the checking to the one thread, for three times the work.
 #[allow(clippy::too_many_arguments)]
 pub fn lay_stones(region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Stones, axis: usize, min: [i32; 2], max: [i32; 2], w0: i32, depth: i32, opts: &Opts, bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>) -> Fit {
+    let stones = stones(region, min, max, settings);
+    let numbers: Vec<u8> = (0..stones.len()).map(|n| (n % 8) as u8).collect();
+    lay_given(stones, &numbers, region, settings, axis, min, max, w0, depth, opts, bricks, shades)
+}
+
+/// Lay `stones` as [`lay_stones`] lays a region's, each with its number
+/// in `numbers`: the stones of a region, or those of a face of a box (see
+/// [`lay_box_stones`]).
+#[allow(clippy::too_many_arguments)]
+fn lay_given(stones: Vec<Stone>, numbers: &[u8], region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Stones, axis: usize, min: [i32; 2], max: [i32; 2], w0: i32, depth: i32, opts: &Opts, bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>) -> Fit {
     use crate::fit_planar::Piece;
     let (ua, va) = match axis {
         0 => (1, 2),
@@ -327,7 +337,6 @@ pub fn lay_stones(region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Stones, axi
             })
         })
     };
-    let stones = stones(region, min, max, settings);
     let together = settings.gap.max(LEAST_GAP) <= 0.0;
     // the cells a stone is fitted over, if any of them are in the box
     let room = |stone: &Stone| {
@@ -396,7 +405,7 @@ pub fn lay_stones(region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Stones, axi
                     (min[ua], min[va], min[axis]) = (piece.x, piece.y, w0 + at);
                     (ext[ua], ext[va], ext[axis]) = (piece.w, piece.h, run);
                     bricks.push(CellBrick { special: Special::NONE, mask, min, ext });
-                    shades.push((nth % 8) as u8);
+                    shades.push(numbers[nth]);
                     at += run;
                 }
             }
@@ -434,9 +443,165 @@ pub fn lay_stones(region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Stones, axi
                 (min[ua], min[va], min[axis]) = (piece.x, piece.y, w0 + at);
                 (ext[ua], ext[va], ext[axis]) = (piece.w, piece.h, run);
                 bricks.push(CellBrick { special: Special::NONE, mask, min, ext });
-                shades.push((nth % 8) as u8);
+                shades.push(numbers[nth]);
                 at += run;
             }
+        }
+    }
+    whole
+}
+
+/// How deep the stones of a box are laid over its core (see
+/// [`lay_box_stones`]): a fifth of a stone, and a cell at the least.
+pub fn box_stone_depth(settings: &Stones) -> i32 {
+    ((settings.size.max(LEAST_STONE) / 5.0).round() as i32).max(1)
+}
+
+/// The faces of a box, in the order their stones are laid: across z
+/// first, its top and bottom, then x, then y. A cell of an edge is the
+/// first face's. (The order `spec::shell_box` lays a pattern's faces in.)
+const BOX_FACES: [usize; 3] = [2, 0, 1];
+
+/// The points stones grow from, over the six faces of the box of cells
+/// `lo..hi`, each with its face (`2 * axis`, and 1 more for the high
+/// face): as [`scatter`] scatters them over a region, kept apart by
+/// their distance through the air. Not from the points of the face
+/// opposite, which a thin box (a floor) has a few cells away: those are
+/// apart already round the edge, and kept apart through the box too they
+/// thinned out both faces.
+fn scatter_box(lo: [i32; 3], hi: [i32; 3], stones: &Stones) -> Vec<(DVec3, usize)> {
+    let size = stones.size.max(LEAST_STONE);
+    let uneven = stones.uneven.clamp(0.0, 1.0);
+    let apart = size * (0.86 - 0.36 * uneven);
+    let span = [0, 1, 2].map(|k| (hi[k] - lo[k]) as f64);
+    let areas: Vec<f64> = (0..6).map(|face| {
+        let (ua, va) = plane(face / 2);
+        span[ua] * span[va]
+    }).collect();
+    let total: f64 = areas.iter().sum();
+    // a grid of cubes one least distance wide: a new point need only be compared with the points in the 27 about it
+    let square = |p: DVec3| [0, 1, 2].map(|k| ((p[k] - lo[k] as f64) / apart).floor() as i64);
+    let mut held: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    let mut points: Vec<(DVec3, usize)> = Vec::new();
+    let mut numbers = Numbers(stones.seed ^ 0x51ED_270B_7F4A_7C15);
+    // (thirty darts for each stone the faces have room for, as for a region, with a bound six regions' worth)
+    let darts = ((total / (apart * apart)).ceil() as usize * 30).clamp(30, 2_400_000);
+    for _ in 0..darts {
+        // a face by its area, and a place on it
+        let mut pick = numbers.unit() * total;
+        let face = (0..6).find(|f| {
+            pick -= areas[*f];
+            pick < 0.0
+        }).unwrap_or(5);
+        let (k, (ua, va)) = (face / 2, plane(face / 2));
+        let mut p = DVec3::ZERO;
+        p[k] = if face % 2 == 1 { hi[k] } else { lo[k] } as f64;
+        p[ua] = lo[ua] as f64 + numbers.unit() * span[ua];
+        p[va] = lo[va] as f64 + numbers.unit() * span[va];
+        let at = square(p);
+        let crowded = (0..27).any(|n| {
+            let near = [at[0] + n % 3 - 1, at[1] + n / 3 % 3 - 1, at[2] + n / 9 - 1];
+            held.get(&near).is_some_and(|there| there.iter().any(|q| points[*q].1 != face ^ 1 && points[*q].0.distance(p) < apart))
+        });
+        if !crowded {
+            held.entry(at).or_default().push(points.len());
+            points.push((p, face));
+        }
+    }
+    points
+}
+
+/// The two axes across `axis`, as `spec::plane_axes` has them.
+fn plane(axis: usize) -> (usize, usize) {
+    match axis {
+        0 => (1, 2),
+        1 => (0, 2),
+        _ => (0, 1),
+    }
+}
+
+/// Stepping stones over the six faces of a solid box, cells `lo..hi`:
+/// each face's stones `depth` cells deep, a stone that runs over an edge
+/// going on round it as one stone in one colour. The core under them is
+/// the caller's (see `spec::stones_box`), in the ground colour 0, and
+/// shows in the gaps; the stones are numbered 1 to 7. Returns the faces'
+/// fits, each the area of its stones and where they are amiss.
+///
+/// The user, 2026-11-24: "When set on a cube, it only sets the top face
+/// to stepping stones and doesn't wrap around to the other faces. Instead,
+/// it sets stepping stones with depth from the top face to the bottom."
+///
+/// The points are scattered over the box's surface ([`scatter_box`]), and
+/// each place on a face is the stone of the point nearest it through the
+/// air. On one face those are the stones of the points on it and on the
+/// four faces round it: a point on a face next to it, `h` off the face's
+/// plane, is nearer than a point on the face by its distance across the
+/// plane less what `h` adds. So the line between the stones of two
+/// points `a` and `b`, seen on the face (a' and b' on the face's plane,
+/// at heights ha and hb), lies where |p - a'|² + ha² = |p - b'|² + hb²:
+/// a straight line at right angles to a'b', at
+/// `far = (|b'|² - |a'|² + hb² - ha²) / (2|b' - a'|)` along it. (This is
+/// a power diagram: <https://en.wikipedia.org/wiki/Power_diagram>.) Two
+/// faces that meet at an edge then put the line between two stones at
+/// the same place on the edge, since a place on the edge is on both
+/// faces and as far from each point through the air, so a stone crossing
+/// it is the same stone on both sides.
+///
+/// Each face is laid by `lay_stones`' own fitting, on its cells less the
+/// strips along its edges that the faces laid before it took, `depth`
+/// wide. Its region runs a stone past its cells, so that a stone is not
+/// drawn in where it runs on over an edge: the cells cut it square there.
+#[allow(clippy::too_many_arguments)]
+pub fn lay_box_stones(lo: [i32; 3], hi: [i32; 3], depth: i32, settings: &Stones, opts: &Opts, bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>) -> Fit {
+    let size = settings.size.max(LEAST_STONE);
+    let points = scatter_box(lo, hi, settings);
+    // a stone's edges come from the points within two stones' width of its own, as for a region's (see `stones`)
+    let reach = size * 2.2;
+    let square = |p: DVec3| [0, 1, 2].map(|k| ((p[k] - lo[k] as f64) / reach).floor() as i64);
+    let mut held: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    for (n, (p, _)) in points.iter().enumerate() {
+        held.entry(square(*p)).or_default().push(n);
+    }
+    let mut whole = Fit::default();
+    for (rank, &k) in BOX_FACES.iter().enumerate() {
+        let (ua, va) = plane(k);
+        let shrink = |a: usize| if BOX_FACES[..rank].contains(&a) { depth } else { 0 };
+        let (min, max) = ([lo[ua] + shrink(ua), lo[va] + shrink(va)], [hi[ua] - shrink(ua), hi[va] - shrink(va)]);
+        if max[0] <= min[0] || max[1] <= min[1] {
+            continue;
+        }
+        let (r0, r1) = (DVec2::new(min[0] as f64, min[1] as f64) - DVec2::splat(size), DVec2::new(max[0] as f64, max[1] as f64) + DVec2::splat(size));
+        let region = move |p: DVec2| (r0.x - p.x).max(p.x - r1.x).max(r0.y - p.y).max(p.y - r1.y);
+        for high in [true, false] {
+            let face = 2 * k + high as usize;
+            let level = if high { hi[k] } else { lo[k] } as f64;
+            // the points of this face and of the four round it whose stones may reach it
+            let near: Vec<usize> = (0..points.len()).filter(|n| points[*n].1 != face ^ 1 && (points[*n].0[k] - level).abs() < reach).collect();
+            let flat = |p: DVec3| (DVec2::new(p[ua], p[va]), (p[k] - level).abs());
+            let stones: Vec<Stone> = near.iter().map(|&a| {
+                let (at, ha) = flat(points[a].0);
+                let cube = square(points[a].0);
+                let mut lines = Vec::new();
+                for n in 0..27 {
+                    let around = [cube[0] + n % 3 - 1, cube[1] + n / 3 % 3 - 1, cube[2] + n / 9 - 1];
+                    for &b in held.get(&around).map_or(&[][..], |v| v.as_slice()) {
+                        if b == a || points[b].1 == face ^ 1 || points[b].0.distance(points[a].0) >= reach {
+                            continue;
+                        }
+                        let (to, hb) = flat(points[b].0);                        let across = (to - at).length();
+                        // (a point straight over another as seen on the face: one of them is the nearer everywhere on it, and needs no line)
+                        if across > 1e-9 {
+                            lines.push(((to - at) / across, (to.length_squared() - at.length_squared() + hb * hb - ha * ha) / (2.0 * across)));
+                        }
+                    }
+                }
+                Stone { at, lines, half_gap: settings.gap.max(LEAST_GAP) / 2.0, sharp: 2.5 }
+            }).collect();
+            let numbers: Vec<u8> = near.iter().map(|n| 1 + (n % 7) as u8).collect();
+            let w0 = if high { hi[k] - depth } else { lo[k] };
+            let fit = lay_given(stones, &numbers, &region, settings, k, min, max, w0, depth, opts, bricks, shades);
+            whole.solid += fit.solid;
+            whole.error += fit.error;
         }
     }
     whole
