@@ -37,8 +37,8 @@ fn bevel_kept(m: &Mosaic) -> bool {
 
 settings! {
     /// How a mosaic is laid: the settings a form carries for it. Not given,
-    /// a setting is as MCP documents it: mortar, every course moved by its
-    /// own amount, level courses, pieces all alike.
+    /// a setting is as MCP documents it: mortar, the half-brick bond, level
+    /// courses, cobbles all alike, bricks of one length.
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Mosaic, table MosaicTable, new is "for a mosaic the editor starts" {
         /// which of [`STYLES`]
@@ -63,7 +63,7 @@ settings! {
         bevel: flag = false, clamp bevel_kept => {
             label: "Grooved",
             help: "Each row of boards stands a microbrick proud of the next. Needs a form 2 or more deep.",
-            mcp: "1 to slope the top microbrick of every brick down to its edge, or to groove planks of size 3 or more (each row of boards one microbrick proud of the next), in a form 2 or more deep, and 0 for flat, which it is for every other style",
+            mcp: "1 to slope the outer microbrick of every brick down to its edge on every flat face of the form (a box's six, a slab's top and bottom where it is 3 or more deep), or to groove planks of size 3 or more (each row of boards one microbrick proud of the next), in a form 2 or more deep, and 0 for flat, which it is for every other style",
         }
         /// how many tiles wide the plain border round the edge is
         border: whole(0, 6) = 0 => {
@@ -86,12 +86,13 @@ settings! {
         }
         /// how far each course of bricks is moved along from the one before,
         /// as so many hundredths of a brick's length: 0 stacks the bricks in
-        /// columns, 50 is the half-brick step of a running bond, and anything
-        /// below 0 moves every course by an amount of its own
-        stagger: whole(-1, 100) = -1 => {
+        /// columns, 50 is the half-brick step of a running bond. For bricks
+        /// all of one length, in level courses: with either stagger below
+        /// ticked, the joints are placed by that.
+        stagger: whole(0, 100) = 50 => {
             label: "Stagger", unit: "%",
-            help: "How far each course is moved along from the one before, 0 to 50% of a brick. 50% is the usual half-brick bond.",
-            mcp: "for bricks, how far each course is moved along from the one before, in hundredths of a brick (50 is the usual bond, 0 stacks them, -1 moves each course by its own amount)",
+            help: "How far each course is moved along from the one before, 0 to 50% of a brick. 50% is the usual half-brick bond. For bricks of one length: shown while neither Horizontal Stagger nor Vertical Stagger is ticked.",
+            mcp: "for bricks of one length (both staggers below 0), how far each course is moved along from the one before, in hundredths of a brick (50 is the usual bond, 0 stacks them)",
         }
         /// whether the courses of bricks run up the floor and not across it,
         /// so that the stagger is from side to side
@@ -100,13 +101,15 @@ settings! {
             help: "Runs the courses up the floor, so the bricks stand on end.",
             mcp: "for bricks, 1 for courses running up the floor and 0 for across",
         }
-        /// How unlike one another the bricks or cobbles are, 0 to 100, each
-        /// way: along the courses and across them. At 0 they are all alike
-        /// that way.
+        /// How unlike one another the cobbles are, 0 to 100, each way: along
+        /// the rows and across them. At 0 they are all alike that way.
+        /// (Bricks had it too, and the user found a slider of how uneven
+        /// bricks are made no sense, 2026-11-24: bricks have the two
+        /// staggers below instead.)
         uneven: pair(0, 100) = [0, 0] => {
             label: "Uneven", unit: "%",
-            help: "How unlike one another the pieces are along the courses and across them, 0 to 100% each.",
-            mcp: "for bricks and cobblestone, how unlike one another the pieces are along the courses and across them; give cobblestone about 60 and 60, since cobbles all alike are a grid of squares",
+            help: "How unlike one another the cobbles are along the rows and across them, 0 to 100% each.",
+            mcp: "for cobblestone, how unlike one another the cobbles are along the rows and across them; give it about 60 and 60, since cobbles all alike are a grid of squares",
         }
         /// Whether the mortar between bricks or cobbles lies a cell below
         /// them, so that they stand proud of it with flat tops and upright
@@ -117,6 +120,24 @@ settings! {
             label: "Mortar sunk",
             help: "The mortar lies a microbrick below the stones. Needs a form 2 or more deep.",
             mcp: "1 to lay the mortar of cobblestone or bricks one microbrick below them (on bricks in place of a bevel), in a form 2 or more deep, and 0 for flat",
+        }
+        /// Whether bricks are of many lengths, each joint of a course placed
+        /// so that it never lines up with one of the course above or below:
+        /// no brick's top or bottom edge starts and ends where the brick
+        /// over or under it does (the user, 2026-11-24). See [`Masonry`].
+        horizontal_stagger: flag = true => {
+            label: "Horizontal Stagger",
+            help: "Bricks of many lengths, laid so that no upright joint lines up with one in the course above or below.",
+            mcp: "for bricks, 1 for bricks of many lengths whose upright joints never line up from one course to the next, and 0 for bricks of one length laid by `stagger`",
+        }
+        /// Whether bricks are of several heights, laid so that no brick's
+        /// left or right side starts and ends where the side of the brick
+        /// beside it does: the lines between courses are broken. With
+        /// Horizontal Stagger as well, both hold (see [`Masonry`]).
+        vertical_stagger: flag = false => {
+            label: "Vertical Stagger",
+            help: "Bricks of several heights, laid so that no brick's sides start and end where those of the brick beside it do: the lines between courses are broken.",
+            mcp: "for bricks, 1 for bricks of several heights whose sides never start and end where those of the brick beside them do, so that no line between courses runs on, and 0 for level courses",
         }
     }
 }

@@ -56,7 +56,7 @@ fn a_mosaic_covers_the_floor_in_coloured_tiles_with_a_plain_border() {
     let whole_floor = fit_planar(&|x, y| disc(DVec2::new(x, y)), min, max, &Opts::default());
     for (style, named) in STYLES.iter().enumerate() {
         let (mut bricks, mut shades) = (Vec::new(), Vec::new());
-        let settings = Mosaic { style, size: 2, bevel: false, border: 1, seed: 7, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] };
+        let settings = Mosaic { style, size: 2, bevel: false, border: 1, seed: 7, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] };
         let fit = lay_mosaic(&disc, &settings, 2, min, max, 0, 1, &Opts::default(), &mut bricks, &mut shades);
         let name = named.name;
         assert_eq!(bricks.len(), shades.len(), "{name}");
@@ -93,7 +93,7 @@ fn a_drawn_style_is_a_dense_pattern_of_cut_tiles_and_its_own_mirror_image() {
         let name = named.name;
         let lay = |seed: u64| {
             let (mut bricks, mut shades) = (Vec::new(), Vec::new());
-            lay_mosaic(&floor, &Mosaic { style, size: 2, bevel: false, border: 1, seed, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, 2, min, max, 0, 1, &Opts::default(), &mut bricks, &mut shades);
+            lay_mosaic(&floor, &Mosaic { style, size: 2, bevel: false, border: 1, seed, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }, 2, min, max, 0, 1, &Opts::default(), &mut bricks, &mut shades);
             (bricks, shades)
         };
         for seed in [1, 5, 12] {
@@ -127,7 +127,7 @@ fn a_rugs_border_turns_its_corners_and_closes_at_the_middle_of_each_side() {
     // A rug 128 by 80: its main border is 8 tiles between guards of
     // 4, and both its sides are a whole number of swings of 8.
     let (across, down) = (128, 80);
-    let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+    let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }, Threads::ONE);
     let tile = |i: usize, j: usize| tiles[j * across + i];
     // Round a corner the frame is its own mirror image in the
     // corner's diagonal, which swaps a tile's top right and bottom
@@ -150,7 +150,7 @@ fn a_rugs_border_turns_its_corners_and_closes_at_the_middle_of_each_side() {
     assert_eq!(tile(63, 7)[1..], [ON_CUT, ON_CUT, 3], "the top side's middle");
     assert_eq!(tile(7, 39)[1..], [ON_CUT, ON_CUT, 3], "the left side's middle");
     // a side that is not a multiple of the border's breadth closes too
-    let tiles = drawn(Drawn::Rug, [120, 80], &vec![true; 120 * 80], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+    let tiles = drawn(Drawn::Rug, [120, 80], &vec![true; 120 * 80], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }, Threads::ONE);
     assert_eq!(tiles[7 * 120 + 59][1..], [ON_CUT, ON_CUT, 3], "the top side's middle, 120 across");
 }
 
@@ -160,7 +160,7 @@ fn a_rug_of_any_size_is_drawn() {
     for across in (4..=70).step_by(3) {
         for down in (4..=70).step_by(5) {
             for seed in [2, 9] {
-                let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+                let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }, Threads::ONE);
                 assert!(tiles.iter().flatten().all(|colour| *colour < 8 || *colour == ON_CUT), "{across} by {down}, seed {seed}");
             }
         }
@@ -171,7 +171,7 @@ fn a_rug_of_any_size_is_drawn() {
 /// (FNV-1a, <http://www.isthe.com/chongo/tech/comp/fnv/>: the standard
 /// library's own hash is free to change from one version to the next.)
 fn rug_number(across: usize, down: usize, seed: u64) -> u64 {
-    let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+    let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }, Threads::ONE);
     tiles.iter().flatten().fold(0xcbf2_9ce4_8422_2325u64, |hash, colour| (hash ^ *colour as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
@@ -187,7 +187,7 @@ fn a_large_rug_is_tile_for_tile_what_it_was_before_small_rugs_were_set_out_anew(
 fn a_small_rug_is_whole_parts_and_its_own_mirror_image() {
     for (across, down) in [(36, 28), (40, 31), (47, 30), (33, 44), (46, 46), (60, 26)] {
         for seed in [1, 4, 9] {
-            let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+            let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }, Threads::ONE);
             // (the rectangle the rug is set out in: an even number of tiles each way)
             let (wide, deep) = (across / 2 * 2, down / 2 * 2);
             let tile = |i: usize, j: usize| tiles[j * across + i];
@@ -225,7 +225,7 @@ fn a_rug_is_its_own_mirror_image_tile_for_tile() {
     // A mirror image swaps a tile's corners: left with right, or top with bottom.
     for (across, down) in [(120, 80), (90, 132), (250, 160)] {
         for seed in 0..12 {
-            let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+            let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }, Threads::ONE);
             for j in 0..down {
                 for i in 0..across {
                     let [a, b, c, d] = tiles[j * across + i];
@@ -252,7 +252,7 @@ fn a_rug_is_drawn_in_good_time() {
         // of 15.6 ms on Windows, and a drawing takes a few milliseconds)
         let twenty = crate::par::meter::least(2, || {
             for _ in 0..20 {
-                let tiles = drawn(Drawn::Rug, [across, down], &whole, &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+                let tiles = drawn(Drawn::Rug, [across, down], &whole, &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }, Threads::ONE);
                 assert_eq!(tiles.len(), across * down);
             }
         });
@@ -308,24 +308,23 @@ fn a_floor_of_planks_is_rows_of_boards_of_many_lengths() {
 #[test]
 fn bricks_are_rectangles_however_uneven_and_cobbles_are_stones_of_any_shape() {
     let (across, down) = (90, 40);
-    let wall = |seed: u64, size: i32, mortar: bool, stagger: i32, upright: bool, uneven: [i32; 2]| Mosaic { style: 0, size, bevel: false, border: 0, seed, mortar, sunk: false, stagger, upright, uneven };
+    // (bricks of one length in level courses, but where the staggers are asked for)
+    let wall = |seed: u64, size: i32, mortar: bool, stagger: i32, upright: bool, uneven: [i32; 2]| Mosaic { style: 0, size, bevel: false, border: 0, seed, mortar, sunk: false, stagger, upright, uneven, horizontal_stagger: false, vertical_stagger: false };
     let laid = |kind: Drawn, across: usize, settings: Mosaic| -> Vec<Tile> { drawn(kind, [across, down], &vec![true; across * down], &settings, Threads::ONE) };
     // bricks: no tile is cut; a course is three tiles of brick and one of mortar; a brick is eight tiles and one of mortar
-    let bricks = laid(Drawn::Bricks, across, wall(4, 2, true, -1, false, [0; 2]));
+    let bricks = laid(Drawn::Bricks, across, wall(4, 2, true, 50, false, [0; 2]));
     assert!(bricks.iter().all(|tile| *tile == [tile[0]; 4] && tile[0] < 8));
     for row in 0..down {
         assert_eq!(bricks[row * across..(row + 1) * across].iter().all(|tile| tile[0] == 0), row % 4 == 0, "row {row}");
     }
     let joints = |tiles: &[Tile], row: usize| (0..across).filter(|at| tiles[row * across + at][0] == 0).collect::<Vec<_>>();
-    let mut starts = HashSet::new();
     for row in (1..down).step_by(4) {
         assert!(joints(&bricks, row).windows(2).all(|pair| pair[1] - pair[0] == 9), "row {row}: joints at {:?}", joints(&bricks, row));
-        starts.insert(joints(&bricks, row)[0]);
     }
-    // every course moved along by its own amount
-    assert!(starts.len() >= 4, "every course starts at one of {starts:?}");
+    // (bricks are uneven by the staggers alone: the cobbles' Uneven changes nothing of them)
+    assert_eq!(laid(Drawn::Bricks, across, wall(4, 2, true, 50, false, [100; 2])), bricks);
     // a larger size is larger bricks
-    assert!(joints(&laid(Drawn::Bricks, across, wall(4, 4, true, -1, false, [0; 2])), 1).len() < joints(&bricks, 1).len());
+    assert!(joints(&laid(Drawn::Bricks, across, wall(4, 4, true, 50, false, [0; 2])), 1).len() < joints(&bricks, 1).len());
     // a stagger of nothing stacks the joints; of half a brick, every other course lines up and the ones between do not
     let stacked = laid(Drawn::Bricks, across, wall(4, 2, true, 0, false, [0; 2]));
     assert!((1..down).step_by(4).all(|row| joints(&stacked, row) == joints(&stacked, 1)));
@@ -342,23 +341,24 @@ fn bricks_are_rectangles_however_uneven_and_cobbles_are_stones_of_any_shape() {
         let ends = (1..across).filter(|at| bare[row * across + at] != bare[row * across + at - 1]).collect::<Vec<_>>();
         assert!(ends.windows(2).all(|pair| pair[1] - pair[0] == 8), "row {row}: bricks end at {ends:?}");
     }
-    // Uneven along: bricks of many lengths, and still no tile cut.
-    // Uneven across too: courses of more than one depth.
-    let long = laid(Drawn::Bricks, across, wall(4, 3, true, 50, false, [100, 0]));
-    assert!(long.iter().all(|tile| *tile == [tile[0]; 4]), "an uneven brick has a slanted side");
-    let lengths: HashSet<usize> = (1..down).step_by(6).flat_map(|row| joints(&long, row).windows(2).map(|pair| pair[1] - pair[0]).collect::<Vec<_>>()).collect();
+    // Horizontal Stagger: bricks of many lengths in level courses, and still
+    // no tile cut. Vertical as well: no line between courses runs the
+    // floor's width.
+    let long = laid(Drawn::Bricks, across, Mosaic { horizontal_stagger: true, ..wall(4, 3, true, 50, false, [0; 2]) });
+    assert!(long.iter().all(|tile| *tile == [tile[0]; 4]), "a staggered brick has a slanted side");
+    let beds = |tiles: &[Tile]| (0..down).filter(|row| tiles[row * across..(row + 1) * across].iter().all(|tile| tile[0] == 0)).count();
+    assert!(beds(&long) >= 6, "the courses are not level");
+    let lengths: HashSet<usize> = (1..down).flat_map(|row| joints(&long, row).windows(2).map(|pair| pair[1] - pair[0]).filter(|l| *l > 1).collect::<Vec<_>>()).collect();
     assert!(lengths.len() >= 4, "bricks of lengths {lengths:?}");
-    let both = laid(Drawn::Bricks, across, wall(4, 3, true, 50, false, [100, 100]));
+    let both = laid(Drawn::Bricks, across, Mosaic { horizontal_stagger: true, vertical_stagger: true, ..wall(4, 3, true, 50, false, [0; 2]) });
     assert!(both.iter().all(|tile| *tile == [tile[0]; 4]));
-    let beds: Vec<usize> = (0..down).filter(|row| both[row * across..(row + 1) * across].iter().all(|tile| tile[0] == 0)).collect();
-    let depths: HashSet<usize> = beds.windows(2).map(|pair| pair[1] - pair[0]).collect();
-    assert!(depths.len() >= 2, "courses of depths {depths:?}");
+    assert_eq!(beds(&both), 0, "a line between courses runs on");
     // cobbles: stones with slanted sides (tiles cut in two), mortar between a tenth and a half of the wall, every number in use
     let cobbles = laid(Drawn::Cobbles, across, wall(4, 2, true, -1, false, [60, 60]));
     assert!(cobbles.iter().filter(|tile| tile.contains(&ON_CUT)).count() > 100);
     let mortar = cobbles.iter().filter(|tile| **tile == [0; 4]).count() as f64 / (across * down) as f64;
     assert!((0.1..0.5).contains(&mortar), "{mortar} of the wall is mortar");
-    assert_eq!(cobbles.iter().flatten().filter(|c| **c != ON_CUT).collect::<HashSet<_>>().len(), 8);
+    assert_eq!(cobbles.iter().flatten().filter(|c| **c != ON_CUT).collect::<HashSet<_>>().len(), 7);
     assert_eq!(laid(Drawn::Cobbles, across, wall(4, 2, true, -1, false, [60, 60])), cobbles);
     assert_ne!(laid(Drawn::Cobbles, across, wall(5, 2, true, -1, false, [60, 60])), cobbles);
     assert_ne!(laid(Drawn::Cobbles, across, wall(4, 2, true, -1, false, [0, 0])), cobbles);
@@ -368,20 +368,20 @@ fn bricks_are_rectangles_however_uneven_and_cobbles_are_stones_of_any_shape() {
 fn a_bevel_slopes_the_top_cell_of_every_brick_down_to_its_edge() {
     // a floor 60 by 40 and 3 deep
     let floor = |p: DVec2| (p.x.abs() - 30.0).max(p.y.abs() - 20.0);
-    let lay = |name: &str, deep: i32, bevel: bool, uneven: [i32; 2]| {
+    let lay = |name: &str, deep: i32, bevel: bool, uneven: [i32; 2], staggered: bool| {
         let style = STYLES.iter().position(|s| s.name == name).unwrap();
         let (mut bricks, mut shades) = (Vec::new(), Vec::new());
-        lay_mosaic(&floor, &Mosaic { style, size: 2, bevel, border: 0, seed: 3, mortar: true, sunk: false, stagger: 50, upright: false, uneven }, 2, [-30, -20], [30, 20], 0, deep, &Opts::default(), &mut bricks, &mut shades);
+        lay_mosaic(&floor, &Mosaic { style, size: 2, bevel, border: 0, seed: 3, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: staggered, vertical_stagger: staggered, uneven }, 2, [-30, -20], [30, 20], 0, deep, &Opts::default(), &mut bricks, &mut shades);
         (bricks, shades)
     };
     use crate::shapes::Kind;
     let kind = |b: &CellBrick| crate::shapes::shape_info(b.mask).expect("a top that is no shape of brick").kind;
     // with no bevel, and for a wall one cell deep whatever is asked, every brick is the wall's whole depth
     for (name, deep, bevel) in [("bricks", 3, false), ("cobblestone", 3, false), ("bricks", 1, true), ("cobblestone", 1, true), ("planks", 3, false)] {
-        assert!(lay(name, deep, bevel, [60, 60]).0.iter().all(|b| b.min[2] == 0 && b.ext[2] == deep), "{name}, {deep} deep, bevel {bevel}: a brick stops short of the wall's face");
+        assert!(lay(name, deep, bevel, [60, 60], false).0.iter().all(|b| b.min[2] == 0 && b.ext[2] == deep), "{name}, {deep} deep, bevel {bevel}: a brick stops short of the wall's face");
     }
-    for uneven in [[0, 0], [100, 100]] {
-        let (bricks, shades) = lay("bricks", 3, true, uneven);
+    for staggered in [false, true] {
+        let (bricks, shades) = lay("bricks", 3, true, [0, 0], staggered);
         assert_eq!(bricks.len(), shades.len());
         // everything stops a cell short of the face but the tops of the bricks, which are the top cell and are not mortar
         assert!(bricks.iter().all(|b| (b.min[2] == 0 && b.ext[2] == 2) || (b.min[2] == 2 && b.ext[2] == 1)));
@@ -412,7 +412,7 @@ fn planks_are_grooved_and_cobblestones_mortar_sunk_with_long_ramps_and_whole_cel
     let lay = |name: &str, size: i32, bevel: bool, mortar: bool| {
         let style = STYLES.iter().position(|s| s.name == name).unwrap();
         let (mut bricks, mut shades) = (Vec::new(), Vec::new());
-        lay_mosaic(&floor, &Mosaic { style, size, bevel: bevel && name != "cobblestone", border: 0, seed: 3, mortar, sunk: bevel && name == "cobblestone", stagger: 50, upright: false, uneven: [60, 60] }, 2, [-30, -20], [30, 20], 0, 3, &Opts::default(), &mut bricks, &mut shades);
+        lay_mosaic(&floor, &Mosaic { style, size, bevel: bevel && name != "cobblestone", border: 0, seed: 3, mortar, sunk: bevel && name == "cobblestone", stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [60, 60] }, 2, [-30, -20], [30, 20], 0, 3, &Opts::default(), &mut bricks, &mut shades);
         (bricks, shades)
     };
     // (no two bricks share room, but the two halves of a tile cut in two, which share its box and fill half each)
@@ -513,7 +513,7 @@ fn a_mirrored_style_sits_in_the_middle_of_a_floor_that_is_off_the_grid() {
     let floor = |p: DVec2| ((p.x - 62.5).abs() - 60.5).max((p.y - 46.5).abs() - 39.5);
     let style = STYLES.iter().position(|s| s.name == "rug").unwrap();
     let (mut bricks, mut shades) = (Vec::new(), Vec::new());
-    lay_mosaic(&floor, &Mosaic { style, size: 4, bevel: false, border: 0, seed: 2, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, 2, [2, 7], [123, 86], 0, 1, &Opts::default(), &mut bricks, &mut shades);
+    lay_mosaic(&floor, &Mosaic { style, size: 4, bevel: false, border: 0, seed: 2, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }, 2, [2, 7], [123, 86], 0, 1, &Opts::default(), &mut bricks, &mut shades);
     // the coloured bricks reach as near one side of the floor as the other
     let coloured = || bricks.iter().zip(&shades).filter(|(_, shade)| **shade != 0).map(|(brick, _)| brick);
     for (axis, (low, high)) in [(2, 123), (7, 86)].into_iter().enumerate() {
@@ -557,4 +557,135 @@ fn a_path_is_laid_as_separate_stones_with_sloped_edges() {
     // a build that is not flat is one piece
     let lump = [CellBrick { special: Special::NONE, mask: 0x17, min: [0; 3], ext: [1; 3] }, CellBrick { special: Special::NONE, mask: 0xff, min: [5, 5, 5], ext: [1; 3] }];
     assert_eq!(pieces(&lump), [0, 0]);
+}
+
+/// The user, 2026-11-24: "for 'Horizontal Staggering' tickbox, no two
+/// corners of a brick on the top or bottom sides should meet both corners
+/// of the brick immediately above or immediately below it. For 'Vertical
+/// Staggering', the same applies for the corners on the right and left
+/// sides." Every brick a floor shows, for every size, with and without
+/// mortar, a dozen seeds and floors of three shapes, each stagger alone
+/// and both: none starts and ends where the brick over or under it does
+/// (Horizontal), nor where the brick beside it does (Vertical). With
+/// Horizontal alone the courses are level and no upright joint stands on
+/// one in the course under it. The bricks are of many lengths, every tile
+/// is part of one, and each tile of the floor drawn is that brick's
+/// number or its mortar.
+#[test]
+fn staggered_bricks_meet_no_brick_over_under_or_beside_them_corner_to_corner() {
+    let style = STYLES.iter().position(|s| s.name == "bricks").unwrap();
+    for (across, up) in [(true, false), (false, true), (true, true)] {
+        for size in 1..=8 {
+            for mortar in [true, false] {
+                for seed in 0..12u64 {
+                    for area in [[40usize, 30], [97, 61], [13, 150]] {
+                        let settings = Mosaic { style, size, seed, mortar, horizontal_stagger: across, vertical_stagger: up, ..Mosaic::usual() };
+                        let what = format!("across {across}, up {up}, size {size}, mortar {mortar}, seed {seed}, {area:?}");
+                        let wall = Masonry::new(&settings, false, area);
+                        let laid = wall.laid.as_ref().expect("no bricks laid out");
+                        assert!(laid.covers(), "{what}: a tile is part of no brick");
+                        // the bricks the floor shows, as their corners
+                        let shown: HashSet<usize> = (0..area[0] * area[1]).map(|k| wall.piece(DVec2::new((k % area[0]) as f64 + 0.5, (k / area[0]) as f64 + 0.5)).0 as usize).collect();
+                        let bricks: Vec<[i32; 4]> = shown.iter().map(|n| laid.bricks[*n]).collect();
+                        let overlap = |a0: i32, a1: i32, b0: i32, b1: i32| a0.max(b0) < a1.min(b1);
+                        for a in &bricks {
+                            for b in &bricks {
+                                if across && b[1] == a[3] && overlap(a[0], a[2], b[0], b[2]) {
+                                    assert!(!(b[0] == a[0] && b[2] == a[2]), "{what}: {b:?} stands on {a:?} corner to corner");
+                                    if !up {
+                                        assert!(a[0] != b[0] && a[2] != b[2], "{what}: an upright joint of {b:?} stands on one of {a:?}");
+                                    }
+                                }
+                                if up && b[0] == a[2] && overlap(a[1], a[3], b[1], b[3]) {
+                                    assert!(!(b[1] == a[1] && b[3] == a[3]), "{what}: {b:?} is beside {a:?} corner to corner");
+                                }
+                            }
+                        }
+                        // level courses with Horizontal alone, and none with Vertical
+                        let deep = (1.5 * size as f64).round() as i32 + mortar as i32;
+                        if !up {
+                            assert!(bricks.iter().all(|b| b[3] - b[1] == deep && b[1].rem_euclid(deep) == bricks[0][1].rem_euclid(deep)), "{what}: the courses are not level");
+                        }
+                        // bricks of many lengths (on a floor with room for several)
+                        let lengths: HashSet<i32> = bricks.iter().map(|b| b[2] - b[0]).collect();
+                        if across && area[0] >= 40 {
+                            assert!(lengths.len() >= 3, "{what}: bricks of lengths {lengths:?}");
+                        }
+                        // and the tiles drawn are those bricks
+                        let tiles = drawn(Drawn::Bricks, area, &vec![true; area[0] * area[1]], &settings, Threads::ONE);
+                        assert!(tiles.iter().all(|t| *t == [t[0]; 4]), "{what}: a tile is cut");
+                        for (k, tile) in tiles.iter().enumerate() {
+                            let p = DVec2::new((k % area[0]) as f64 + 0.5, (k / area[0]) as f64 + 0.5);
+                            assert!(tile[0] == 0 || tile[0] == wall.shade(wall.piece(p)), "{what}: a tile of no brick's number");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Cobblestone with no mortar on a box, solid and hollow: the user,
+/// 2026-11-24, "Unticking 'Mortar between' for cobblestone results in
+/// construction artefacts where cubes stretch across the whole length in
+/// lines". The tiles cut in two that ran through the box from its top to
+/// its bottom showed on every side as such lines. Now no brick of a face
+/// is longer than two cobbles, every cell of every face is a stone's (no
+/// mortar shows, for there is none), and no two cobbles that touch have
+/// one number, so that two never read as one long stone.
+#[test]
+fn cobblestone_without_mortar_covers_a_box_in_stones_with_no_long_bricks() {
+    use crate::spec::{build, Form, Spec};
+    let style = STYLES.iter().position(|s| s.name == "cobblestone").unwrap();
+    for fill in [true, false] {
+        let mosaic = Mosaic { style, mortar: false, uneven: [60, 60], ..Mosaic::usual() };
+        let spec = Spec { form: Form::Cube, points: vec![glam::DVec3::splat(0.5)], radius: 20.0, fill, thick: 6.0, mosaic: Some(mosaic), ..Spec::default() };
+        let built = build(&spec).unwrap();
+        let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+        // (a stone's size: the cobbles' points are this far apart)
+        let stone = 2 * mosaic.size + 3;
+        let mut faces: HashMap<[i32; 3], u8> = HashMap::new();
+        for (b, shade) in built.bricks.iter().zip(&built.shades) {
+            let outer = (0..3).any(|k| b.min[k] == lo[k] || b.min[k] + b.ext[k] == hi[k]);
+            if outer {
+                assert!(b.ext.iter().all(|e| *e <= 2 * stone), "fill {fill}: a brick {:?} long on a face", b.ext);
+            }
+            for cell in b.cells().filter(|c| (0..3).any(|k| c[k] == lo[k] || c[k] == hi[k] - 1)) {
+                faces.insert(cell, *shade);
+            }
+        }
+        // every cell of the box's outside is laid, and a stone's
+        for k in 0..3 {
+            let (a, b) = [(1, 2), (0, 2), (0, 1)][k];
+            for side in [lo[k], hi[k] - 1] {
+                for u in lo[a]..hi[a] {
+                    for v in lo[b]..hi[b] {
+                        let mut cell = [0; 3];
+                        (cell[k], cell[a], cell[b]) = (side, u, v);
+                        assert!(faces.get(&cell).is_some_and(|s| *s != 0), "fill {fill}: {cell:?} of a face is no stone's");
+                    }
+                }
+            }
+        }
+    }
+    // two cobbles that touch have different numbers, however uneven
+    for uneven in [[0, 0], [60, 60], [100, 100]] {
+        let wall = Masonry::new(&Mosaic { style, mortar: false, uneven, ..Mosaic::usual() }, true, [120, 80]);
+        let mut touching = 0;
+        for y in 0..80 {
+            for x in 0..120 {
+                let here = wall.piece(DVec2::new(x as f64 + 0.5, y as f64 + 0.5));
+                for (dx, dy) in [(1.0, 0.0), (0.0, 1.0)] {
+                    let there = wall.piece(DVec2::new(x as f64 + 0.5 + dx, y as f64 + 0.5 + dy));
+                    if there != here {
+                        touching += 1;
+                        if uneven != [100, 100] {
+                            assert_ne!(wall.shade(here), wall.shade(there), "uneven {uneven:?}: cobbles {here:?} and {there:?} touch and have one number");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(touching > 500);
+    }
 }

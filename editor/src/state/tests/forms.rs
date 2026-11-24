@@ -544,7 +544,7 @@ fn glass_on_a_ring_ticks_fill_says_why_and_leaving_it_unticks_it() {
 #[test]
 fn a_mosaic_is_coloured_as_its_pattern_has_it() {
     let mut state = State::new();
-    state.spec = Spec { form: Form::Circle, points: vec![cell(0.0, 0.0, 0.0)], radius: 24.0, fill: true, depth: 1, mosaic: Some(brickloft_core::pattern::Mosaic { style: 1, size: 2, bevel: false, border: 1, seed: 3, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }), ..Spec::default() };
+    state.spec = Spec { form: Form::Circle, points: vec![cell(0.0, 0.0, 0.0)], radius: 24.0, fill: true, depth: 1, mosaic: Some(brickloft_core::pattern::Mosaic { style: 1, size: 2, bevel: false, border: 1, seed: 3, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }), ..Spec::default() };
     state.form = Menu::Circle;
     state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::all_opaque(&crate::paint::MOSAIC), axis: 2, width: 2 };
     state.refresh(|| 0.0);

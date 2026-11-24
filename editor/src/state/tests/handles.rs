@@ -551,7 +551,7 @@ fn a_cube_made_short_one_way_takes_a_pattern_on_its_broad_face() {
     let mut state = a_cube();
     let at = state.handles().iter().find(|h| h.0 == Handle::Side(1)).unwrap().1;
     state.drag(Handle::Side(1), at - DVec3::X * 15.0 - DVec3::Y * 80.0, DVec3::Y, DVec3::Y);
-    state.spec.mosaic = Some(brickloft_core::pattern::Mosaic { style: 0, size: 2, bevel: false, border: 1, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] });
+    state.spec.mosaic = Some(brickloft_core::pattern::Mosaic { style: 0, size: 2, bevel: false, border: 1, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] });
     state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: vec![[200, 200, 200, 255], [150, 30, 30, 255], [30, 30, 150, 255]], ..Paint::default() };
     assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
     assert_eq!(state.bounds, Some(([-8, -8, 0], [-6, 9, 17])));

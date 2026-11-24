@@ -58,6 +58,8 @@ mod stones;
 pub use stones::*;
 mod drawn;
 use drawn::*;
+mod laid;
+use laid::*;
 mod figured;
 use figured::*;
 
@@ -277,7 +279,7 @@ fn lay_tiles(fit: Fit, region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Mosaic
     // further down, sloping to the brick's edge, and everything else
     // stops a cell short of the wall's face. (A wall one cell deep has no
     // room for it.)
-    let wall = (style.drawn == Drawn::Bricks && settings.bevel && !settings.sunk && depth >= 2).then(|| Masonry::new(settings, false));
+    let wall = (style.drawn == Drawn::Bricks && settings.bevel && !settings.sunk && depth >= 2).then(|| Masonry::new(settings, false, [across, down]));
     // The depth the other two styles have. Planks: the last row of tiles
     // of every row of boards is one long ramp down to the next row, so
     // that each row stands a cell proud of the one beside it along a

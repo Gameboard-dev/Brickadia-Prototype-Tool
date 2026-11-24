@@ -413,6 +413,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
                 (None, Some(mosaic)) => {
                     let fit = crate::pattern::lay_mosaic(&|p| region.eval(p), mosaic, *axis, *min, *max, *w0, *depth, &opts, &mut bricks, &mut shades);
                     sink_back_face(mosaic, *axis, *w0, *depth, 0, &mut bricks, &mut shades);
+                    bevel_back_face(mosaic, *axis, *w0, *depth, 0, &mut bricks, &mut shades);
                     fit
                 }
                 (None, None) => fit_layer(spec, region, *axis, *min, *max, *w0, *depth, threads, &mut bricks),

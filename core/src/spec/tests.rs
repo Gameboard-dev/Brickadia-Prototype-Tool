@@ -11,7 +11,7 @@ fn at(x: f64, y: f64, z: f64) -> DVec3 {
 fn a_solid_box_with_sunk_mortar_is_a_core_of_mortar_under_a_shell_of_bricks() {
     for (style, size) in [("bricks", [24.0, 24.0, 24.0]), ("cobblestone", [24.0, 24.0, 24.0]), ("bricks", [40.0, 12.0, 30.0])] {
         let index = crate::pattern::STYLES.iter().position(|s| s.name == style).unwrap();
-        let mosaic = crate::pattern::Mosaic { style: index, size: 2, bevel: false, border: 0, seed: 3, mortar: true, sunk: true, stagger: 50, upright: false, uneven: [0; 2] };
+        let mosaic = crate::pattern::Mosaic { style: index, size: 2, bevel: false, border: 0, seed: 3, mortar: true, sunk: true, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] };
         let spec = Spec { form: Form::Cube, points: vec![at(0.0, 0.0, size[2] / 2.0)], radius: size[1] / 2.0, stretch: DVec3::new(size[0] / size[1], 1.0, size[2] / size[1]), fill: true, mosaic: Some(mosaic), ..Spec::default() };
         let built = check(&spec);
         let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
@@ -337,7 +337,7 @@ fn a_pattern_is_laid_on_the_flat_faces_of_a_form_that_is_not_flat_all_over() {
     let disc = |mosaic| Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 30.0, thick: 8.0, depth: 8, fill: true, tube: true, plane: 2, mosaic, ..Spec::default() };
     let medallions = crate::pattern::STYLES.iter().position(|style| style.name == "medallions").unwrap();
     let plain = build(&disc(None)).unwrap();
-    let built = build(&disc(Some(crate::pattern::Mosaic { style: medallions, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }))).unwrap();
+    let built = build(&disc(Some(crate::pattern::Mosaic { style: medallions, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }))).unwrap();
     assert!(plain.shades.is_empty() && plain.bricks.iter().any(|b| b.mask != CUBE), "the plain disc has no rounded rim to speak of");
     assert_eq!(built.shades.len(), built.bricks.len());
     // the pattern is there: several colours, on bricks that run the form's whole depth
@@ -363,7 +363,7 @@ fn a_pattern_is_laid_on_the_sides_of_a_form_with_some_height() {
     // a block 40 by 30 and 12 high, as a filled closed outline, laid as planks
     let block = |depth: i32, mosaic| Spec { form: Form::Spline, points: vec![DVec3::new(-19.5, 0.5, 0.5), DVec3::new(20.5, 0.5, 0.5)], thick: 30.0, depth, plane: 2, mosaic, ..Spec::default() };
     let planks = crate::pattern::STYLES.iter().position(|style| style.name == "planks").unwrap();
-    let laid = |depth: i32| build(&block(depth, Some(crate::pattern::Mosaic { style: planks, size: 2, bevel: false, border: 0, seed: 3, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }))).unwrap();
+    let laid = |depth: i32| build(&block(depth, Some(crate::pattern::Mosaic { style: planks, size: 2, bevel: false, border: 0, seed: 3, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }))).unwrap();
     let (plain, built) = (build(&block(12, None)).unwrap(), laid(12));
     assert_eq!(built.shades.len(), built.bricks.len());
     let (lo, hi) = ([0, 1, 2].map(|k| built.bricks.iter().map(|b| b.min[k]).min().unwrap()), [0, 1, 2].map(|k| built.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap()));
@@ -390,7 +390,7 @@ fn a_pattern_is_laid_on_the_sides_of_a_form_with_some_height() {
     // A wall of bevelled bricks six deep: its face is the bevelled
     // bricks' own tops, sloped, and not a layer of tiles laid over them.
     let bricks = crate::pattern::STYLES.iter().position(|style| style.name == "bricks").unwrap();
-    let wall = build(&block(6, Some(crate::pattern::Mosaic { style: bricks, size: 2, bevel: true, border: 0, seed: 3, mortar: true, sunk: false, stagger: 50, upright: false, uneven: [0; 2] }))).unwrap();
+    let wall = build(&block(6, Some(crate::pattern::Mosaic { style: bricks, size: 2, bevel: true, border: 0, seed: 3, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }))).unwrap();
     let face = wall.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap();
     let tops: Vec<&CellBrick> = wall.bricks.iter().filter(|b| b.min[2] + b.ext[2] == face).collect();
     assert!(tops.iter().filter(|b| b.mask != CUBE).count() > 100 && wall.bricks.iter().zip(&wall.shades).filter(|(b, _)| b.min[2] + b.ext[2] == face).all(|(_, shade)| *shade != 0), "the wall's face was laid over");
@@ -455,7 +455,7 @@ fn a_pattern_colours_a_form_and_does_not_reshape_it() {
     let band = |mosaic| Spec { form: Form::Spline, points: vec![DVec3::new(-61.5, 0.5, -0.5), DVec3::new(-3.5, 0.5, 6.5), DVec3::new(4.5, 0.5, 2.5), DVec3::new(47.5, 0.5, -42.5)], thick: 20.0, depth: 1, plane: 2, mosaic, ..Spec::default() };
     let medallions = crate::pattern::STYLES.iter().position(|style| style.name == "medallions").unwrap();
     let plain = build(&band(None)).unwrap();
-    let built = build(&band(Some(crate::pattern::Mosaic { style: medallions, size: 2, bevel: false, border: 0, seed: 14, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }))).unwrap();
+    let built = build(&band(Some(crate::pattern::Mosaic { style: medallions, size: 2, bevel: false, border: 0, seed: 14, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }))).unwrap();
     // as close to the form as it is plain, to the last figure
     assert_eq!((built.solid, built.error), (plain.solid, plain.error));
     // The sloped bricks of the edge are the plain form's own, each
@@ -476,7 +476,7 @@ fn a_pattern_of_cut_tiles_measures_as_close_to_a_rounded_form_as_no_pattern() {
     let disc = |mosaic| Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 40.0, thick: 10.0, fill: true, tube: true, mosaic, ..Spec::default() };
     let medallions = crate::pattern::STYLES.iter().position(|style| style.name == "medallions").unwrap();
     let plain = build(&disc(None)).unwrap();
-    let built = build(&disc(Some(crate::pattern::Mosaic { style: medallions, size: 2, bevel: false, border: 0, seed: 14, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }))).unwrap();
+    let built = build(&disc(Some(crate::pattern::Mosaic { style: medallions, size: 2, bevel: false, border: 0, seed: 14, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }))).unwrap();
     assert!(built.bricks.iter().any(|b| b.mask != CUBE && b.ext == [1, 1, built.bricks.iter().map(|b| b.ext[2]).max().unwrap()]), "no tile is cut in two");
     // (the very same figure: it is the form's bricks as they were before the pattern that are measured)
     assert!(built.error == plain.error && built.solid == plain.solid, "plain {} of {}, patterned {} of {}", plain.error, plain.solid, built.error, built.solid);
@@ -487,7 +487,7 @@ fn a_pattern_is_laid_at_single_microbricks() {
     // a floor 240 by 160 and 4 deep, which as a plain floor is a handful of bricks (a floor one deep is at single microbricks anyway: there is no coarser brick it can be built of)
     let floor = |mosaic| Spec { form: Form::Spline, points: vec![DVec3::new(-119.5, 0.5, 0.5), DVec3::new(120.5, 0.5, 0.5)], thick: 160.0, depth: 4, plane: 2, mosaic, ..Spec::default() };
     let rug = crate::pattern::STYLES.iter().position(|style| style.name == "rug").unwrap();
-    let built = build(&floor(Some(crate::pattern::Mosaic { style: rug, size: 2, bevel: false, border: 0, seed: 8, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }))).unwrap();
+    let built = build(&floor(Some(crate::pattern::Mosaic { style: rug, size: 2, bevel: false, border: 0, seed: 8, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }))).unwrap();
     // At the finest size: some 25,000 bricks. (Held to the brick budget
     // the editor once had, it was bricks 2 or more across and under 8,000.)
     assert!(built.bricks.len() > 20_000, "{} bricks", built.bricks.len());
@@ -1258,7 +1258,7 @@ fn forms_built_on_threads() -> Vec<(&'static str, Spec)> {
     let wavy: Vec<DVec3> = (0..5).map(|i| at(i as f64 * 20.0 - 40.0, if i % 2 == 0 { -8.0 } else { 8.0 }, 0.0)).collect();
     let band = Spec { form: Form::Spline, points: wavy, thick: 14.0, depth: 2, ..Spec::default() };
     let floor = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 26.0, fill: true, depth: 3, ..Spec::default() };
-    let mosaic = |style: usize| Mosaic { style, size: 2, bevel: false, border: 1, seed: 5, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [40, 30] };
+    let mosaic = |style: usize| Mosaic { style, size: 2, bevel: false, border: 1, seed: 5, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [40, 30] };
     let cube = Spec { form: Form::Cube, points: vec![at(0.0, 0.0, 0.0)], radius: 13.0, stretch: DVec3::new(1.5, 1.0, 0.6), fill: true, ..Spec::default() };
     vec![
         // measured layer by layer

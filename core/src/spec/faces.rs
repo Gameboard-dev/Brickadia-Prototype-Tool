@@ -106,6 +106,7 @@ pub(super) fn pattern_flat_faces(spec: &Spec, built: &mut Built, threads: Thread
     let laid_from = bricks.len();
     crate::pattern::lay_mosaic_on(&flat, mosaic, axis, low, high - low, &opts, &mut bricks, &mut shades);
     sink_back_face(mosaic, axis, low, high - low, laid_from, &mut bricks, &mut shades);
+    bevel_back_face(mosaic, axis, low, high - low, laid_from, &mut bricks, &mut shades);
     (built.bricks, built.shades) = (bricks, shades);
 }
 
@@ -149,27 +150,84 @@ pub(super) fn mortar_sunk(mosaic: &crate::pattern::Mosaic) -> bool {
     mosaic.sunk && mosaic.mortar && matches!(crate::pattern::STYLES.get(mosaic.style).map(|s| s.name), Some("bricks" | "cobblestone"))
 }
 
-/// A solid box whose pattern has its mortar sunk, built as what such a
-/// thing is: a core of mortar one cell in from every face, and over it a
-/// shell one cell deep of the pattern's bricks or stones alone. Where the
-/// pattern has mortar the shell has a gap, and the core shows through a
-/// cell down. Returns whether the build was such a box and was rebuilt.
+/// Whether a pattern's bricks are bevelled (see `pattern::Mosaic::bevel`):
+/// bricks alone, and not where their mortar is sunk, which cuts the same
+/// top cell. Cut into every flat face of a form, as sunk mortar is: the
+/// user found the bevel on a box's top alone (2026-11-24: "'bevelled'
+/// only makes sense for flat surfaces").
+pub(super) fn bevelled(mosaic: &crate::pattern::Mosaic) -> bool {
+    mosaic.bevel && !mortar_sunk(mosaic) && crate::pattern::STYLES.get(mosaic.style).is_some_and(|s| s.name == "bricks")
+}
+
+/// Bevel the face opposite a pattern's top, as the laying bevels the top
+/// (see [`bevelled`]). The laying lays every brick a cell short of the top
+/// and the top cell of each as its bevel; here, where the form is 3 or
+/// more deep, the pattern's bricks from `laid_from` on that start at the
+/// low end are cut a cell short there too, and the top cells are laid
+/// again at the low end, turned over. The mortar is then a cell below
+/// both faces, at the foot of both bevels.
+pub(super) fn bevel_back_face(mosaic: &crate::pattern::Mosaic, axis: usize, w0: i32, depth: i32, laid_from: usize, bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>) {
+    if !bevelled(mosaic) || depth < 3 {
+        return;
+    }
+    let top = w0 + depth - 1;
+    let mut turned: Vec<(CellBrick, u8)> = Vec::new();
+    let mut kept = 0;
+    for n in 0..bricks.len() {
+        let (mut brick, shade) = (bricks[n], shades[n]);
+        if n >= laid_from && brick.min[axis] == top && brick.ext[axis] == 1 {
+            let mut under = brick;
+            (under.min[axis], under.mask) = (w0, crate::shapes::mirror_mask(brick.mask, axis));
+            turned.push((under, shade));
+        } else if n >= laid_from && brick.min[axis] == w0 && even_along(brick.mask, axis) {
+            if brick.ext[axis] == 1 {
+                continue;
+            }
+            (brick.min[axis], brick.ext[axis]) = (w0 + 1, brick.ext[axis] - 1);
+        }
+        (bricks[kept], shades[kept]) = (brick, shade);
+        kept += 1;
+    }
+    bricks.truncate(kept);
+    shades.truncate(kept);
+    for (brick, shade) in turned {
+        bricks.push(brick);
+        shades.push(shade);
+    }
+}
+
+/// A solid box with a pattern, built as a core one cell in from every
+/// face and over it a shell one cell deep, each of its six faces laid with
+/// the pattern on its whole area. Returns whether the build was such a box
+/// and was rebuilt.
 ///
-/// Laying the pattern through the box and again on each side gave every
-/// face a pattern of its own: their courses and joints stopped at the
-/// edges, and the mortar of one face ran on past an edge into the next.
-/// The user asked for the mortar to be one cube (2026-11-18). With a
-/// core, every face, edge and corner sinks its mortar by one rule, and
-/// the core is a handful of bricks where the mortar's joints were
-/// hundreds.
+/// What the shell is goes by the pattern's depth. Flat, it is the pattern
+/// as it is, mortar and all, and the core is hidden. With the mortar sunk
+/// (the user, 2026-11-18: the mortar to be one cube), it is the pattern's
+/// bricks or stones alone, and the core shows through a cell down where
+/// the pattern has mortar. Bevelled, it is the bevelled top cells of the
+/// bricks alone, so that every face is bevelled as the top was and the
+/// mortar is the core, a cell down at the foot of each bevel (the user,
+/// 2026-11-24).
+///
+/// The pattern was laid through the box and again on each of its sides,
+/// one cell deep and a cell short of the top and the bottom. Through the
+/// box, a tile cut along its diagonal is two sloped bricks the box's whole
+/// height, and on a side, where it is open to the air, a side's pattern
+/// cannot be laid over a sloped brick: cobblestone without its mortar,
+/// whose stones meet in cut tiles all over, had long thin bricks running
+/// from the top of each side to the bottom (the user, 2026-11-24). Its top
+/// alone was bevelled, and the bottom was the top seen from underneath.
 ///
 /// The six faces take the pattern on their whole area, the top and
-/// bottom first: a cell on an edge or a corner is the first face's. The
-/// sides start their courses at the same place, the box's lowest corner,
-/// so a course of one side meets the same course round the corner.
-pub(super) fn sunk_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mut Built, threads: Threads) -> bool {
-    // (a solid box: a hollow one or a frame keeps its faces as they were laid. Known by the form, since its bricks have had the mortar of a face cut out already.)
-    if !mortar_sunk(mosaic) || spec.form != Form::Cube || !spec.fill || !spec.pulls.is_empty() {
+/// bottom first: a cell on an edge or a corner is the first face's. All
+/// six start their pattern at the same place, the box's lowest corner, so
+/// a course of one side meets the same course round the corner. Each face
+/// is laid as a flat form's outline is (`pattern::lay_mosaic`), so that a
+/// medallion or a rug has its plain border on every face.
+pub(super) fn shell_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mut Built, threads: Threads) -> bool {
+    // (a solid box: a hollow one or a frame keeps its faces as they were laid. Known by the form.)
+    if spec.form != Form::Cube || !spec.fill || !spec.pulls.is_empty() {
         return false;
     }
     let Some((lo, hi)) = crate::shapes::bounds(&built.bricks) else { return false };
@@ -178,6 +236,7 @@ pub(super) fn sunk_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mut
     if size.iter().any(|v| *v < 3) {
         return false;
     }
+    let (sunk, bevel) = (mortar_sunk(mosaic), bevelled(mosaic));
     let limit = spec.max_ext.max(1);
     let (mut bricks, mut shades): (Vec<CellBrick>, Vec<u8>) = (Vec::new(), Vec::new());
     // the core, in as few bricks as the longest brick allows
@@ -190,20 +249,32 @@ pub(super) fn sunk_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mut
             }
         }
     }
-    // the shell: each face's pattern without its mortar, cut where a face before it has a cell
+    // the shell: each face's pattern, cut where a face before it has a cell
     let opts = fit_planar::Opts { max_ext: spec.max_ext, reach: spec.reach, threads };
-    let flat_pattern = crate::pattern::Mosaic { bevel: false, sunk: false, ..*mosaic };
+    // (sunk mortar is the pattern laid flat without its mortar; a bevel is laid two deep, for its top cells)
+    let laid = if sunk { crate::pattern::Mosaic { bevel: false, sunk: false, ..*mosaic } } else { *mosaic };
     let mut taken: std::collections::HashSet<[i32; 3]> = std::collections::HashSet::new();
     for axis in [2, 0, 1] {
         let (ua, va) = plane_axes(axis);
-        let flat: Vec<(i32, i32)> = (lo[va]..hi[va]).flat_map(|v| (lo[ua]..hi[ua]).map(move |u| (u, v))).collect();
-        for layer in [hi[axis] - 1, lo[axis]] {
-            let (mut face, mut colours) = (Vec::new(), Vec::new());
-            crate::pattern::lay_mosaic_on(&flat, &flat_pattern, axis, layer, 1, &opts, &mut face, &mut colours);
+        let (u, v) = ((lo[ua] as f64, hi[ua] as f64), (lo[va] as f64, hi[va] as f64));
+        let face = |p: DVec2| (u.0 - p.x).max(p.x - u.1).max(v.0 - p.y).max(p.y - v.1);
+        let (min, max) = ([lo[ua] - 1, lo[va] - 1], [hi[ua] + 1, hi[va] + 1]);
+        for (layer, outwards) in [(hi[axis] - 1, 1), (lo[axis], -1)] {
+            let (mut face_bricks, mut colours) = (Vec::new(), Vec::new());
+            // (a bevel's top cells are laid on the layer behind the face and kept alone; laid looking the low way, they are turned over after)
+            let w0 = if bevel && outwards > 0 { layer - 1 } else { layer };
+            crate::pattern::lay_mosaic(&face, &laid, axis, min, max, w0, if bevel { 2 } else { 1 }, &opts, &mut face_bricks, &mut colours);
             let mut this_face: Vec<[i32; 3]> = Vec::new();
             let mut loose: Vec<(CellBrick, u8)> = Vec::new();
-            for (brick, colour) in face.into_iter().zip(colours) {
-                if colour == 0 {
+            for (mut brick, colour) in face_bricks.into_iter().zip(colours) {
+                if bevel {
+                    if brick.min[axis] != w0 + 1 {
+                        continue;
+                    }
+                    if outwards < 0 {
+                        (brick.min[axis], brick.mask) = (layer, crate::shapes::mirror_mask(brick.mask, axis));
+                    }
+                } else if sunk && colour == 0 {
                     continue;
                 }
                 let cells: Vec<[i32; 3]> = brick.cells().collect();
@@ -211,12 +282,17 @@ pub(super) fn sunk_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mut
                     this_face.extend(cells);
                     bricks.push(brick);
                     shades.push(colour);
-                } else if brick.mask == CUBE {
-                    // (a brick running over an edge another face has: what of it is this face's own, a cell at a time, joined again below)
-                    for cell in cells.into_iter().filter(|cell| !taken.contains(cell)) {
-                        this_face.push(cell);
-                        loose.push((CellBrick { special: Special::NONE, mask: CUBE, min: cell, ext: [1; 3] }, colour));
-                    }
+                    continue;
+                }
+                // A brick running over an edge another face has: what of
+                // it is this face's own, a cell at a time, joined again
+                // below. Every brick of a face is one cell deep and the
+                // same shape all along whatever way it is longer than a
+                // cell (a block, a tile cut in two, a bevel's slope along
+                // a side), so its cells are each the same shape.
+                for cell in cells.into_iter().filter(|cell| !taken.contains(cell)) {
+                    this_face.push(cell);
+                    loose.push((CellBrick { special: Special::NONE, mask: brick.mask, min: cell, ext: [1; 3] }, colour));
                 }
             }
             for (brick, colour) in crate::pattern::joined(loose, limit) {
@@ -265,7 +341,7 @@ pub(super) fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Thread
     if built.shades.len() != built.bricks.len() || built.bricks.is_empty() {
         return;
     }
-    if sunk_box(spec, mosaic, built, threads) {
+    if shell_box(spec, mosaic, built, threads) {
         return;
     }
     // the least a side must be each way to be a face, and the most cells a form may fill for its sides to be looked for
@@ -299,7 +375,21 @@ pub(super) fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Thread
     let mut claimed = vec![false; filled.len()];
     // which way each face looks (-1 or 1), and whether it is laid two cells deep, for sunk mortar
     let mut faces: Vec<(usize, i32, Vec<(i32, i32)>, i32, bool)> = Vec::new();
-    let sink = mortar_sunk(mosaic);
+    // (sunk mortar and a bevel each need a second layer behind the face)
+    let sink = mortar_sunk(mosaic) || bevelled(mosaic);
+    // The tiles cut along a diagonal that run through the form: two sloped
+    // bricks a cell across, sharing their cells. On a side they are as much
+    // the face as whole bricks are, and are cut to what the face leaves of
+    // them (below). Left, each showed on the side as a line of its colour a
+    // cell wide from the top of the form to the bottom: on cobblestone
+    // without mortar, whose stones meet in cut tiles, a side had several
+    // (the user, 2026-11-24).
+    let (ta, tb) = plane_axes(through);
+    let mut columns: std::collections::HashMap<([i32; 3], [i32; 3]), u8> = std::collections::HashMap::new();
+    for brick in built.bricks.iter().filter(|b| b.mask != CUBE && b.special.is_none() && b.ext[ta] == 1 && b.ext[tb] == 1 && even_along(b.mask, through)) {
+        *columns.entry((brick.min, brick.ext)).or_default() += 1;
+    }
+    let halved = |brick: &CellBrick| brick.mask != CUBE && columns.get(&(brick.min, brick.ext)) == Some(&2);
     for side in (0..3).filter(|k| *k != through) {
         let (ua, va) = match side {
             0 => (1, 2),
@@ -308,7 +398,7 @@ pub(super) fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Thread
         };
         for outwards in [-1, 1] {
             let mut layers: std::collections::BTreeMap<i32, Vec<[i32; 3]>> = std::collections::BTreeMap::new();
-            for brick in built.bricks.iter().filter(|b| b.mask == CUBE) {
+            for brick in built.bricks.iter().filter(|b| b.mask == CUBE || halved(b)) {
                 let layer = if outwards < 0 { brick.min[side] } else { brick.min[side] + brick.ext[side] - 1 };
                 let (mut min, mut ext) = (brick.min, brick.ext);
                 (min[side], ext[side]) = (layer, 1);
@@ -353,6 +443,8 @@ pub(super) fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Thread
                 }
                 let mut flat: Vec<(i32, i32)> = cells.iter().map(|cell| (cell[ua], cell[va])).collect();
                 flat.sort_by_key(|(u, v)| (*v, *u));
+                // (a cut tile's cells come once from each of its two halves)
+                flat.dedup();
                 faces.push((side, layer, flat, outwards, deep));
             }
         }
@@ -368,6 +460,28 @@ pub(super) fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Thread
     let (mut bricks, mut shades): (Vec<CellBrick>, Vec<u8>) = (Vec::with_capacity(built.bricks.len()), Vec::with_capacity(built.bricks.len()));
     let mut loose: Vec<(CellBrick, u8)> = Vec::new();
     for (brick, shade) in built.bricks.iter().zip(&built.shades) {
+        // (half of a cut tile through the form keeps the runs of its cells no face has, the same shape)
+        if halved(brick) {
+            let mut run: Option<CellBrick> = None;
+            for cell in cells_of(brick.min, brick.ext) {
+                if claimed[at(cell).unwrap()] {
+                    if let Some(kept) = run.take() {
+                        bricks.push(kept);
+                        shades.push(*shade);
+                    }
+                    continue;
+                }
+                match &mut run {
+                    Some(kept) => kept.ext[through] += 1,
+                    None => run = Some(CellBrick { special: Special::NONE, mask: brick.mask, min: cell, ext: [1; 3] }),
+                }
+            }
+            if let Some(kept) = run {
+                bricks.push(kept);
+                shades.push(*shade);
+            }
+            continue;
+        }
         let (mut min, mut ext) = (brick.min, brick.ext);
         // (again while it still holds any: a face laid two cells deep claims a second layer, which is a brick's outer layer only once the first is gone)
         let mut peeled = brick.mask == CUBE;
