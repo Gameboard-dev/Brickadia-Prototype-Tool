@@ -663,6 +663,10 @@ pub struct State {
     /// picture drawn from a prompt (see `canvas`)
     #[cfg(not(target_arch = "wasm32"))]
     pub generation: Generation,
+    /// the face of a Canvas with one picture a face that the panel's and
+    /// MCP's picture actions go to (see `canvas`); `None` for the first
+    /// face listed
+    pub canvas_face: Option<brickloft_core::canvas::faces::Face>,
     /// how the form being edited is coloured
     pub paint: Paint,
     /// the workspace's other forms; the one being edited is the fields above
@@ -1328,6 +1332,7 @@ impl State {
             gif: crate::gif::Controls::default(),
             #[cfg(not(target_arch = "wasm32"))]
             generation: Generation::default(),
+            canvas_face: None,
             paint: Paint::default(),
             others: Vec::new(),
             scene: 0,

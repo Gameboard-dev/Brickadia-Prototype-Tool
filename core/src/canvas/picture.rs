@@ -286,23 +286,77 @@ pub fn place(source: &Source, canvas: &Canvas) -> Option<Map> {
     Some(Map { origin: [iw / 2.0 - centre[0] * per, ih / 2.0 + centre[1] * per], scale: [per, per] })
 }
 
-/// The face `canvas` drawn from `source` at Detail `detail`: the picture
-/// fitted with as many flat-colour shapes as the Detail asks
-/// ([`patches::shapes_for`]), the fit's workers shared out over
-/// `threads`, and its patches laid on the cells ([`patches::lay`]). A
-/// picture that cannot be fitted (see [`super::geometrize::Bitmap::check`])
-/// leaves the face blank, and says so.
-pub fn paint(source: &Source, canvas: &Canvas, detail: i32, threads: Threads) -> Patched {
+/// The face `canvas` drawn from `source` by the Canvas's settings `how`:
+/// in Pixels, square blocks of the picture ([`pixelated`]); in Geometrize,
+/// the picture fitted with as many flat-colour shapes of the chosen kinds
+/// as the Detail asks ([`patches::shapes_for`]), the fit's workers shared
+/// out over `threads`, and its patches laid on the cells
+/// ([`patches::lay`]). A picture that cannot be fitted (see
+/// [`super::geometrize::Bitmap::check`]) leaves the face blank, and says so.
+pub fn paint(source: &Source, canvas: &Canvas, how: super::Canvas, threads: Threads) -> Patched {
     let (w, h) = (canvas.w, canvas.h);
     let blank = || Patched { w, h, tone: canvas.inside.iter().map(|&i| if i { 0 } else { patches::NONE }).collect(), colours: vec![super::BLANK], cuts: Vec::new() };
     let Some(map) = place(source, canvas) else { return blank() };
-    let Some(fit) = patches::fitted(source, patches::shapes_for(detail), threads) else { return blank() };
+    if how.style == super::Style::Pixels {
+        return pixelated(source, canvas, map, block_for(how.detail));
+    }
+    let Some(fit) = patches::fitted(source, patches::shapes_for(how.detail), how.shapes, threads) else { return blank() };
     // (a place in cells to the fitted picture's pixels: through the picture's own pixels, then shrunk as it was fitted)
     let (kx, ky) = (fit.w as f64 / source.image.w as f64, fit.h as f64 / source.image.h as f64);
     patches::lay(&fit, canvas, |p| {
         let q = map.pixel(p[0], p[1]);
         [q[0] * kx, q[1] * ky]
     })
+}
+
+/// How many cells across each block of a Pixels face is at Detail
+/// `detail`: one at the top ([`pixels::MOST_DETAIL`]), twice as many each
+/// four steps down, rounded (1, 1, 1, 2, 2, 2, 3, 3, 4 ... 32 at 0), so
+/// that each step is the same share coarser, as the shapes of Geometrize
+/// are the same share fewer ([`patches::shapes_for`]).
+pub fn block_for(detail: i32) -> usize {
+    2f64.powf((pixels::MOST_DETAIL - detail.clamp(0, pixels::MOST_DETAIL)) as f64 / 4.0).round() as usize
+}
+
+/// The face `canvas` laid in Pixels: square blocks `block` cells across,
+/// counted from the low corner of the face's bounds, each the area mean of
+/// the picture it covers in linear light (by `map`), so a block is the
+/// colour the picture shows from afar. A block at the face's edge, partly
+/// outside, is the mean of its whole square, so that it is the same colour
+/// as on a face that holds it all. Blocks of one colour are one tone, and
+/// the layout joins each tone's cells into the fewest bricks as it joins
+/// any. No cut, no slope: each cell is a cube of its block's colour (the
+/// user: "the fallback is just trivial pixelation at decreasing
+/// resolutions").
+pub fn pixelated(source: &Source, canvas: &Canvas, map: Map, block: usize) -> Patched {
+    let (w, h) = (canvas.w, canvas.h);
+    let block = block.max(1);
+    let (lo, _) = canvas.bounds().unwrap_or(([0, 0], [w, h]));
+    let (iw, ih) = (source.image.w, source.image.h);
+    let light = source.light();
+    let mut tone_of: std::collections::HashMap<[u8; 3], u32> = std::collections::HashMap::new();
+    let mut colours = Vec::new();
+    // (each block's tone, found the first time one of its cells is met)
+    let mut blocks: std::collections::HashMap<[usize; 2], u32> = std::collections::HashMap::new();
+    let tone = (0..w * h)
+        .map(|c| {
+            if !canvas.inside[c] {
+                return patches::NONE;
+            }
+            let at = [(c % w).saturating_sub(lo[0]) / block, (c / w).saturating_sub(lo[1]) / block];
+            *blocks.entry(at).or_insert_with(|| {
+                let (x0, y0) = ((lo[0] + at[0] * block) as f64, (lo[1] + at[1] * block) as f64);
+                let (a, b) = (map.pixel(x0, y0), map.pixel(x0 + block as f64, y0 + block as f64));
+                let mean = area_mean(light, iw, ih, [a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])]);
+                let colour = mean.map(encode);
+                *tone_of.entry(colour).or_insert_with(|| {
+                    colours.push(colour);
+                    colours.len() as u32 - 1
+                })
+            })
+        })
+        .collect();
+    Patched { w, h, tone, colours, cuts: Vec::new() }
 }
 
 /// How alike a face of `face` cells is to its picture, laid in

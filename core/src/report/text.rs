@@ -175,6 +175,15 @@ fn written(spec: &Spec, named: bool) -> String {
         }
         line("picture", crate::canvas::picture::line(source));
     }
+    // (each face's own picture, kept whether or not the face has a canvas now, and whether or not the Canvas has
+    // one a face: named by its face, the prompt it was made from first, as the form's is)
+    for (face, picture) in &spec.face_pictures {
+        let Some(source) = &picture.source else { continue };
+        if let Some((made, _)) = &source.made_from {
+            line("face_made", format!("{} {}", face.name(), one_line(made)));
+        }
+        line("face_picture", format!("{} {}", face.name(), crate::canvas::picture::line(source)));
+    }
     // (an arch's legs: written only where it has them, as glass is)
     if let Some(legs) = &spec.legs {
         line("legs", comma(legs, named));
@@ -209,6 +218,13 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
     // (a picture's line and the prompt it was made from, which may come in either order: read once all is read)
     let mut made = String::new();
     let mut picture: Option<(String, usize)> = None;
+    // (each face's picture and prompt likewise, by the face's name)
+    let mut face_made: Vec<(crate::canvas::faces::Face, String)> = Vec::new();
+    let mut face_pictures: Vec<(crate::canvas::faces::Face, String, usize)> = Vec::new();
+    let face_named = |value: &str, line: usize| {
+        let (name, rest) = value.split_once(' ').unwrap_or((value, ""));
+        crate::canvas::faces::Face::named(name).map(|f| (f, rest.to_string())).ok_or(ReadError::Picture { line })
+    };
     for (n, raw) in text.lines().enumerate() {
         let line = n + 1;
         let raw = raw.trim();
@@ -342,6 +358,12 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
             }
             "made" => made = value.to_string(),
             "picture" => picture = Some((value.to_string(), line)),
+            "face_made" => face_made.push(face_named(value, line)?),
+            "face_picture" => {
+                let (face, rest) = face_named(value, line)?;
+                face_pictures.retain(|f| f.0 != face);
+                face_pictures.push((face, rest, line));
+            }
             // (a removed setting is named as one: see `super::error::REMOVED`)
             _ => return Err(super::error::REMOVED.iter().position(|r| r.0 == key).map_or_else(|| ReadError::UnknownKey { line, key: key.to_string() }, |removed| ReadError::Removed { line, removed })),
         }
@@ -365,6 +387,11 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
     if let Some((value, line)) = picture {
         let source = crate::canvas::picture::read_line(&value, &made).ok_or(ReadError::Picture { line })?;
         spec.picture.source = Some(std::sync::Arc::new(source));
+    }
+    for (face, value, line) in face_pictures {
+        let made = face_made.iter().rev().find(|m| m.0 == face).map_or("", |m| m.1.as_str());
+        let source = crate::canvas::picture::read_line(&value, made).ok_or(ReadError::Picture { line })?;
+        spec.face_pictures.push((face, crate::canvas::picture::Picture { source: Some(std::sync::Arc::new(source)), ..Default::default() }));
     }
     // (a landscape saved as a strip, or reaching past its dots, opens as the area it covered)
     crate::spec::landscape_area(&mut spec);
@@ -453,9 +480,13 @@ mosaic = {values}
                 stones: Some(crate::pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
                 mosaic: Some(crate::pattern::Mosaic { style: 1, size: 3, bevel: false, border: 2, seed: 41, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }),
                 glass: Some(crate::glass::Glass { width: 23, height: 11, post: 3, rail: 1, corners: 5, frame: crate::glass::Bars::Poles, floor: true, kind: crate::glass::Kind::Stained, subject: crate::glass::Subject::Grisaille, piece: 9, lead: 2, colours: 5, border: 4, seed: 77, pattern: crate::glass::Pattern::Striped, direction: crate::glass::Direction::Diagonal, window: crate::glass::Window::Rose, lower_arches: 25, transparency: 7 }),
-                canvas: Some(crate::canvas::Canvas { detail: 7, transparency: 3, per_face: false }),
+                canvas: Some(crate::canvas::Canvas { detail: 7, transparency: 3, per_face: true, style: crate::canvas::Style::Geometrize, shapes: crate::canvas::Shapes::Circles }),
                 picture: crate::canvas::picture::Picture { prompt: "a peacock, its tail spread".into(), seed: 41, source: Some(std::sync::Arc::new(crate::canvas::picture::Source::new(vec![137, 80, 78, 71, 1, 2, 3], Default::default(), [40, 60], [56, 84], Some(("a peacock".into(), 40))))) },
-                face_pictures: Vec::new(),
+                // (a face's picture made from a prompt, and one from a file, kept for a face the form may not have now)
+                face_pictures: vec![
+                    (crate::canvas::faces::Face::Left, crate::canvas::picture::Picture { source: Some(std::sync::Arc::new(crate::canvas::picture::Source::new(vec![137, 80, 78, 71, 9], Default::default(), [24, 30], [24, 30], Some(("a lily pond".into(), 7))))), ..Default::default() }),
+                    (crate::canvas::faces::Face::Top, crate::canvas::picture::Picture { source: Some(std::sync::Arc::new(crate::canvas::picture::Source::new(vec![137, 80, 78, 71, 4, 4], Default::default(), [12, 12], [16, 12], None))), ..Default::default() }),
+                ],
                 blend: Some(2.5),
                 carve: true,
                 hedge: true,

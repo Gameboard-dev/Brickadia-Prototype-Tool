@@ -773,9 +773,13 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             if let Some(seed) = arguments.get("seed") {
                 state.spec.picture.seed = seed.as_u64().filter(|s| *s <= u32::MAX as u64).ok_or("seed is a whole number from 0 to 4294967295")? as u32;
             }
+            // (for the face named, with one picture a face; the face picked otherwise, or the form's own picture)
+            let to = state.face_asked(arguments.get("face").map(|f| f.as_str().ok_or("face is a face's name, as get_workspace's canvas_picture faces lists them")).transpose()?)?;
+            // (the face named is picked, in the panel too, as the player picks one there)
+            state.canvas_face = to.or(state.canvas_face);
             state.check_generator();
             state.toast = Some(("Claude: generate a picture".into(), None));
-            state.generate(crate::generator::Purpose::New)?;
+            state.generate_for(crate::generator::Purpose::New, to)?;
             return Ok(format!("Started: the generator is drawing the picture, which takes from seconds to a minute; get_workspace's canvas_picture tells how far it has got, and the Canvas takes the picture when it is done. {}", workspace(state)));
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -785,7 +789,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             if !path.extension().is_some_and(|e| crate::image_file::TAKEN.iter().any(|t| e.eq_ignore_ascii_case(t))) {
                 return Err("path is a .png, .jpg or .jpeg file".into());
             }
-            let said = state.open_picture(path)?;
+            let face = arguments.get("face").map(|f| f.as_str().ok_or("face is a face's name, as get_workspace's canvas_picture faces lists them")).transpose()?;
+            let said = state.open_picture(path, face)?;
             // (built before the answer, as every change is: answered unbuilt, it told the bricks the Canvas had before the picture, and the next
             // change, even one of Transparency alone, which builds nothing, was the first to lay the picture, so a recolour moved bricks)
             state.scene += 1;

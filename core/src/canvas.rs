@@ -40,7 +40,7 @@
 use crate::spec::{Form, Spec};
 
 mod settings;
-pub use settings::{Canvas, CanvasTable};
+pub use settings::{Canvas, CanvasTable, Shapes, Style, SHAPES, STYLES};
 pub mod faces;
 pub mod geometrize;
 pub mod patches;

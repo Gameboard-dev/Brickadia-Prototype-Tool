@@ -16,11 +16,12 @@
 //!
 //! - A box: each of its six sides whose opening, inside a rim
 //!   [`SKIN`] wide each way, is at least [`LEAST_FACE`] each way, and
-//!   always its largest side (across its shortest length), as one window
-//!   through it before; the far side of the shortest length too, where
-//!   the box is deep enough for a pane of its own ([`panes`]).
-//! - A filled circle, arch or spline: its front, and its back where its
-//!   depth gives the back a pane of its own.
+//!   always the sides across its shortest length, as one window through it
+//!   before: two faces where the box is deep enough for a pane each, and
+//!   otherwise one pane seen from both sides ([`across`]).
+//! - A filled circle, arch or spline: its two faces across its depth, each
+//!   with a pane of its own where the depth has room for two, and one pane
+//!   seen from both sides where it has not ([`across`]).
 //!
 //! The picture of each face lies [`INSET`] cells in from the face, the
 //! frame standing that far proud of it, at any depth.
@@ -74,6 +75,39 @@ impl Face {
     pub fn mirrored(self) -> bool {
         matches!(self, Face::Back | Face::Left | Face::Bottom)
     }
+
+    /// The face that names a single pane across `axis`, seen from both
+    /// sides (a depth with room for one pane only, see [`panes`]): of the
+    /// two, the one it reads the right way round from (front, right, top),
+    /// so that a thin slab lying on the ground reads right from above.
+    pub fn seen(axis: usize) -> Face {
+        let low = Face::of_box(axis, 0);
+        if low.mirrored() { Face::of_box(axis, 1) } else { low }
+    }
+
+    /// The axis it looks out along: 0 x, 1 y, 2 z.
+    pub fn axis(self) -> usize {
+        match self {
+            Face::Left | Face::Right => 0,
+            Face::Front | Face::Back => 1,
+            Face::Bottom | Face::Top => 2,
+        }
+    }
+
+    /// Which side of its axis it is on: 0 the low, 1 the high.
+    pub fn side(self) -> usize {
+        matches!(self, Face::Back | Face::Right | Face::Top) as usize
+    }
+}
+
+/// The faces with a canvas across an axis `axis` through a depth `len`
+/// (a flat form's, or a box side's opening), each with its pane's slice
+/// counted from the low side: the low face and the high one, each
+/// [`INSET`] in, where the depth has room for two panes, and otherwise one
+/// pane named by [`Face::seen`].
+pub fn across(axis: usize, len: i32) -> Vec<(Face, i32)> {
+    let (front, back) = panes(len);
+    if front == back { vec![(Face::seen(axis), front)] } else { vec![(Face::of_box(axis, 0), front), (Face::of_box(axis, 1), back)] }
 }
 
 /// How far in from its face a Canvas's picture lies: the frame stands
@@ -109,6 +143,13 @@ pub fn picture_of(spec: &Spec, face: Face) -> &Picture {
 /// The picture source a face of `spec` is drawn from, where there is one.
 pub fn source_of(spec: &Spec, face: Face) -> Option<&Source> {
     picture_of(spec, face).drawable()
+}
+
+/// The size of the face `face` of `spec`, in cells across and up, as its
+/// picture is laid on it, where it has a canvas now (see
+/// [`super::face_box`] for the form's largest).
+pub fn size_of(spec: &Spec, face: Face) -> Option<[i32; 2]> {
+    faces(spec).contains(&face).then(|| crate::glass::canvas_face_box(spec, face)).flatten()
 }
 
 /// The faces of `spec` that have a canvas now, in the order of

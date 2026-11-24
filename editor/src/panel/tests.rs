@@ -566,3 +566,98 @@ fn the_panel_keeps_its_width_with_a_canvas() {
         assert!(wide <= glass_wide + 1.0, "a Canvas with a picture (generated: {generated}): the panel grew from {glass_wide} to {wide} points");
     }
 }
+
+/// The words the panel shows once `state` has been drawn for a few
+/// frames, one line each.
+#[allow(deprecated)]
+fn panel_words(context: &egui::Context, state: &mut State) -> String {
+    fn words(shape: &egui::Shape, out: &mut String) {
+        match shape {
+            egui::Shape::Text(text) => {
+                out.push_str(text.galley.text());
+                out.push('\n');
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| words(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = String::new();
+    for _ in 0..4 {
+        state.refresh(|| 0.0);
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 4000.0))), ..Default::default() };
+        let full = context.run(input, |context| {
+            egui::SidePanel::left("panel").show(context, |ui| egui::ScrollArea::vertical().show(ui, |ui| show(ui, state)));
+        });
+        out.clear();
+        full.shapes.iter().for_each(|c| words(&c.shape, &mut out));
+    }
+    out
+}
+
+/// A box laid as a Canvas, 30 microbricks each way.
+fn canvas_box() -> State {
+    let mut state = State::new();
+    state.form = Menu::Cube;
+    state.preset();
+    state.spec.points = vec![brickloft_core::DVec3::new(0.5, 0.5, 15.5)];
+    (state.spec.radius, state.spec.stretch) = (15.0, brickloft_core::DVec3::ONE);
+    state.generation.link = Some(crate::generator::Link::Absent);
+    state.set_texture(Texture::Canvas);
+    state
+}
+
+/// The user, 2026-11-24: "the algorithm type (e.g., circles/trapezoids)
+/// can be chosen from a dropdown when Geometrize is selected". The Style
+/// list is shown on every Canvas, Pixels first as it starts; the Shapes
+/// list only while Geometrize is chosen.
+#[test]
+fn the_shapes_list_shows_only_for_geometrize() {
+    let context = egui::Context::default();
+    let mut state = canvas_box();
+    assert_eq!(state.spec.canvas.unwrap().style, brickloft_core::canvas::Style::Pixels);
+    let pixels = panel_words(&context, &mut state);
+    assert!(pixels.lines().any(|l| l == "Style") && pixels.lines().any(|l| l == "Pixels"), "{pixels}");
+    assert!(!pixels.lines().any(|l| l == "Shapes"), "Shapes shown in Pixels:\n{pixels}");
+    state.spec.canvas.as_mut().unwrap().style = brickloft_core::canvas::Style::Geometrize;
+    let geometrize = panel_words(&context, &mut state);
+    assert!(geometrize.lines().any(|l| l == "Shapes") && geometrize.contains("Rotated rectangles + triangles"), "{geometrize}");
+}
+
+/// The user, 2026-11-24: "a mode which lets you assign a different canvas
+/// image per face ... update the UI live whenever additional faces (flat
+/// surfaces) appear, or old faces disappear or become too thin". With one
+/// picture a face, the panel lists the box's six faces, each saying whose
+/// picture it shows; a picture dropped goes to the face picked; as the box
+/// is made thin the faces round it leave the list at once, the left face's
+/// own picture said to be kept, and as it is made deep again they come
+/// back, the picture with them.
+#[test]
+fn the_panel_lists_the_faces_live_each_with_its_own_picture() {
+    use brickloft_core::canvas::faces::Face;
+    let context = egui::Context::default();
+    let mut state = canvas_box();
+    state.spec.canvas.as_mut().unwrap().per_face = true;
+    let all = panel_words(&context, &mut state);
+    for name in ["Front", "Back", "Left", "Right", "Top", "Bottom"] {
+        assert!(all.lines().any(|l| l.starts_with(&format!("{name} (")) && l.ends_with("the form's picture")), "{name} not listed:\n{all}");
+    }
+    // (a picture given with the left face picked is the left face's own)
+    state.canvas_face = Some(Face::Left);
+    let picture = brickloft_core::canvas::picture::Source::new(Vec::new(), brickloft_core::canvas::pixels::Image { w: 8, h: 8, rgb: vec![200; 192] }, [24, 24], [24, 24], None);
+    state.give_picture(picture);
+    assert!(state.spec.picture.source.is_none() && state.spec.face_pictures.iter().any(|(f, _)| *f == Face::Left));
+    let given = panel_words(&context, &mut state);
+    assert!(given.lines().any(|l| l.starts_with("Left (") && l.ends_with("its own picture")), "{given}");
+    // (made thin: the faces round it go, the left face's picture kept and said so; deep again, they come back)
+    let thin = |state: &mut State, z: f64| {
+        state.spec.stretch = brickloft_core::DVec3::new(1.0, 1.0, z / 30.0);
+        state.spec.points = vec![brickloft_core::DVec3::new(0.5, 0.5, z / 2.0 + 0.5)];
+    };
+    thin(&mut state, 8.0);
+    let gone = panel_words(&context, &mut state);
+    assert!(!gone.lines().any(|l| l.starts_with("Left (")) && gone.lines().any(|l| l.starts_with("Top (")), "{gone}");
+    assert!(gone.contains("Kept for faces with no room now: left."), "{gone}");
+    thin(&mut state, 30.0);
+    let back = panel_words(&context, &mut state);
+    assert!(back.lines().any(|l| l.starts_with("Left (") && l.ends_with("its own picture")), "{back}");
+}

@@ -159,10 +159,15 @@ fn wrapped(text: &str, most: usize) -> Vec<String> {
     lines
 }
 
+/// The Canvas's settings the sheet lays its windows with, but for the
+/// Detail: as a Canvas starts, or the style and shapes `--grid` is given
+/// (`--style pixels|geometrize`, `--shapes WORD`, the save's words).
+static LAID: std::sync::OnceLock<Settings> = std::sync::OnceLock::new();
+
 /// The window for a picture of aspect `tall` (height over width), about
 /// `across` cells across, at Detail `detail`.
 fn window(tall: f64, across: f64, detail: i32) -> Spec {
-    let canvas = Settings { detail, ..Settings::DEFAULT };
+    let canvas = Settings { detail, ..*LAID.get_or_init(|| Settings::DEFAULT) };
     if tall > 1.25 {
         // a pointed arch: its feet `half` either side, springing so that the whole is `tall` times as high as wide
         let half = across / 2.0;
@@ -210,6 +215,23 @@ fn seen(built: &Built, per: usize) -> (Canvas, Vec<bool>, Front) {
                 (None, Some(s)) => { let c = set[s as usize % set.len()]; [c[0], c[1], c[2]] }
                 (None, None) => WALL,
             };
+        }
+    }
+    // (a point on the diagonal of a cut, which neither of its two halves holds, as `Front` samples each brick at its
+    // points' middles, a square box's along its diagonal: given the point beside it, so that the picture's cuts do
+    // not show as faint lines of the wall across every tile, and across the picture's own tile, which takes its
+    // points from here; a point between glass on both sides along a row or a column is such a point)
+    for y in 0..view.h {
+        for x in 0..view.w {
+            let k = x + view.w * y;
+            if glass[k] || out.px[k] != WALL {
+                continue;
+            }
+            let along = (x > 0 && x + 1 < view.w && glass[k - 1] && glass[k + 1]).then(|| k - 1);
+            let across = (y > 0 && y + 1 < view.h && glass[k - view.w] && glass[k + view.w]).then(|| k - view.w);
+            if let Some(from) = along.or(across) {
+                (out.px[k], glass[k]) = (out.px[from], true);
+            }
         }
     }
     (out, glass, view)
@@ -469,7 +491,12 @@ fn grid(out: &str, details: &[i32], pictures: &[String]) {
         let mut sheet = Canvas::new((details.len() + 1) * (TILE + gap), 2 * row_h);
         for (row, across) in [100, 200].into_iter().enumerate() {
             let y0 = row * row_h;
-            sheet.label(&format!("{name} at {across}"), 4, y0 + TILE + 4);
+            let laid = *LAID.get_or_init(|| Settings::DEFAULT);
+            let style = match laid.style {
+                brickloft_core::canvas::Style::Pixels => "pixels".to_string(),
+                brickloft_core::canvas::Style::Geometrize => format!("geometrize, {}", laid.shapes.label().to_lowercase()),
+            };
+            sheet.label(&format!("{name} at {across}, {style}"), 4, y0 + TILE + 4);
             // (highest Detail first: the fit made for it serves the lower ones, so each time is a fresh fit or a cut of it)
             let mut order: Vec<(usize, i32)> = details.iter().copied().enumerate().collect();
             order.sort_by_key(|(_, d)| -d);
@@ -485,7 +512,11 @@ fn grid(out: &str, details: &[i32], pictures: &[String]) {
                 let x = (k + 1) * (TILE + gap);
                 sheet.put(&fitted(&view, TILE, TILE), x, y0);
                 sheet.label(&format!("detail {detail}: {line}"), x, y0 + TILE + 4);
-                let _ = writeln!(metrics, "{name} at {across}, detail {detail}: face {:?}, {line}, {} shapes, built in {took:.0} ms", face_box(&spec).unwrap(), brickloft_core::canvas::patches::shapes_for(detail));
+                let how = match spec.canvas.unwrap().style {
+                    brickloft_core::canvas::Style::Pixels => format!("blocks of {}", picture::block_for(detail)),
+                    brickloft_core::canvas::Style::Geometrize => format!("{} shapes ({})", brickloft_core::canvas::patches::shapes_for(detail), spec.canvas.unwrap().shapes.label()),
+                };
+                let _ = writeln!(metrics, "{name} at {across}, detail {detail}: face {:?}, {line}, {how}, built in {took:.0} ms", face_box(&spec).unwrap());
                 if across == 200 && detail == details[details.len() / 2] {
                     let (cut_view, glass, _) = seen(&built, CLOSE_PER);
                     let truth = source_at(&source, &cut_view, &glass, CLOSE_PER);
@@ -519,7 +550,19 @@ fn main() {
     }
     if args.first().map(String::as_str) == Some("--grid") {
         let details: Vec<i32> = args[2].split(',').map(|d| d.parse().unwrap()).collect();
-        return grid(&args[1], &details, &args[3..]);
+        // (the style and shapes, as `--style WORD` and `--shapes WORD` before the pictures)
+        let mut laid = Settings::DEFAULT;
+        let mut rest = &args[3..];
+        while let [flag, word, more @ ..] = rest {
+            match flag.as_str() {
+                "--style" => laid.style = brickloft_core::canvas::STYLES.iter().find(|s| s.1 == word).expect("--style pixels or geometrize").0,
+                "--shapes" => laid.shapes = brickloft_core::canvas::SHAPES.iter().find(|s| s.1 == word).expect("--shapes: a save word of the Shapes setting").0,
+                _ => break,
+            }
+            rest = more;
+        }
+        let _ = LAID.set(laid);
+        return grid(&args[1], &details, rest);
     }
     let out = args.first().expect("an output folder").clone();
     let pictures = &args[1..];

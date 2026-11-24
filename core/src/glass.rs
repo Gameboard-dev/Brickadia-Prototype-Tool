@@ -84,7 +84,7 @@ pub use stained::{Direction, Kind, Pattern, Subject, DIRECTIONS, KINDS, PATTERNS
 
 mod settings;
 pub use settings::{Glass, GlassTable};
-mod forms;
+pub(crate) mod forms;
 pub use forms::*;
 mod rotunda;
 use rotunda::*;
@@ -508,11 +508,28 @@ pub fn face_box(spec: &Spec) -> Option<[i32; 2]> {
 
 /// The faces of a Canvas form that carry a canvas now (see
 /// [`crate::canvas::faces`]): a box's by [`forms::CanvasBox`], and a flat
-/// form's front (its back's own pane is not yet laid).
+/// form's two across its depth, or its one pane seen from both sides
+/// ([`crate::canvas::faces::across`]), as the build lays them.
 pub fn canvas_faces(spec: &Spec) -> Vec<crate::canvas::faces::Face> {
+    let Some(glazed) = crate::canvas::glazed(spec) else { return Vec::new() };
     match spec.form {
-        Form::Cube => forms::CanvasBox::of(&spec.snapped()).map(|b| b.faces().into_iter().map(|f| f.0).collect()).unwrap_or_default(),
-        _ => vec![crate::canvas::faces::Face::Front],
+        Form::Cube => forms::CanvasBox::of(&glazed.snapped()).map(|b| b.faces().into_iter().map(|f| f.0).collect()).unwrap_or_default(),
+        _ if face_box(&glazed).is_none() => Vec::new(),
+        _ => match crate::spec::solid_of(&Spec { depth: depth(&glazed), ..glazed.snapped() }) {
+            Ok(Solid::Flat { axis, depth, .. }) => crate::canvas::faces::across(axis, depth).into_iter().map(|f| f.0).collect(),
+            _ => Vec::new(),
+        },
+    }
+}
+
+/// The box of a Canvas form's face `face`, in cells across and up: a box
+/// side's opening inside its frame ([`forms::CanvasBox::opening`]), or a
+/// flat form's face, the same both sides ([`face_box`]).
+pub fn canvas_face_box(spec: &Spec, face: crate::canvas::faces::Face) -> Option<[i32; 2]> {
+    let glazed = crate::canvas::glazed(spec)?;
+    match spec.form {
+        Form::Cube => Some(forms::CanvasBox::of(&glazed.snapped())?.opening(face.axis())),
+        _ => face_box(&glazed),
     }
 }
 

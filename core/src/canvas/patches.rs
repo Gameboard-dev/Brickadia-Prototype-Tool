@@ -41,31 +41,14 @@ pub const SAMPLES: usize = 6;
 pub const FIT_LONG: usize = 256;
 
 /// How the Canvas fits its pictures: opaque, so that each patch is one
-/// shape's flat colour, with the shape types the bake-off chose
-/// (brickloft-notes/canvas101/bakeoff) and the library's own search.
+/// shape's flat colour, with the library's own search; the shape types are
+/// the Canvas's Shapes setting's ([`super::Shapes::types`]), and these the
+/// bake-off's choice (brickloft-notes/canvas101/bakeoff).
 pub const OPTIONS: Options = Options { shape_types: geometrize::ROTATED_RECTANGLE | geometrize::TRIANGLE, alpha: 255, candidates: 50, mutations: 100, seed: 9001, workers: 8 };
 
-/// The options and fit size a Canvas is fitted by: [`OPTIONS`] and
-/// [`FIT_LONG`], or for the bake-off alone (`editor/examples/picture_sheet.rs`)
-/// those named by `BRICKLOFT_GEOMETRIZE_TYPES` (letters: r rectangle, o
-/// rotated rectangle, t triangle, e ellipse, l rotated ellipse, c circle)
-/// and `BRICKLOFT_GEOMETRIZE_FIT`.
-pub fn options() -> (Options, usize) {
-    let types = std::env::var("BRICKLOFT_GEOMETRIZE_TYPES").ok().map(|s| {
-        s.chars().fold(0, |m, c| {
-            m | match c {
-                'r' => geometrize::RECTANGLE,
-                'o' => geometrize::ROTATED_RECTANGLE,
-                't' => geometrize::TRIANGLE,
-                'e' => geometrize::ELLIPSE,
-                'l' => geometrize::ROTATED_ELLIPSE,
-                'c' => geometrize::CIRCLE,
-                _ => 0,
-            }
-        })
-    });
-    let fit = std::env::var("BRICKLOFT_GEOMETRIZE_FIT").ok().and_then(|s| s.parse::<usize>().ok()).filter(|f| (32..=1024).contains(f));
-    (Options { shape_types: types.filter(|t| *t != 0).unwrap_or(OPTIONS.shape_types), ..OPTIONS }, fit.unwrap_or(FIT_LONG))
+/// The options a Canvas fits with the shapes `shapes`.
+pub fn options(shapes: super::Shapes) -> Options {
+    Options { shape_types: shapes.types(), ..OPTIONS }
 }
 
 /// How many shapes Detail `detail` (0 to [`super::pixels::MOST_DETAIL`])
@@ -95,13 +78,14 @@ fn target(source: &Source, long: usize) -> Bitmap {
     Bitmap { w: tw, h: th, rgba }
 }
 
-/// `source` fitted with `count` shapes by the Canvas's options: kept with
-/// the picture, the longest fit made so far, so that a lower Detail is its
-/// first shapes and a higher one continues it (see [`Fitted::of`]).
-pub fn fitted(source: &Source, count: usize, threads: Threads) -> Option<Fitted> {
-    let (o, long) = options();
+/// `source` fitted with `count` shapes of the kinds `shapes`: kept with
+/// the picture, the longest fit of those shapes made so far, so that a
+/// lower Detail is its first shapes and a higher one continues it (see
+/// [`Fitted::of`]).
+pub fn fitted(source: &Source, count: usize, shapes: super::Shapes, threads: Threads) -> Option<Fitted> {
+    let o = options(shapes);
     let mut kept = source.fits.lock().unwrap_or_else(|e| e.into_inner());
-    let target = target(source, long);
+    let target = target(source, FIT_LONG);
     let from = kept.iter().find(|f| f.w == target.w && f.h == target.h && f.options() == o);
     let fit = match Fitted::of(&target, count, o, from, threads) {
         Ok(fit) => fit,
@@ -150,6 +134,40 @@ fn hull(mut points: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     out
 }
 
+/// A polygon of whole-pixel corners with each edge that is a pixel off
+/// level or upright over two or more pixels made the step its outline is
+/// drawn as: level (or upright) to its middle, a pixel's step, and on.
+///
+/// Why. The fit scores a shape's pixels, and such an edge's pixels are two
+/// straight runs a pixel apart. As a line it slants half a pixel across
+/// them both ways, a slope the fit never chose: the library's angles are
+/// whole degrees and its corners whole pixels, so a shape laid along a
+/// straight edge of the picture is often a degree or two off it, and the
+/// shapes that mend its pixels at the step are as far off the other way.
+/// On a face where a pixel is a cell or more, those slivers moved the
+/// picture's straight edges a cell to and fro (canvas103,
+/// `a_straight_edge_is_a_straight_line_of_whole_cells`). Steeper edges keep
+/// their line: there it is the shape the fit chose, and its pixels a
+/// staircase about it. The step keeps each row's part of the polygon one
+/// run, which is all [`Region::span`] needs.
+fn stepped(points: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+    let n = points.len();
+    let mut out = Vec::with_capacity(n * 2);
+    for k in 0..n {
+        let (p, q) = (points[k], points[(k + 1) % n]);
+        out.push(p);
+        let (dx, dy) = ((q[0] - p[0]).abs(), (q[1] - p[1]).abs());
+        if dx == 1.0 && dy >= 2.0 {
+            let m = ((p[1] + q[1]) / 2.0).round();
+            out.extend([[p[0], m], [q[0], m]]);
+        } else if dy == 1.0 && dx >= 2.0 {
+            let m = ((p[0] + q[0]) / 2.0).round();
+            out.extend([[m, p[1]], [m, q[1]]]);
+        }
+    }
+    out
+}
+
 impl Region {
     /// The area `shape`'s scanlines cover, as geometry. A pixel is the
     /// square from `(x, y)` to `(x + 1, y + 1)`.
@@ -181,7 +199,7 @@ impl Region {
                     let (x, y) = ((p[0] as i32) as f64, (p[1] as i32) as f64);
                     [[x, y], [x + 1.0, y], [x, y + 1.0], [x + 1.0, y + 1.0]]
                 });
-                Region::Polygon(hull(squares.collect()))
+                Region::Polygon(stepped(hull(squares.collect())))
             }
         }
     }
@@ -246,25 +264,31 @@ impl Region {
         }
     }
 
-    /// Whether it holds the place `(x, y)`.
+    /// Whether it holds the place `(x, y)`: half-open, its low edges in and
+    /// its high ones out, so that a place on the edge two regions share is
+    /// the same one's whichever is painted last (see [`Region::spans`]).
     pub fn holds(&self, x: f64, y: f64) -> bool {
         let (lo, hi) = self.rows();
-        lo <= y && y <= hi && self.span(y).is_some_and(|(a, b)| a <= x && x <= b)
+        lo <= y && y < hi && self.span(y).is_some_and(|(a, b)| a <= x && x < b)
     }
 
     /// The pixels of a `w` by `h` raster whose middles it holds, as runs
-    /// along rows: `out(row, from, to)`, `to` exclusive.
+    /// along rows: `out(row, from, to)`, `to` exclusive. Half-open, as
+    /// [`Region::holds`]: a middle on a straight edge of the picture, where
+    /// one shape ends and another begins, is the second's in every row
+    /// (with both ends in, it was whichever was painted last, and a straight
+    /// edge down the middle of a column of cells came out ragged).
     pub fn spans(&self, w: usize, h: usize, mut out: impl FnMut(usize, usize, usize)) {
         let (lo, hi) = self.rows();
         let first = (lo - 0.5).ceil().max(0.0);
-        let last = (hi - 0.5).floor().min(h as f64 - 1.0);
+        let last = ((hi - 0.5).ceil() - 1.0).min(h as f64 - 1.0);
         if !(first <= last) {
             return;
         }
         for row in first as usize..=last as usize {
             if let Some((a, b)) = self.span(row as f64 + 0.5) {
                 let from = (a - 0.5).ceil().max(0.0);
-                let to = ((b - 0.5).floor() + 1.0).min(w as f64);
+                let to = (b - 0.5).ceil().min(w as f64);
                 if from < to {
                     out(row, from as usize, to as usize);
                 }
@@ -302,17 +326,40 @@ pub fn lay(fit: &Fitted, canvas: &Canvas, place: impl Fn([f64; 2]) -> [f64; 2]) 
         [(d[0] * ay[1] - d[1] * ay[0]) / det, (ax[0] * d[1] - ax[1] * d[0]) / det]
     };
     let regions: Vec<Region> = fit.shapes.iter().map(|(s, _)| Region::of(s).mapped(to_cells)).collect();
-    // (the patch at each sample of each cell, SAMPLES a cell each way, and at each point of the half-cell lattice; 0 the first colour, shape k at k + 1)
-    let paint = |sw: usize, sh: usize, into: &dyn Fn([f64; 2]) -> [f64; 2]| {
-        let mut ids = vec![0u32; sw * sh];
-        for (k, r) in regions.iter().enumerate() {
-            r.mapped(into).spans(sw, sh, |y, a, b| ids[y * sw + a..y * sw + b].fill(k as u32 + 1));
+    // (a patch is a colour: shapes of one colour are one patch, so no cut is laid between two shapes of one flat
+    // colour, which would be ramps in a flat field; each shape's patch is the first id of its colour, 0 the first
+    // colour and shape k at k + 1)
+    let colour_of = |id: usize| if id == 0 { fit.background } else { fit.shapes[id - 1].1 };
+    let mut first_of: std::collections::HashMap<[u8; 4], u32> = std::collections::HashMap::new();
+    let patch: Vec<u32> = (0..=fit.shapes.len()).map(|id| *first_of.entry(colour_of(id)).or_insert(id as u32)).collect();
+    // (which samples of a grid, along one axis, fall inside the fitted picture: the sample `i`'s middle is the cell
+    // place `(i + 0.5 - off) / k`, and `px` gives its pixel along the axis; the first and the last inside)
+    let inside_run = |n: usize, k: f64, off: f64, px: &dyn Fn(f64) -> f64, size: usize| {
+        let inside: Vec<usize> = (0..n).filter(|&i| (0.0..size as f64).contains(&px((i as f64 + 0.5 - off) / k))).collect();
+        inside.first().zip(inside.last()).map(|(a, b)| (*a, *b))
+    };
+    // (the map is a scale and a shift each way, or a flip, never a turn; a turned one would be read as it is)
+    let square = ax[1].abs() < 1e-9 && ay[0].abs() < 1e-9;
+    // (the patch at each sample of each cell, SAMPLES a cell each way, and at each point of the half-cell lattice:
+    // `k` samples a cell, the first `off` from the low corner. A sample off the fitted picture is the nearest one on
+    // it, so that the picture's edge is drawn outwards, as `pixels::pixel` holds a place to the picture: the shapes'
+    // outlines run on past the picture where their pixels stop, each its own way, and laid as they are they cut the
+    // face's border row on the slant)
+    let paint = |sw: usize, sh: usize, k: f64, off: f64| {
+        let mut ids = vec![patch[0]; sw * sh];
+        for (n, r) in regions.iter().enumerate() {
+            r.mapped(|p| [p[0] * k + off, p[1] * k + off]).spans(sw, sh, |y, a, b| ids[y * sw + a..y * sw + b].fill(patch[n + 1]));
         }
-        ids
+        let held = square.then(|| (inside_run(sw, k, off, &|c| o[0] + ax[0] * c, fit.w), inside_run(sh, k, off, &|c| o[1] + ay[1] * c, fit.h)));
+        let Some((Some((x0, x1)), Some((y0, y1)))) = held else { return ids };
+        if x0 == 0 && x1 + 1 == sw && y0 == 0 && y1 + 1 == sh {
+            return ids;
+        }
+        (0..sw * sh).map(|i| ids[(i / sw).clamp(y0, y1) * sw + (i % sw).clamp(x0, x1)]).collect()
     };
     let s = SAMPLES;
-    let fine = paint(w * s, h * s, &|p| [p[0] * s as f64, p[1] * s as f64]);
-    let half = paint(2 * w + 1, 2 * h + 1, &|p| [2.0 * p[0] + 0.5, 2.0 * p[1] + 0.5]);
+    let fine = paint(w * s, h * s, s as f64, 0.0);
+    let half = paint(2 * w + 1, 2 * h + 1, 2.0, 0.5);
     // each cell's patch: the most of its samples (of as many, the one painted last)
     let cell: Vec<u32> = (0..w * h)
         .map(|c| {
@@ -331,15 +378,24 @@ pub fn lay(fit: &Fitted, canvas: &Canvas, place: impl Fn([f64; 2]) -> [f64; 2]) 
             best.1
         })
         .collect();
-    let along_u: Vec<u32> = (0..=h).flat_map(|j| (0..w).map(move |k| (k, j))).map(|(k, j)| half[2 * j * (2 * w + 1) + 2 * k + 1]).collect();
-    let along_v: Vec<u32> = (0..=w).flat_map(|i| (0..h).map(move |k| (i, k))).map(|(i, k)| half[(2 * k + 1) * (2 * w + 1) + 2 * i]).collect();
+    // (each side's patch, by its middle, held to the patches of the cells either side of it: a patch that holds
+    // neither is a sliver thinner than half a cell there, which a cut would lay as a lone wedge of it in a field of
+    // another, the "ramps in a flat series" the user would not have; the side takes the first cell's patch, below
+    // it or to its left)
+    let held = |id: u32, cells: [Option<usize>; 2]| {
+        let mut either = cells.into_iter().flatten().map(|c| cell[c]);
+        let first = either.next();
+        if first == Some(id) || either.next() == Some(id) { id } else { first.unwrap_or(id) }
+    };
+    let along_u: Vec<u32> = (0..=h).flat_map(|j| (0..w).map(move |k| (k, j))).map(|(k, j)| held(half[2 * j * (2 * w + 1) + 2 * k + 1], [j.checked_sub(1).map(|b| k + w * b), (j < h).then_some(k + w * j)])).collect();
+    let along_v: Vec<u32> = (0..=w).flat_map(|i| (0..h).map(move |k| (i, k))).map(|(i, k)| held(half[(2 * k + 1) * (2 * w + 1) + 2 * i], [i.checked_sub(1).map(|l| l + w * k), (i < w).then_some(i + w * k)])).collect();
     let cuts = snap::patches(w, h, &along_u, &along_v, &cell, |c| canvas.inside[c]);
     // (tones: the patches present on the face, numbered as met)
     let mut tone_of = std::collections::HashMap::new();
     let mut colours = Vec::new();
     let mut tone = |id: u32| {
         *tone_of.entry(id).or_insert_with(|| {
-            let c = if id == 0 { fit.background } else { fit.shapes[id as usize - 1].1 };
+            let c = colour_of(id as usize);
             colours.push([c[0], c[1], c[2]]);
             colours.len() as u32 - 1
         })

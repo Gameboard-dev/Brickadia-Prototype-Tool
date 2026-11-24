@@ -4,6 +4,7 @@
 //! to the form's paint when it comes (see [`State::give_picture`]).
 
 use super::*;
+use brickloft_core::canvas::faces::{self, Face};
 use brickloft_core::canvas::picture::{Need, Source};
 // (read and generated pictures, which a browser page has none of)
 #[cfg(not(target_arch = "wasm32"))]
@@ -26,6 +27,9 @@ pub struct Generation {
     /// the faces a picture was asked for automatically and failed for, so
     /// that a failure is not asked again every second
     pub tried: Vec<[i32; 2]>,
+    /// the face the job running draws for, in per-face mode; `None` for
+    /// the form's own picture
+    pub for_face: Option<Face>,
 }
 
 /// The colours a Canvas with a picture takes: the frame's, and one colour
@@ -50,6 +54,8 @@ pub fn picture_colours(spec: &Spec) -> Option<Vec<crate::paint::Rgba>> {
 #[cfg(not(target_arch = "wasm32"))]
 pub struct Picturing {
     pub file: String,
+    /// the face it is for, in per-face mode (see [`State::picture_target`])
+    face: Option<Face>,
     answer: std::sync::mpsc::Receiver<Result<Source, String>>,
     pub progress: Arc<Progress>,
     pub began_ms: f64,
@@ -96,13 +102,65 @@ impl State {
         self.spec.canvas.is_some()
     }
 
-    /// Give the form being edited, a Canvas, `source` as its picture, and
-    /// its colours the frame's and the picture's (see
-    /// [`picture_colours`]). Undoable.
+    /// The faces of the form being edited that carry a canvas now
+    /// ([`faces::faces`]), for the panel's list and MCP: worked out afresh
+    /// each time, so that a face that appears or goes as the form is
+    /// resized is listed or not at once.
+    pub fn canvas_faces(&self) -> Vec<Face> {
+        faces::faces(&self.full_spec())
+    }
+
+    /// Where a picture given now goes: with one picture a face
+    /// (`Canvas::per_face`), the face picked in the panel or by MCP while it
+    /// is there, or else the first listed; and `None`, the form's own
+    /// picture, otherwise or where the form has no face now.
+    pub fn picture_target(&self) -> Option<Face> {
+        if !self.spec.canvas.is_some_and(|c| c.per_face) {
+            return None;
+        }
+        let listed = self.canvas_faces();
+        self.canvas_face.filter(|f| listed.contains(f)).or(listed.first().copied())
+    }
+
+    /// Give the form being edited, a Canvas, `source` as the picture of
+    /// [`State::picture_target`]: its own, with its colours the frame's and
+    /// the picture's (see [`picture_colours`]), or the face's. Undoable.
     pub fn give_picture(&mut self, source: Source) {
+        let to = self.picture_target();
+        self.give_picture_to(to, source);
+    }
+
+    /// Give `source` to the face `face` of the form being edited (its own
+    /// picture, replacing any it had and kept while the face is gone), or
+    /// with `None` to the form. Undoable.
+    pub fn give_picture_to(&mut self, face: Option<Face>, source: Source) {
         self.record();
-        self.spec.picture.source = Some(Arc::new(source));
-        self.follow_picture_colours();
+        match face {
+            Some(face) => {
+                self.spec.face_pictures.retain(|(f, _)| *f != face);
+                self.spec.face_pictures.push((face, brickloft_core::canvas::picture::Picture { source: Some(Arc::new(source)), ..Default::default() }));
+            }
+            None => {
+                self.spec.picture.source = Some(Arc::new(source));
+                self.follow_picture_colours();
+            }
+        }
+    }
+
+    /// Take the face `face`'s own picture away, so that it shows the
+    /// form's again. Undoable. Whether it had one.
+    pub fn forget_face_picture(&mut self, face: Face) -> bool {
+        if !self.spec.face_pictures.iter().any(|(f, _)| *f == face) {
+            return false;
+        }
+        self.record();
+        self.spec.face_pictures.retain(|(f, _)| *f != face);
+        true
+    }
+
+    /// What a picture given to `face` (or the form, `None`) is said to be.
+    fn picture_of_words(face: Option<Face>) -> String {
+        face.map_or_else(|| "the Canvas's picture".to_string(), |f| format!("the picture of the Canvas's {} face", f.name()))
     }
 
     /// Set the form's colours to its picture's (see [`picture_colours`]):
@@ -116,20 +174,48 @@ impl State {
     /// The face of the form being edited that a picture named `name` would
     /// cover: a Canvas with a flat face takes a picture; any other form
     /// says why not.
+    /// With one picture a face, it is the size of the face `to`.
     #[cfg(not(target_arch = "wasm32"))]
-    fn picture_face(&self, name: &str) -> Result<[i32; 2], String> {
+    fn picture_face(&self, name: &str, to: Option<Face>) -> Result<[i32; 2], String> {
         let full = self.full_spec();
-        brickloft_core::canvas::face_box(&full).ok_or_else(|| format!("{name} is a picture, which is laid on a Canvas: {NO_CANVAS}, and drop the picture on it again."))
+        let size = match to {
+            Some(face) => faces::size_of(&full, face),
+            None => brickloft_core::canvas::face_box(&full),
+        };
+        size.ok_or_else(|| format!("{name} is a picture, which is laid on a Canvas: {NO_CANVAS}, and drop the picture on it again."))
     }
 
-    /// A picture file read from `path` (named over MCP), waited for.
+    /// A picture file read from `path` (named over MCP), waited for, for
+    /// the face `face` (by its name) where one is named, and otherwise as
+    /// [`State::picture_target`] says.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn open_picture(&mut self, path: &std::path::Path) -> Result<String, String> {
+    pub fn open_picture(&mut self, path: &std::path::Path, face: Option<&str>) -> Result<String, String> {
         let name = file_name(path);
-        let face = self.picture_face(&name)?;
-        let source = read_picture(path, &name, face)?;
-        self.give_picture(source);
-        Ok(format!("{name} is the Canvas's picture"))
+        let to = self.face_asked(face)?;
+        // (the face named is picked, in the panel too, as the player picks one there)
+        self.canvas_face = to.or(self.canvas_face);
+        let size = self.picture_face(&name, to)?;
+        let source = read_picture(path, &name, size)?;
+        self.give_picture_to(to, source);
+        Ok(format!("{name} is {}", Self::picture_of_words(to)))
+    }
+
+    /// The face named `name` over MCP, which must be one the form has now
+    /// with one picture a face on; or [`State::picture_target`] where none
+    /// is named.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn face_asked(&self, name: Option<&str>) -> Result<Option<Face>, String> {
+        let Some(name) = name else { return Ok(self.picture_target()) };
+        let face = Face::named(name).ok_or_else(|| format!("face is one of front, back, left, right, top or bottom, not {name:?}"))?;
+        if !self.spec.canvas.is_some_and(|c| c.per_face) {
+            return Err("A face's own picture needs one picture per face: set the Canvas's per_face to 1 (One picture per face in the panel), then name the face again.".into());
+        }
+        let listed = self.canvas_faces();
+        if !listed.contains(&face) {
+            let names: Vec<&str> = listed.iter().map(|f| f.name()).collect();
+            return Err(format!("the form has no {} face with a canvas now (it is too small there, or not a flat face); its faces are: {}", face.name(), names.join(", ")));
+        }
+        Ok(Some(face))
     }
 
     /// A picture file dropped or pasted on the window: read behind the
@@ -148,7 +234,8 @@ impl State {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn drop_picture(&mut self, path: &std::path::Path) {
         let name = file_name(path);
-        let face = match self.picture_face(&name) {
+        let to = self.picture_target();
+        let face = match self.picture_face(&name, to) {
             Ok(face) => face,
             Err(why) => return self.alert = Some(("Cannot use the picture", why)),
         };
@@ -161,9 +248,9 @@ impl State {
                 let _ = answer_to.send(read);
             }
         });
-        let picturing = Picturing { file: name, answer, progress, began_ms: crate::now_ms() };
+        let picturing = Picturing { file: name, face: to, answer, progress, began_ms: crate::now_ms() };
         match picturing.answer.recv_timeout(std::time::Duration::from_secs_f64(self.patience_ms.max(0.0) / 1000.0)) {
-            Ok(read) => self.take_read_picture(read, &picturing.file),
+            Ok(read) => self.take_read_picture(read, &picturing.file, to),
             Err(_) => self.picturing = Some(picturing),
         }
     }
@@ -175,7 +262,7 @@ impl State {
     pub fn poll_picturing(&mut self) -> bool {
         let Some(picturing) = self.picturing.take() else { return false };
         match picturing.answer.try_recv() {
-            Ok(read) => self.take_read_picture(read, &picturing.file),
+            Ok(read) => self.take_read_picture(read, &picturing.file, picturing.face),
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 self.picturing = Some(picturing);
                 return false;
@@ -186,11 +273,11 @@ impl State {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn take_read_picture(&mut self, read: Result<Source, String>, name: &str) {
+    fn take_read_picture(&mut self, read: Result<Source, String>, name: &str, to: Option<Face>) {
         match read {
             Ok(source) => {
-                self.give_picture(source);
-                self.toast = Some((format!("{name} is the Canvas's picture"), None));
+                self.give_picture_to(to, source);
+                self.toast = Some((format!("{name} is {}", Self::picture_of_words(to)), None));
             }
             Err(why) => self.alert = Some(("Cannot use the picture", why)),
         }
@@ -202,20 +289,35 @@ impl State {
     /// prompt, or on a Canvas too small for a picture.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn generate(&mut self, purpose: crate::generator::Purpose) -> Result<(), String> {
+        let to = self.picture_target();
+        self.generate_for(purpose, to)
+    }
+
+    /// [`State::generate`] for the face `to` (`None`, the form's own
+    /// picture): its size, and the picture it has for Extend. The prompt
+    /// and seed are the form's.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn generate_for(&mut self, purpose: crate::generator::Purpose, to: Option<Face>) -> Result<(), String> {
         use crate::generator::{Ask, Job, Purpose};
         if self.generation.job.is_some() {
             return Err("A picture is being made already: wait for it, or press Cancel.".into());
         }
         let full = self.full_spec();
-        let Some(face) = brickloft_core::canvas::face_box(&full) else { return Err(format!("A picture is laid on a Canvas: {NO_CANVAS}, then press Generate.")) };
+        let size = match to {
+            Some(f) => faces::size_of(&full, f),
+            None => brickloft_core::canvas::face_box(&full),
+        };
+        let Some(face) = size else { return Err(format!("A picture is laid on a Canvas: {NO_CANVAS}, then press Generate.")) };
         if face[0].min(face[1]) < picture::LEAST {
-            return Err(format!("The Canvas is {} by {} microbricks, too small for a picture to read. Make it at least {} across each way.", face[0], face[1], picture::LEAST));
+            let which = to.map_or_else(|| "The Canvas".to_string(), |f| format!("The Canvas's {} face", f.name()));
+            return Err(format!("{which} is {} by {} microbricks, too small for a picture to read. Make it at least {} across each way.", face[0], face[1], picture::LEAST));
         }
-        let picture = &self.spec.picture;
-        let (prompt, seed) = match (purpose, picture.source.as_ref().and_then(|s| s.made_from.clone())) {
+        let picture = to.map_or(&self.spec.picture, |f| faces::picture_of(&self.spec, f));
+        let made = self.spec.picture.source.as_ref().and_then(|s| s.made_from.clone());
+        let (prompt, seed) = match (purpose, picture.source.as_ref().and_then(|s| s.made_from.clone()).or(made)) {
             // (a picture extended or made simpler keeps what it was made from, so it is the same subject)
             (Purpose::Extend | Purpose::Simpler, Some(made)) => made,
-            _ => (picture.prompt.trim().to_string(), picture.seed),
+            _ => (self.spec.picture.prompt.trim().to_string(), self.spec.picture.seed),
         };
         if prompt.is_empty() {
             return Err("Type what the Canvas should show in Prompt (or choose a preset), then press Generate.".into());
@@ -232,6 +334,7 @@ impl State {
             _ => Ask { purpose, prompt, seed, design: face, span: face, shape, from: None },
         };
         self.generation.said = None;
+        self.generation.for_face = to;
         self.generation.job = Some(Job::start(ask));
         Ok(())
     }
@@ -300,7 +403,8 @@ impl State {
                 };
                 if since.elapsed() >= SETTLE && matches!(self.generation.link, Some(Link::Ready(_))) {
                     let purpose = if need.is_some_and(|n| n.1 == Need::Simpler) { Purpose::Simpler } else { Purpose::Extend };
-                    if let Err(why) = self.generate(purpose) {
+                    // (the form's own picture: what it needs is measured on it, see `picture_need`)
+                    if let Err(why) = self.generate_for(purpose, None) {
                         self.generation.said = Some(why);
                         self.generation.tried.push(face);
                     }
@@ -339,12 +443,14 @@ impl State {
             }
         };
         if self.is_canvas() {
-            self.give_picture(source);
+            // (to the face it was asked for, kept even if the face has gone meanwhile, as a face's picture is)
+            let to = self.generation.for_face.take();
+            self.give_picture_to(to, source);
             // (the next picture asked for is another: the seed moves on, as trellis.md 3.4 has it)
             if ask.purpose == Purpose::New {
                 self.spec.picture.seed = self.spec.picture.seed.wrapping_add(1);
             }
-            self.toast = Some(("The picture is on the Canvas".into(), None));
+            self.toast = Some((to.map_or_else(|| "The picture is on the Canvas".to_string(), |f| format!("The picture is on the Canvas's {} face", f.name())), None));
             return true;
         }
         self.generation.said = Some("The picture was made, but the form it was for is no longer being edited: select it and press Generate again.".into());
@@ -368,9 +474,30 @@ impl State {
         };
         #[cfg(target_arch = "wasm32")]
         let generation = serde_json::json!({ "state": "unavailable", "said": "The browser build has no generator." });
+        // (the faces with a canvas now, each with its size and whose picture it shows; and the faces' own pictures kept
+        // for faces the form does not have now)
+        let full = self.full_spec();
+        let listed = faces::faces(&full);
+        let described = |p: &brickloft_core::canvas::picture::Picture| p.source.as_deref().map(|s| serde_json::json!({ "pixels": [s.image.w, s.image.h], "made_for": s.design, "made_from": s.made_from.as_ref().map(|(p, seed)| serde_json::json!({ "prompt": p, "seed": seed })) }));
+        let faces: Vec<serde_json::Value> = listed
+            .iter()
+            .map(|&f| {
+                let own = self.spec.face_pictures.iter().find(|(g, _)| *g == f).map(|(_, p)| p);
+                serde_json::json!({ "face": f.name(), "size": faces::size_of(&full, f), "picture": if canvas.per_face { own.and_then(described) } else { None }, "shows": if canvas.per_face && own.is_some() { "its own" } else { "the form's" } })
+            })
+            .collect();
+        let kept: Vec<&str> = self.spec.face_pictures.iter().filter(|(f, _)| !listed.contains(f)).map(|(f, _)| f.name()).collect();
+        let style = brickloft_core::canvas::STYLES.iter().find(|s| s.0 == canvas.style).map_or("", |s| s.1);
+        let shapes = brickloft_core::canvas::SHAPES.iter().find(|s| s.0 == canvas.shapes).map_or("", |s| s.1);
         Some(serde_json::json!({
+            "style": style,
+            "shapes": shapes,
             "detail": canvas.detail,
             "transparency": canvas.transparency,
+            "per_face": canvas.per_face,
+            "faces": faces,
+            "picked_face": self.picture_target().map(|f| f.name()),
+            "kept_for_faces_gone": kept,
             "prompt": picture.prompt,
             "seed": picture.seed,
             // (a picture from the generator says what it was made from; one from a file, null)

@@ -954,7 +954,7 @@ fn a_canvas_is_added_given_a_picture_and_told_back() {
     assert!(refused.contains("Canvas"), "{refused}");
     let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 20.5]], "radius": 20, "depth": 3, "fill": true, "plane": 1, "canvas": [16, 0] } }), || 0.0).unwrap());
     let told = &added["forms"][0];
-    assert_eq!((told["settings"]["canvas"].as_str(), told["canvas_picture"]["transparency"].as_i64(), told["canvas_picture"]["picture"].is_null()), (Some("16,0"), Some(0), true), "{told}");
+    assert_eq!((told["settings"]["canvas"].as_str(), told["canvas_picture"]["transparency"].as_i64(), told["canvas_picture"]["picture"].is_null()), (Some("16,0,0,pixels,rotated_rectangles_triangles"), Some(0), true), "{told}");
     let opened = apply(&mut state, "open_canvas_image", &json!({ "path": file }), || 0.0);
     let _ = std::fs::remove_file(&path);
     let opened = opened.unwrap();
@@ -970,4 +970,48 @@ fn a_canvas_is_added_given_a_picture_and_told_back() {
     let ring = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 20.5]], "radius": 20, "thick": 4, "depth": 3, "fill": false, "plane": 1, "canvas": [16, 0] } }), || 0.0).unwrap());
     let told = &ring["forms"][0];
     assert!(told["canvas_set_because"].as_str().is_some_and(|why| why.contains("Fill is ticked")) && told["settings"]["fill"].as_str() == Some("true"), "{told}");
+}
+
+/// One picture a face through the tools: get_workspace lists a box's six
+/// faces with their sizes; open_canvas_image with `face` gives that face
+/// its own picture, the form's untouched, and is refused, saying what to
+/// set, with per_face off or for a face the form has not got now; the
+/// face's picture is kept, and told as kept, while the box is too thin for
+/// that face, and the face shows it again once it has room; and the save
+/// keeps it.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn each_face_takes_its_own_picture_over_mcp() {
+    let mut state = State::new();
+    let said = |text: &str| serde_json::from_str::<Value>(&text[text.find('{').unwrap()..]).unwrap();
+    let path = std::env::temp_dir().join(format!("brickloft-canvas-face-{}.png", std::process::id()));
+    let image = brickloft_core::canvas::pixels::Image { w: 32, h: 32, rgb: (0..32 * 32).flat_map(|i| if i % 32 < 16 { [200, 40, 40] } else { [40, 40, 200] }).collect() };
+    std::fs::write(&path, crate::image_file::encode_png(&image).unwrap()).unwrap();
+    let file = path.display().to_string();
+    apply(&mut state, "add_form", &json!({ "settings": { "form": "cube", "points": [[0.5, 0.5, 15.5]], "radius": 15, "canvas": [16, 0] } }), || 0.0).unwrap();
+    let refused = apply(&mut state, "open_canvas_image", &json!({ "path": file, "face": "left" }), || 0.0).unwrap_err();
+    assert!(refused.contains("per_face to 1"), "{refused}");
+    let on = said(&apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "canvas": [16, 0, 1] } }), || 0.0).unwrap());
+    let faces: Vec<&str> = on["forms"][0]["canvas_picture"]["faces"].as_array().unwrap().iter().map(|f| f["face"].as_str().unwrap()).collect();
+    assert_eq!(faces, ["front", "back", "left", "right", "top", "bottom"], "{}", on["forms"][0]["canvas_picture"]);
+    let opened = apply(&mut state, "open_canvas_image", &json!({ "path": file, "face": "left" }), || 0.0).unwrap();
+    assert!(opened.contains("is the picture of the Canvas's left face"), "{opened}");
+    let told = said(&opened);
+    let left = told["forms"][0]["canvas_picture"]["faces"].as_array().unwrap().iter().find(|f| f["face"] == "left").unwrap().clone();
+    assert_eq!((left["shows"].as_str(), left["picture"]["pixels"].clone()), (Some("its own"), json!([32, 32])), "{left}");
+    assert!(state.spec.picture.source.is_none(), "the form's picture was set");
+    // (made thin, the left face goes and its picture is kept; deep again, it is back)
+    let thin = said(&apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "stretch": [1, 1, 0.3], "points": [[0.5, 0.5, 5.0]] } }), || 0.0).unwrap());
+    assert_eq!(thin["forms"][0]["canvas_picture"]["kept_for_faces_gone"], json!(["left"]), "{}", thin["forms"][0]["canvas_picture"]);
+    let refused = apply(&mut state, "open_canvas_image", &json!({ "path": file, "face": "left" }), || 0.0).unwrap_err();
+    assert!(refused.contains("no left face") && refused.contains("top"), "{refused}");
+    let deep = said(&apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "stretch": [1, 1, 1], "points": [[0.5, 0.5, 15.5]] } }), || 0.0).unwrap());
+    let left = deep["forms"][0]["canvas_picture"]["faces"].as_array().unwrap().iter().find(|f| f["face"] == "left").unwrap().clone();
+    assert_eq!(left["shows"].as_str(), Some("its own"), "{left}");
+    let _ = std::fs::remove_file(&path);
+    // (the save keeps the face's picture, its pixels read back as the editor reads a save)
+    let mut read = brickloft_core::report::parse_spec(&brickloft_core::report::spec_text(&state.spec)).unwrap();
+    crate::image_file::attach(&mut read);
+    let kept = read.face_pictures.iter().find(|(f, _)| *f == brickloft_core::canvas::faces::Face::Left).expect("the left face's picture saved");
+    assert_eq!(kept.1.drawable().map(|s| [s.image.w, s.image.h]), Some([32, 32]));
 }
