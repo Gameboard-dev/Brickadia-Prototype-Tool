@@ -65,12 +65,15 @@ pub const GREENHOUSE_PAST: f64 = 1.5;
 /// [`GREENHOUSE_PAST`] times the depth a circle starts at. Its walls are
 /// then the Depth tall and its roof `spec.rotunda.roof`.
 ///
+/// Never a Canvas, which lays its picture on the circle's face whatever
+/// its depth (see `crate::canvas`).
+///
 /// Lying flat, because a greenhouse's walls stand up from the ground: a
 /// circle facing X or Y stands upright, a round window in a wall, and a
 /// deep one is a window in a thick wall, which stays a window (the glass
 /// tests' deep windows facing Y are those).
 pub fn round_house(spec: &Spec) -> bool {
-    spec.form == Form::Circle && spec.plane.min(2) == 2 && spec.fill && !spec.tube && crate::glass::glazed(spec) && spec.depth as f64 > GREENHOUSE_PAST * USUAL_CIRCLE_DEPTH as f64
+    spec.form == Form::Circle && spec.plane.min(2) == 2 && spec.fill && !spec.tube && crate::glass::glazed(spec) && spec.canvas.is_none() && spec.depth as f64 > GREENHOUSE_PAST * USUAL_CIRCLE_DEPTH as f64
 }
 
 /// A sphere as it is built: the ellipsoid of radii `round` about its

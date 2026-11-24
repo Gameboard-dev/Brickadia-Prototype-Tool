@@ -97,8 +97,8 @@ settings! {
         /// a picture has its pieces coloured (see [`settle`]).
         subject: word(Subject, SUBJECTS) = Subject::Any => {
             label: "Subject",
-            help: "What stained glass shows, in two families. Abstract, drawn by rule: Cathedral (a great rose window's tracery: a medallion at the middle, radiating lights, foiled roundels round the rim; each seed a different design, more of it as the window grows), Geometric (coloured pieces, random or striped), Grisaille (white quarries with ornament leaded over them, laid out anew by each seed), Rose (the original rose flower in its own colours), or Any, which the seed chooses between Cathedral and coloured pieces. Pictorial, pictures of things: Floral (a rose of compartments, in a tall window over a stem and leaves), until generated pictures replace it. A picture needs a flat face 24 microbricks across; on a smaller face, a dome, a curved band or a ring the glass is coloured pieces, and a picture asked for there is set to Geometric with a note saying why.",
-            mcp: "abstract subjects, drawn by rule: `any`, the cathedral rose or coloured pieces as the seed chooses where there is room for a picture and coloured pieces where not; `cathedral`, a great rose window's tracery drawn by compass and rule, its structure chosen by the seed (8 to 24 spokes; a foiled, rosette or wheel medallion; wheel or petal lights with round, pointed, trefoil or twin heads; a second ring of lights or roundels; glass, roundels or trefoils in the spandrels; a rim of roundels touching, roundels on glass or an arcade, their foils of 3 to 6 lobes), any two seeds of a block of 16 differing in at least two of these; exactly symmetric, coloured by symmetry, its lead laid in ramps in front of the glass; more of it as the window grows; on a filled arch over lancets or alone as `window` says; `geometric`, coloured pieces laid out as `pattern` says; `grisaille`, white quarries with ornament leaded over them, laid out anew by each seed (borders of pearls and fillets, a central figure, lattices, scrolls of leaves, coloured bosses); `rose`, the original rose flower drawn by rule (petals about a gold middle, a band of medallions, in a tall window over a stem and leaves) in its own colours. Pictorial subjects, pictures of things: `floral`, a rose of compartments (in a tall window at the head over a stem and leaves), kept until generated pictures replace it",
+            help: "What stained glass shows, drawn by rule: Cathedral (a great rose window's tracery: a medallion at the middle, radiating lights, foiled roundels round the rim; each seed a different design, more of it as the window grows), Geometric (coloured pieces, random or striped), Grisaille (white quarries with ornament leaded over them, laid out anew by each seed), Rose (the original rose flower in its own colours), or Any, which the seed chooses between Cathedral and coloured pieces. A picture of your own goes on the Canvas texture. A picture needs a flat face 24 microbricks across; on a smaller face, a dome, a curved band or a ring the glass is coloured pieces, and a picture asked for there is set to Geometric with a note saying why.",
+            mcp: "drawn by rule: `any`, the cathedral rose or coloured pieces as the seed chooses where there is room for a picture and coloured pieces where not; `cathedral`, a great rose window's tracery drawn by compass and rule, its structure chosen by the seed (8 to 24 spokes; a foiled, rosette or wheel medallion; wheel or petal lights with round, pointed, trefoil or twin heads; a second ring of lights or roundels; glass, roundels or trefoils in the spandrels; a rim of roundels touching, roundels on glass or an arcade, their foils of 3 to 6 lobes), any two seeds of a block of 16 differing in at least two of these; exactly symmetric, coloured by symmetry, its lead laid in ramps in front of the glass; more of it as the window grows; on a filled arch over lancets or alone as `window` says; `geometric`, coloured pieces laid out as `pattern` says; `grisaille`, white quarries with ornament leaded over them, laid out anew by each seed (borders of pearls and fillets, a central figure, lattices, scrolls of leaves, coloured bosses); `rose`, the original rose flower drawn by rule (petals about a gold middle, a band of medallions, in a tall window over a stem and leaves) in its own colours; a picture of your own is the `canvas` setting, not a subject",
         }
         /// About how large a piece of stained glass is, in microbricks: a
         /// quarry's side on a box, the spacing of a round window's rings and
@@ -192,24 +192,6 @@ settings! {
             label: "Transparency",
             help: "How see-through every pane is, in the game's steps of glass: 0 is glass you cannot see through, 10 wholly clear. It sets every pane of the window at once, over each colour's own alpha; the lead and the frame stay solid.",
             mcp: "how see-through every pane of plain or stained glass is, in the game's steps of glass: 0 glass not seen through, 10 wholly clear; it sets the alpha every pane is drawn and written with, over each colour's own alpha, and the lead and frame stay opaque; a change of it builds nothing",
-        }
-        /// How much of a picture's colour a window drawn from it keeps (see
-        /// [`super::pixels::joined_within`]): at the top, every cell its own
-        /// colour, the mean of the picture it covers; each step down joins
-        /// neighbouring cells a hundredth further apart in Oklab into one
-        /// piece of their mean colour. The user asked for it (2026-11-23: "It
-        /// should have a sensitivity slider"), with higher meaning finer ("the
-        /// highest detail level ... should basically be the maximum fidelity
-        /// representation of the colours and contours in the input image"),
-        /// and named it Detail. It starts at 16, joining only colours under
-        /// 0.04 apart, twice the least difference the eye sees: faithful
-        /// first, with a photograph's grain and a generated picture's soft
-        /// shading joined (see docs/features.md for the pictures it was
-        /// chosen from).
-        detail: whole(0, super::pixels::MOST_DETAIL) = 16 => {
-            label: "Detail",
-            help: "How finely a generated or file picture's colours are kept, 0 to 20. Higher keeps finer differences in colour; at the top every cell keeps its own colour, the mean of the picture it covers. Lower joins neighbouring cells of near colours into fewer, larger pieces of one colour. A larger window keeps more of the picture: each cell covers less of it.",
-            mcp: "read for a `generated` or `image` subject: how finely the picture's colours are kept, 0 to 20; at 20 every cell keeps its own colour (the mean of the picture it covers), and each step down joins neighbouring cells a hundredth further apart in Oklab into one piece of their mean colour (0.2 at 0)",
         }
     }
 }

@@ -162,7 +162,10 @@ fn written(spec: &Spec, named: bool) -> String {
     if let Some(glass) = &spec.glass {
         line("glass", comma(glass, named));
     }
-    // (a pictorial glass's prompt and picture: written only where there is one, as glass is; the picture as its PNG in base64, so that a save opens without the generator)
+    // (a Canvas, and its prompt and picture: each written only where there is one, as glass is; the picture as its PNG in base64, so that a save opens without the generator)
+    if let Some(canvas) = &spec.canvas {
+        line("canvas", comma(canvas, named));
+    }
     if !spec.picture.prompt.is_empty() || spec.picture.seed != 0 {
         line("prompt", format!("{} {}", spec.picture.seed, one_line(&spec.picture.prompt)));
     }
@@ -170,7 +173,7 @@ fn written(spec: &Spec, named: bool) -> String {
         if let Some((made, _)) = &source.made_from {
             line("made", one_line(made));
         }
-        line("picture", crate::glass::pictorial::line(source));
+        line("picture", crate::canvas::picture::line(source));
     }
     // (an arch's legs: written only where it has them, as glass is)
     if let Some(legs) = &spec.legs {
@@ -331,10 +334,11 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
             "bricks" => spec.bricks = std::sync::Arc::new(crate::bricks::read(value).map_err(|why| ReadError::Bricks { line, why })?),
             "stones" => spec.stones = if value == "none" { None } else { Some(fields::read(value, line)?) },
             "glass" => spec.glass = if value == "none" { None } else { Some(fields::read(value, line)?) },
+            "canvas" => spec.canvas = if value == "none" { None } else { Some(fields::read(value, line)?) },
             "prompt" => {
                 let (seed, text) = value.split_once(' ').unwrap_or((value, ""));
                 spec.picture.seed = whole("prompt", seed)?.clamp(0, u32::MAX as i64) as u32;
-                spec.picture.prompt = text.chars().take(crate::glass::pictorial::MOST_PROMPT).collect();
+                spec.picture.prompt = text.chars().take(crate::canvas::picture::MOST_PROMPT).collect();
             }
             "made" => made = value.to_string(),
             "picture" => picture = Some((value.to_string(), line)),
@@ -359,7 +363,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
         return Err(ReadError::TooMany { what: "touches", found: spec.pulls.len(), most: crate::spec::MOST_TOUCHES });
     }
     if let Some((value, line)) = picture {
-        let source = crate::glass::pictorial::read_line(&value, &made).ok_or(ReadError::Picture { line })?;
+        let source = crate::canvas::picture::read_line(&value, &made).ok_or(ReadError::Picture { line })?;
         spec.picture.source = Some(std::sync::Arc::new(source));
     }
     // (a landscape saved as a strip, or reaching past its dots, opens as the area it covered)
@@ -448,8 +452,9 @@ mosaic = {values}
             reach: crate::spec::REACH,
                 stones: Some(crate::pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
                 mosaic: Some(crate::pattern::Mosaic { style: 1, size: 3, bevel: false, border: 2, seed: 41, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }),
-                glass: Some(crate::glass::Glass { width: 23, height: 11, post: 3, rail: 1, corners: 5, frame: crate::glass::Bars::Poles, floor: true, kind: crate::glass::Kind::Stained, subject: crate::glass::Subject::Floral, piece: 9, lead: 2, colours: 5, border: 4, seed: 77, pattern: crate::glass::Pattern::Striped, direction: crate::glass::Direction::Diagonal, window: crate::glass::Window::Rose, lower_arches: 25, transparency: 7, detail: 7 }),
-                picture: crate::glass::pictorial::Pictorial { prompt: "a peacock, its tail spread".into(), seed: 41, source: Some(std::sync::Arc::new(crate::glass::pictorial::Source::new(vec![137, 80, 78, 71, 1, 2, 3], Default::default(), [40, 60], [56, 84], Some(("a peacock".into(), 40))))) },
+                glass: Some(crate::glass::Glass { width: 23, height: 11, post: 3, rail: 1, corners: 5, frame: crate::glass::Bars::Poles, floor: true, kind: crate::glass::Kind::Stained, subject: crate::glass::Subject::Grisaille, piece: 9, lead: 2, colours: 5, border: 4, seed: 77, pattern: crate::glass::Pattern::Striped, direction: crate::glass::Direction::Diagonal, window: crate::glass::Window::Rose, lower_arches: 25, transparency: 7 }),
+                canvas: Some(crate::canvas::Canvas { detail: 7, transparency: 3 }),
+                picture: crate::canvas::picture::Picture { prompt: "a peacock, its tail spread".into(), seed: 41, source: Some(std::sync::Arc::new(crate::canvas::picture::Source::new(vec![137, 80, 78, 71, 1, 2, 3], Default::default(), [40, 60], [56, 84], Some(("a peacock".into(), 40))))) },
                 blend: Some(2.5),
                 carve: true,
                 hedge: true,

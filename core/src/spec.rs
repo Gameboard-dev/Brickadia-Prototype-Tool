@@ -182,11 +182,16 @@ pub struct Spec {
     /// frame (see [`crate::glass`]). `None` for none. Other forms take no
     /// notice of it, and it takes the place of `mosaic` and `stones`.
     pub glass: Option<crate::glass::Glass>,
-    /// What a stained form's Generated or Image subject is drawn from: its
-    /// prompt, the seed of the next picture, and the picture itself, kept
-    /// with the form and saved with it (see [`crate::glass::pictorial`]).
-    /// Other forms and subjects take no notice of it.
-    pub picture: crate::glass::pictorial::Pictorial,
+    /// A filled arch, a circle, a box or a filled spline laid as a Canvas:
+    /// a picture on its flat faces, a cell a microbrick (see
+    /// [`crate::canvas`]). `None` for none. Other forms take no notice of
+    /// it, and it takes the place of `glass`, `mosaic` and `stones`.
+    pub canvas: Option<crate::canvas::Canvas>,
+    /// What a Canvas is drawn from: its prompt, the seed of the next
+    /// picture, and the picture itself, kept with the form and saved with
+    /// it (see [`crate::canvas::picture`]). Kept when the Canvas is taken
+    /// off, so that choosing it again brings the picture back.
+    pub picture: crate::canvas::picture::Picture,
     /// Whether the form is joined to the other forms on its grid, and how
     /// far the fillet where they meet reaches along each of them, in cells:
     /// `Some(0.0)` is a plain union with a sharp crease, `None` a form that
@@ -282,6 +287,7 @@ impl Default for Spec {
             stones: None,
             mosaic: None,
             glass: None,
+            canvas: None,
             picture: Default::default(),
             blend: None,
             carve: false,
@@ -601,6 +607,9 @@ pub fn try_build(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
         let solid = bricks.iter().map(CellBrick::volume).sum();
         return Ok(Built { bricks, solid, grain: 1, ..Built::default() });
     }
+    // (a Canvas is laid by glass's layout of a flat face, as the Canvas's own glass: see `canvas::glazed`)
+    let glazed = crate::canvas::glazed(spec);
+    let spec = glazed.as_ref().unwrap_or(spec);
     let mut built = build_upright(spec, measured, threads)?;
     let turn = Turn::of(&spec.snapped());
     if !turn.is_none() {

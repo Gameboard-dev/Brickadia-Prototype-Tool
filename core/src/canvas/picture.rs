@@ -1,24 +1,27 @@
-//! Pictorial stained glass: a window drawn from a picture, generated from
-//! a prompt by a local text-to-image model (the editor's generator, see
-//! docs/generator.md) or taken from an image file, and turned into glass
-//! cell by cell (see [`super::pixels`] and [`super::slants`]).
+//! A Canvas's picture: generated from a prompt by a local text-to-image
+//! model (the editor's generator, see docs/generator.md) or taken from an
+//! image file dropped or pasted on the window, and turned into bricks cell
+//! by cell (see [`super::pixels`] and [`super::slants`]).
 //!
-//! The user's conditions, and where each is kept:
+//! It began as stained glass's Pictorial family and moved to the Canvas
+//! (the user, 2026-11-23: "It is an image to bricks converter, so it
+//! belongs in a different place"). The user's conditions, and where each
+//! is kept:
 //!
-//! 1. The picture covers the window, centred, at the window's proportions
+//! 1. The picture covers the face, centred, at the face's proportions
 //!    ([`place`]): nothing is looked for in it to cut out (the user,
 //!    2026-11-23: "Ignore the crop. I don't think it can be done
 //!    reliably. Just refine the generator prompt."), so a picture should be
-//!    the glass alone, seen flat from in front, which the generator is
+//!    the subject alone, seen flat from in front, which the generator is
 //!    asked for ([`full_prompt`]).
-//! 2. A picture too fine for the window is built all the same, coarser,
+//! 2. A picture too fine for the face is built all the same, coarser,
 //!    and a note says from what size it keeps all its shapes
-//!    ([`least_across`], `glass::picture_notice`): "Why not let lower
+//!    ([`least_across`], `canvas::picture_notice`): "Why not let lower
 //!    microbricks across load the picture regardless and just load it at
 //!    reduced resolution" (the user, 2026-11-23, replacing the refusal
 //!    asked for earlier that day). The size is found behind the window
 //!    ([`least_behind`]) and never holds up a build.
-//! 3. A window reshaped far from its picture's proportions, or shrunk well
+//! 3. A face reshaped far from its picture's proportions, or shrunk well
 //!    below the size it was made for, asks the generator for a picture
 //!    extended or made simpler ([`Need`]).
 //! 4. The picture is saved with the form ([`Source::png`], in the save's
@@ -29,30 +32,29 @@
 
 use super::pixels::{self, area_mean, encode, Image, Map, Regions};
 use super::slants::{self, Slant};
-use super::stained::Canvas;
+use crate::glass::stained::Canvas;
 use crate::par::Threads;
 use std::sync::{Arc, Mutex, OnceLock};
-
-/// The fewest cells a window must be across, each way, for the generator
+/// The fewest cells a face must be across, each way, for the generator
 /// to be asked for a picture for it, before there is a picture to measure
 /// (see [`least_across`]): at 20 a picture is a few blots of colour
 /// whatever it shows.
 pub const LEAST: i32 = 20;
 
-/// Shrunk to under this share of the size it was made for, a window asks
+/// Shrunk to under this share of the size it was made for, a face asks
 /// for a simpler picture: the old one's detail, shrunk, is pieces too
 /// small to read.
 pub const SIMPLER_BELOW: f64 = 0.6;
 
-/// The largest share of a generated picture a window may crop, by being
+/// The largest share of a generated picture a face may crop, by being
 /// reshaped from the proportions it was made for, before it asks for the
 /// picture extended to its new shape: a tenth of each side, about, so that
-/// a window made a little taller keeps its picture and one made half as
+/// a face made a little taller keeps its picture and one made half as
 /// wide again has the picture grown to fill it.
 pub const MOST_CROPPED: f64 = 0.2;
 
 /// The most pixels a picture is kept at along its longer side, in a save:
-/// at 640 a window of 200 cells has three pixels a cell, finer than its
+/// at 640 a face of 200 cells has three pixels a cell, finer than its
 /// cells, which [`super::slants`] reads to tell where in a cell an edge
 /// runs. A generated picture of 1024 is shrunk to it, and a photograph of
 /// 3000.
@@ -78,7 +80,7 @@ pub const PRESETS: [(&str, &str); 12] = [
     ("Landscape", "a landscape of hills, a lake and mountains under a sky"),
 ];
 
-/// The outline of a window, as the generator is asked to fill it.
+/// The outline of a face, as the generator is asked to fill it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
     Round,
@@ -87,56 +89,59 @@ pub enum Shape {
 }
 
 impl Shape {
-    /// The window's outline in the words of a prompt.
+    /// The face's outline in the words of a prompt.
     pub fn words(self) -> &'static str {
         match self {
-            Shape::Round => "a round window",
-            Shape::Arched => "an arched window",
-            Shape::Rectangular => "a rectangular window",
+            Shape::Round => "a circle",
+            Shape::Arched => "an arch",
+            Shape::Rectangular => "a rectangle",
         }
     }
 }
 
-/// What the generator is asked for round a prompt, for a window of `shape`
+/// What the generator is asked for round a prompt, for a face of `shape`
 /// `across` cells at its narrowest: the one place this guidance is kept
 /// (docs/generator.md explains each part). The converter makes each pixel
-/// a cell (see [`super::pixels`]), so the picture must be the glass alone,
-/// as it is to look in the window:
+/// a cell (see [`super::pixels`]), so the picture must be the face alone,
+/// as it is to look in bricks:
 ///
-/// - **flat, from directly in front**: a photograph of a cathedral window
-///   from below and at an angle is squeezed and its colours are the light
-///   on it, not the glass (the user, 2026-11-23: "Images of cathedral
-///   windows from an angle from below translate incorrectly into
-///   microbricks since the sample image is deformed and its colours
-///   affected wrongly by the lighting");
-/// - **filling the canvas edge to edge, in the window's shape**: nothing is
-///   cropped out of the picture, so a wall or a frame round the glass would
-///   be built as glass;
-/// - **even, bright light from behind**, so each piece shows its own colour
-///   and no part is in shadow;
-/// - **clear contrast between pieces and distinct dark lead lines**, which
-///   the cells keep as dark cells;
-/// - **the subject in the middle**, as a window covers its picture from the
+/// - **flat, from directly in front**: a photograph taken from below and
+///   at an angle is squeezed and its colours are the light on it (the
+///   user, 2026-11-23: "Images of cathedral windows from an angle from
+///   below translate incorrectly into microbricks since the sample image
+///   is deformed and its colours affected wrongly by the lighting");
+/// - **filling the picture edge to edge, in the face's shape**: nothing is
+///   cropped out of the picture, so a wall or a frame round the subject
+///   would be built as part of it;
+/// - **even light**, so each shape shows its own colour and no part is in
+///   shadow;
+/// - **flat areas of clear colour with distinct dark outlines**, which the
+///   cells keep as pieces of one colour and dark cells;
+/// - **the subject in the middle**, as a face covers its picture from the
 ///   middle out;
-/// - **detail by size**: bold large shapes on a small window, which keeps
+/// - **detail by size**: bold large shapes on a small face, which keeps
 ///   few cells across a shape, and finer detail on a large one.
+///
+/// It asked for a stained glass panel while the converter was stained
+/// glass's; a Canvas is any bricks, opaque or glass, so it asks for a flat
+/// picture, and a stained-glass look is a prompt's own words.
 pub fn full_prompt(prompt: &str, across: i32, shape: Shape) -> String {
     let detail = match across {
-        ..60 => "a bold simple design of a few large pieces of glass",
-        60..140 => "a design of medium detail, clear shapes in pieces of glass of several sizes",
-        _ => "a detailed design of many pieces of glass",
+        ..60 => "a bold simple design of a few large shapes",
+        60..140 => "a design of medium detail, clear shapes of several sizes",
+        _ => "a detailed design of many shapes",
     };
     format!(
-        "flat stained glass panel of {}, seen from directly in front, not from below or at an angle; {detail}; the glass fills and fits the whole canvas edge to edge in the shape of {}, no wall, frame or background around it; the subject in the centre; even, bright light from behind; clear colour contrast between neighbouring pieces, with distinct dark lead lines between them",
+        "flat picture of {}, seen from directly in front, not from below or at an angle; {detail}; the picture fills and fits the whole canvas edge to edge in the shape of {}, no wall, frame or background around it; the subject in the centre; even light; flat areas of clear colour with strong contrast between neighbouring shapes and distinct dark outlines",
         prompt.trim(),
         shape.words()
     )
 }
 
-/// A picture a window is drawn from: the image as saved (`png`), the
+/// A picture a face is drawn from: the image as saved (`png`), the
 /// image's pixels (filled by whoever can read PNG, the editor; empty until
-/// then, and a window then has no picture), the window's size in cells it
-/// was made for, the image's size in those cells (covering the window,
+/// then, and a face then has no picture), the face's size in cells it
+/// was made for, the image's size in those cells (covering the face,
 /// see [`Source::covering`]), and the prompt and seed it was generated from
 /// (`None` for an image from a file).
 pub struct Source {
@@ -150,7 +155,7 @@ pub struct Source {
     /// across found for each shape (see [`least_across`])
     likeness: Mutex<Vec<([i32; 2], f64)>>,
     least: Mutex<Vec<(i64, i32)>>,
-    /// the proportions whose least size is being found behind the window
+    /// the proportions whose least size is being found behind the face
     /// (see [`least_behind`])
     finding: Mutex<Vec<i64>>,
 }
@@ -165,7 +170,7 @@ impl Source {
         Source::new(self.png.clone(), image, self.design, self.span, self.made_from.clone())
     }
 
-    /// Whether a window can be drawn from it: it has its pixels.
+    /// Whether a face can be drawn from it: it has its pixels.
     pub fn drawable(&self) -> bool {
         self.image.w > 0 && self.image.h > 0 && self.design[0] > 0 && self.design[1] > 0 && self.span[0] > 0 && self.span[1] > 0
     }
@@ -175,8 +180,8 @@ impl Source {
         self.light.get_or_init(|| self.image.linear())
     }
 
-    /// The span a picture of `w` by `h` pixels has for a window of
-    /// `design` cells, covering it: as large as the window both ways, and
+    /// The span a picture of `w` by `h` pixels has for a face of
+    /// `design` cells, covering it: as large as the face both ways, and
     /// in the picture's proportions.
     pub fn covering(w: usize, h: usize, design: [i32; 2]) -> [i32; 2] {
         let aspect = w as f64 / h.max(1) as f64;
@@ -198,41 +203,41 @@ impl std::fmt::Debug for Source {
     }
 }
 
-/// A form's pictorial glass: the prompt in its field, the seed the next
+/// A form's Canvas picture: the prompt in its field, the seed the next
 /// picture is generated with, and the picture it is drawn from, if any.
 #[derive(Clone, PartialEq, Debug, Default)]
-pub struct Pictorial {
+pub struct Picture {
     pub prompt: String,
     pub seed: u32,
     pub source: Option<Arc<Source>>,
 }
 
-impl Pictorial {
-    /// The picture, where a window can be drawn from it.
+impl Picture {
+    /// The picture, where a face can be drawn from it.
     pub fn drawable(&self) -> Option<&Source> {
         self.source.as_deref().filter(|s| s.drawable())
     }
 }
 
-/// What a window of a face `face` cells across and up needs of its
+/// What a face `face` cells across and up needs of its
 /// generated picture beyond what it has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Need {
     /// Nothing: the picture fits it.
     Nothing,
-    /// The window has been reshaped so far from the picture's proportions
+    /// The face has been reshaped so far from the picture's proportions
     /// that covering it crops more than [`MOST_CROPPED`] of the picture: the
-    /// picture is to be extended to the window's shape. Until it is, it is
+    /// picture is to be extended to the face's shape. Until it is, it is
     /// cropped.
     Extend,
-    /// The window is under [`SIMPLER_BELOW`] of the size the picture was
+    /// The face is under [`SIMPLER_BELOW`] of the size the picture was
     /// made for: a simpler picture is to be made for it.
     Simpler,
 }
 
-/// How a picture lies on a window: how much larger it is drawn than it was
+/// How a picture lies on a face: how much larger it is drawn than it was
 /// made for (`scale`), how much of the picture shows, in the cells it was
-/// made for (`shown`), and what the window needs.
+/// made for (`shown`), and what the face needs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     pub scale: f64,
@@ -241,7 +246,7 @@ pub struct View {
 }
 
 /// How `source` lies on a face `face` cells across and up: covering it
-/// (see [`place`]), so scaled with the window's looser side.
+/// (see [`place`]), so scaled with the face's looser side.
 pub fn view(source: &Source, face: [i32; 2]) -> View {
     let s = [source.span[0].max(1) as f64, source.span[1].max(1) as f64];
     let f = [face[0].max(1) as f64, face[1].max(1) as f64];
@@ -264,7 +269,7 @@ pub fn extended(source: &Source, face: [i32; 2]) -> [i32; 2] {
 
 /// Where the canvas's cells fall on `source`'s image: the picture covers
 /// the box of the canvas's inside cells, centred, keeping its proportions,
-/// so that it fills the window and the sides of it past the window's
+/// so that it fills the face and the sides of it past the face's
 /// proportions are cropped. Nothing is looked for in the picture: it is
 /// taken to be the glass alone (see [`full_prompt`]).
 pub fn place(source: &Source, canvas: &Canvas) -> Option<Map> {
@@ -303,14 +308,14 @@ pub fn paint(source: &Source, canvas: &Canvas, detail: i32, threads: Threads) ->
     Face { w, h, regions, slants }
 }
 
-/// How alike a window of a face `face` cells is to its picture, laid in
+/// How alike a face of `face` cells is to its picture, laid in
 /// cubes, 0 to 1: the picture's part that covers the face (see [`place`]),
 /// made into cells (each the mean of its pixels in linear light) and drawn
 /// back at the picture's own pixels, a cell a block of its colour, against
 /// the picture itself, by structural similarity ([`pixels::ssim`], the mean
 /// of red, green and blue as the picture's bytes show them). It is what
 /// the cells keep of the picture's shapes: a shape a few pixels across in
-/// a window whose cells are each many pixels is lost or stepped, and the
+/// a face whose cells are each many pixels is lost or stepped, and the
 /// likeness falls. Kept for each face measured.
 pub fn likeness(source: &Source, face: [i32; 2]) -> f64 {
     if let Some(&(_, l)) = source.likeness.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(f, _)| *f == face) {
@@ -347,20 +352,20 @@ pub fn likeness(source: &Source, face: [i32; 2]) -> f64 {
     l
 }
 
-/// How alike a window must be to its picture ([`likeness`]) to be built:
+/// How alike a face must be to its picture ([`likeness`]) to be built:
 /// below it a picture's shapes are lost or broken in the cells. Chosen
 /// from the eight test pictures looked at side by side at the sizes where
 /// each first keeps its shapes (brickloft-notes/pixel80, the contact
 /// sheet's "least size" row): see docs/features.md.
 pub const FAITHFUL: f64 = 0.45;
 
-/// The least size across (the face's narrower side) a window of the
+/// The least size across (the face's narrower side) a face of the
 /// proportions of `face` must be for `source` to be built faithfully: the
 /// least whose [`likeness`] is [`FAITHFUL`] or more, found by halving
 /// between [`LEAST`] and the size at which a cell is a pixel (where the
-/// window is the picture itself), taking the likeness to grow with the
+/// face is the picture itself), taking the likeness to grow with the
 /// size. Kept for each proportion asked, so that it is found again only
-/// when the picture or the window's proportions change, and not when its
+/// when the picture or the face's proportions change, and not when its
 /// Detail does.
 ///
 /// Each likeness takes 30 to 80 ms (a picture of 640 pixels), and the
@@ -425,8 +430,8 @@ pub fn least_known(source: &Source, face: [i32; 2]) -> Option<i32> {
 
 /// [`least_across`] for `face`'s proportions if it has been found, and
 /// otherwise `None`, with it found on a thread of its own, once: so that
-/// the size check never holds up a build or the window (the user,
-/// 2026-11-23: a window smaller than that is built all the same, coarser,
+/// the size check never holds up a build or the face (the user,
+/// 2026-11-23: a face smaller than that is built all the same, coarser,
 /// and a note says so once the size is known). The browser page has no
 /// threads, and finds it there and then.
 pub fn least_behind(source: &Arc<Source>, face: [i32; 2]) -> Option<i32> {
@@ -502,7 +507,7 @@ pub fn unbase64(text: &str) -> Option<Vec<u8>> {
 }
 
 /// The save's `picture` line's value for `source`: `made SEED` or `file
-/// 0`, the window's size it was made for, the picture's span, and the PNG
+/// 0`, the face's size it was made for, the picture's span, and the PNG
 /// in base64.
 pub fn line(source: &Source) -> String {
     let (kind, seed) = match &source.made_from {
@@ -563,129 +568,6 @@ mod tests {
         assert_eq!(view(&source, [20, 30]).need, Need::Simpler);
     }
 
-    /// A round window of `r` drawn from `image` (`w` pixels square).
-    fn window(r: f64, subject: super::super::Subject, image: Option<(usize, Vec<u8>)>, detail: i32) -> crate::spec::Spec {
-        use crate::glass::{Glass, Kind};
-        use crate::spec::{Form, Spec};
-        let mut spec = Spec { form: Form::Circle, points: vec![glam::DVec3::new(0.5, 0.5, r + 0.5)], radius: r, depth: 3, fill: true, plane: 1, glass: Some(Glass { kind: Kind::Stained, subject, detail, ..Glass::DEFAULT }), ..Spec::default() };
-        if let Some((w, rgb)) = image {
-            let design = crate::glass::face_box(&spec).unwrap();
-            spec.picture.source = Some(Arc::new(Source::new(Vec::new(), Image { w, h: w, rgb }, design, Source::covering(w, w, design), None)));
-        }
-        spec
-    }
-
-    /// Four flat quarters of colour parted by a black cross on the
-    /// diagonals, `half` pixels each side of them, `w` pixels square, and a
-    /// white disc at the middle a fifth of it across.
-    fn quarters(w: usize, half: i64) -> Vec<u8> {
-        let colours = [[200, 30, 40], [40, 80, 200], [240, 200, 40], [40, 160, 70]];
-        let mut rgb = Vec::new();
-        for y in 0..w {
-            for x in 0..w {
-                let (d, e) = (x as i64 - y as i64, x as i64 + y as i64 + 1 - w as i64);
-                let r = (x as f64 + 0.5 - w as f64 / 2.0).hypot(y as f64 + 0.5 - w as f64 / 2.0);
-                rgb.extend(if r < w as f64 / 10.0 { [235, 235, 225] } else if d.abs() < half || e.abs() < half { [10, 10, 10] } else { colours[(d > 0) as usize + 2 * (e > 0) as usize] });
-            }
-        }
-        rgb
-    }
-
-    /// A window with a picture is drawn from it: its glass the picture's
-    /// four colours and its black, each brick of glass its own colour (not a
-    /// palette's), the disc's round edge cut on the slant as ramps and
-    /// wedges of the colour either side; without a picture it is coloured
-    /// pieces.
-    #[test]
-    fn a_window_is_drawn_from_its_picture_cell_by_cell_with_its_diagonals_cut() {
-        use super::super::{subject_used, Subject};
-        let spec = window(40.0, Subject::Image, Some((320, quarters(320, 8))), pixels::MOST_DETAIL - 4);
-        assert_eq!(subject_used(&spec), Some(Subject::Image));
-        let built = crate::spec::build(&spec).unwrap();
-        assert_eq!(built.colours.len(), built.bricks.len());
-        let tints: std::collections::BTreeSet<[u8; 3]> = built.colours.iter().flatten().copied().collect();
-        for c in [[200, 30, 40], [40, 80, 200], [240, 200, 40], [40, 160, 70]] {
-            assert!(tints.iter().any(|t| (0..3).all(|k| (t[k] as i32 - c[k] as i32).abs() <= 2)), "{c:?} not among {} colours", tints.len());
-        }
-        // (wedges of glass: sloped bricks with a colour of their own)
-        let wedges = built.bricks.iter().zip(&built.colours).filter(|(b, t)| t.is_some() && b.mask != crate::shapes::CUBE).count();
-        assert!(wedges >= 10, "{wedges} wedges of glass");
-        assert_eq!(subject_used(&window(40.0, Subject::Generated, None, 16)), Some(Subject::Geometric));
-    }
-
-    /// The wedges of glass a build has: sloped bricks with a colour of their own.
-    fn wedges(spec: &crate::spec::Spec) -> usize {
-        let built = crate::spec::build(spec).unwrap();
-        built.bricks.iter().zip(&built.colours).filter(|(b, t)| t.is_some() && b.mask != crate::shapes::CUBE).count()
-    }
-
-    /// The user, 2026-11-23, of a window drawn from a picture in the
-    /// editor: "It only uses cubes". A round or arched window is cut at
-    /// every Depth (one of 1 or 2 is built three slices through), but a
-    /// glass box's faces were never cut. A box's face is now cut as a flat
-    /// window is, and where its wall is two slices of glass with none free
-    /// beside them, a slant's sides are one slice each.
-    #[test]
-    fn a_window_of_any_depth_and_a_glass_box_are_cut_on_the_slant() {
-        use super::super::{Glass, Kind, Subject};
-        use crate::spec::{Form, Spec};
-        for depth in [1, 2, 3, 4] {
-            let mut spec = window(40.0, Subject::Image, Some((320, quarters(320, 8))), 16);
-            spec.depth = depth;
-            assert!(wedges(&spec) >= 10, "depth {depth}: {} wedges", wedges(&spec));
-        }
-        let mut cube = Spec { form: Form::Cube, points: vec![glam::DVec3::new(0.5, 0.5, 40.5)], radius: 40.0, glass: Some(Glass { kind: Kind::Stained, subject: Subject::Image, ..Glass::DEFAULT }), ..Spec::default() };
-        let design = crate::glass::face_box(&cube).unwrap();
-        cube.picture.source = Some(Arc::new(Source::new(Vec::new(), Image { w: 320, h: 320, rgb: quarters(320, 8) }, design, Source::covering(320, 320, design), None)));
-        assert_eq!(super::super::subject_used(&cube), Some(Subject::Image));
-        assert!(wedges(&cube) >= 10, "a glass box: {} wedges", wedges(&cube));
-    }
-
-    /// A picture too fine for its window is built all the same, coarser
-    /// (the user, 2026-11-23: "Why not let lower microbricks across load
-    /// the picture regardless and just load it at reduced resolution"):
-    /// under the least size across its likeness asks for, the window is
-    /// drawn from the picture, its Subject kept, and the notice says the
-    /// issue, what it means and what to set for the full picture, once the
-    /// size has been found behind the window; at that size there is none.
-    /// A picture of large flat shapes needs a smaller window than one of
-    /// fine stripes.
-    #[test]
-    fn a_window_too_small_for_its_picture_is_built_coarser_with_a_notice_saying_what_to_set() {
-        use super::super::{picture_needs, picture_notice, settle, subject_used, Subject};
-        let fine: Vec<u8> = (0..320 * 320).flat_map(|i| if (i % 320 / 3 + i / 320 / 3) % 2 == 0 { [250, 240, 230] } else { [20, 30, 120] }).collect();
-        let source = Source::new(Vec::new(), Image { w: 320, h: 320, rgb: fine.clone() }, [40, 40], [40, 40], None);
-        let bold = Source::new(Vec::new(), Image { w: 320, h: 320, rgb: quarters(320, 8) }, [40, 40], [40, 40], None);
-        let (need_fine, need_bold) = (least_across(&source, [40, 40], Threads::forced(3)), least_across(&bold, [40, 40], Threads::ONE));
-        // (the same size however many threads measure ahead)
-        let again = Source::new(Vec::new(), source.image.clone(), [40, 40], [40, 40], None);
-        assert_eq!(least_across(&again, [40, 40], Threads::ONE), need_fine);
-        assert!(need_bold < need_fine, "bold shapes need {need_bold}, fine stripes {need_fine}");
-        assert!(likeness(&source, [need_fine, need_fine]) >= FAITHFUL && likeness(&source, [need_fine - 1, need_fine - 1]) < FAITHFUL);
-        let mut small = window(30.0, Subject::Image, Some((320, fine.clone())), 16);
-        assert_eq!(settle(&mut small), None);
-        assert_eq!((small.glass.unwrap().subject, subject_used(&small)), (Subject::Image, Some(Subject::Image)));
-        // (the size is found behind the window: until it is, no notice and nothing held up)
-        let mut needs = picture_needs(&small);
-        for _ in 0..2000 {
-            if needs.is_some() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            needs = picture_needs(&small);
-        }
-        assert_eq!(needs, Some(need_fine));
-        let note = picture_notice(&small).expect("a notice");
-        assert!(note.starts_with("This window is 61 across; the picture keeps all its shapes from ") && note.contains("so finer shapes and lines merge") && note.contains("Set Radius to") && note.ends_with("for the full picture."), "{note}");
-        // (the window is drawn from its picture: each brick of glass its own colour)
-        assert!(crate::spec::build(&small).unwrap().colours.iter().flatten().count() > 0);
-        // (the radius the notice gives is large enough)
-        let r: f64 = note.split("Set Radius to ").nth(1).and_then(|r| r.split(" or more").next()).and_then(|r| r.parse().ok()).unwrap();
-        let grown = window(r, Subject::Image, Some((320, fine)), 16);
-        let _ = least_across(grown.picture.source.as_ref().unwrap(), super::super::face_box(&grown).unwrap(), Threads::ONE);
-        assert_eq!(picture_notice(&grown), None);
-    }
-
     #[test]
     fn a_picture_line_reads_back_as_it_was_written() {
         let source = Source::new(vec![1, 2, 3, 250], Image::default(), [30, 44], [42, 62], Some(("a peacock".into(), 77)));
@@ -698,11 +580,12 @@ mod tests {
 
     /// The generator's guidance holds every part the user asked for.
     #[test]
-    fn the_prompt_asks_for_a_flat_front_view_filling_the_window_lit_evenly_with_clear_lead() {
+    fn the_prompt_asks_for_a_flat_front_view_filling_the_face_lit_evenly_with_clear_outlines() {
         let p = full_prompt(" a peacock ", 100, Shape::Round);
-        for part in ["a peacock,", "directly in front", "not from below or at an angle", "edge to edge", "a round window", "centre", "even, bright light from behind", "contrast", "dark lead lines"] {
+        for part in ["a peacock,", "directly in front", "not from below or at an angle", "edge to edge", "a circle", "centre", "even light", "contrast", "dark outlines"] {
             assert!(p.contains(part), "{part:?} missing from {p:?}");
         }
+        assert!(!p.contains("glass"), "a Canvas is any bricks, not glass alone: {p:?}");
         assert!(full_prompt("x", 40, Shape::Arched).contains("bold"));
     }
 }

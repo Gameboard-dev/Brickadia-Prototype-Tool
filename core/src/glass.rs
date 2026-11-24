@@ -80,7 +80,7 @@ use crate::shapes::{least_unshared, CellBrick, CUBE};
 use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
 pub use cathedral::{Window, WINDOWS};
-pub use stained::{Direction, Family, Kind, Pattern, Subject, DIRECTIONS, FAMILIES, KINDS, PATTERNS, PICTURE_FROM, SUBJECTS};
+pub use stained::{Direction, Kind, Pattern, Subject, DIRECTIONS, KINDS, PATTERNS, PICTURE_FROM, SUBJECTS};
 
 mod settings;
 pub use settings::{Glass, GlassTable};
@@ -165,10 +165,10 @@ const MOST_FACE_CELLS: usize = 81;
 /// the frame is the ground, the first colour, and the glass the second.
 pub const FRAME: u8 = 0;
 pub const PANE: u8 = 1;
-/// The colour number of a stained window's glass drawn from a picture:
-/// each brick of it is its own colour (`spec::Built::tints`), and the
-/// form's colour of this number gives only how clear the glass is (its
-/// alpha), one setting for the whole picture.
+/// The colour number of a Canvas's picture, laid as a stained face (see
+/// [`crate::canvas`]): each brick of it is its own colour
+/// (`spec::Built::colours`), and how clear it is is the Canvas's
+/// Transparency, given where it is coloured (`canvas::alpha`).
 pub const TINTED: u8 = 1;
 
 impl Glass {
@@ -467,71 +467,24 @@ fn lay(spec: &Spec, solid: &Solid, threads: Threads) -> Option<Laid> {
 /// or coloured pieces; `None` for plain glass. Chosen from the form alone,
 /// by [`subject_for`], so that the panel's [`settle`] and the build agree;
 /// with how many microbricks across the face is (0 where it has no flat
-/// face), which a rose's rings are chosen by.
+/// face), which a rose's rings are chosen by. A Canvas's face is drawn
+/// from its picture at any size (see [`crate::canvas`]), and its subject
+/// is not asked.
 fn face(spec: &Spec, solid: &Solid) -> Option<(Subject, i32)> {
     let glass = spec.glass.filter(Glass::stained)?;
     let across = across(spec, Some(solid));
-    Some((subject_of(spec, glass, across), across.unwrap_or(0)))
-}
-
-/// [`subject_for`], with a subject drawn from a picture (Generated or
-/// Image) drawn wherever the form has a flat face and a picture to draw
-/// it from, at any size: a face smaller than the picture keeps all its
-/// shapes at ([`picture_needs`]) is drawn coarser, and [`picture_notice`]
-/// says so (the user, 2026-11-23: "Why not let lower microbricks across
-/// load the picture regardless and just load it at reduced resolution").
-/// Without a picture it is coloured pieces, which the panel says (no
-/// setting is changed: the picture is still to come).
-fn subject_of(spec: &Spec, glass: Glass, across: Option<i32>) -> Subject {
-    if glass.subject.from_picture() {
-        return if across.is_some() && spec.picture.drawable().is_some() { glass.subject } else { Subject::Geometric };
+    if spec.canvas.is_some() {
+        return across.map(|a| (Subject::Geometric, a));
     }
-    subject_for(glass, across)
+    Some((subject_for(glass, across), across.unwrap_or(0)))
 }
 
-/// The least size across a stained form's face keeps all of its picture's
-/// shapes at (see [`pictorial::least_across`]), at the face's own
-/// proportions, where it is known; `None` where it has no picture or no
-/// flat face, or while it is being found on a thread of its own
-/// ([`pictorial::least_behind`]), so that asking never holds up a build.
-pub fn picture_needs(spec: &Spec) -> Option<i32> {
-    pictorial::least_behind(spec.picture.source.as_ref().filter(|s| s.drawable())?, face_box(spec)?)
-}
-
-/// What a stained window drawn from a picture smaller than the picture
-/// keeps all its shapes at says, in the three parts the user asked of a
-/// note (2026-11-19 and 2026-11-23): the issue, what it means, and the
-/// control and value that give the full picture. `None` where the window
-/// is that large, has no picture, or the size is still being found (see
-/// [`picture_needs`]). Nothing is set: the window is drawn from its
-/// picture all the same, coarser.
-pub fn picture_notice(spec: &Spec) -> Option<String> {
-    spec.glass.filter(|g| g.stained() && g.subject.from_picture())?;
-    let across = across(spec, None)?;
-    let need = picture_needs(spec)?;
-    if across >= need {
-        return None;
-    }
-    let set = grown_to(spec, need, |x| x >= need).unwrap_or_else(|| "Make the window larger".to_string());
-    Some(format!("This window is {across} across; the picture keeps all its shapes from {need} across, so finer shapes and lines merge. {set} for the full picture."))
-}
-
-/// The outline of a stained form's flat face, as the generator is asked to
-/// fill it (see [`pictorial::full_prompt`]).
-pub fn picture_shape(spec: &Spec) -> pictorial::Shape {
-    match spec.form {
-        Form::Circle => pictorial::Shape::Round,
-        Form::Arch(_) => pictorial::Shape::Arched,
-        _ => pictorial::Shape::Rectangular,
-    }
-}
-
-/// The box of a stained form's flat face, in cells across and up, as a
-/// picture is laid on it (see [`pictorial::view`]); `None` where it has no
-/// flat face. A round window's and an arched window's are the box of
-/// their outline less the cell of room `spec::planar` leaves on each side;
-/// a box's, its face with the most room (one window: the face across its
-/// shortest length), inside its walls.
+/// The box of a glazed form's flat face, in cells across and up, as a
+/// Canvas's picture is laid on it (see `canvas::picture::view`); `None`
+/// where it has no flat face. A round window's and an arched window's are
+/// the box of their outline less the cell of room `spec::planar` leaves on
+/// each side; a box's, its face with the most room (one window: the face
+/// across its shortest length), inside its walls.
 pub fn face_box(spec: &Spec) -> Option<[i32; 2]> {
     match spec.form {
         Form::Cube => {
@@ -551,15 +504,6 @@ pub fn face_box(spec: &Spec) -> Option<[i32; 2]> {
         },
         _ => None,
     }
-}
-
-/// How a stained form's picture lies on its face (see
-/// [`pictorial::view`]), for the panel and MCP to say what it needs:
-/// `None` for a form not drawn from a picture or with none yet.
-pub fn picture_view(spec: &Spec) -> Option<pictorial::View> {
-    let glass = spec.glass.filter(|g| g.stained() && g.subject.from_picture())?;
-    let _ = glass;
-    Some(pictorial::view(spec.picture.drawable()?, face_box(spec)?))
 }
 
 /// The subject a stained form is drawn in, from what is asked and how many
@@ -587,7 +531,7 @@ fn subject_for(glass: Glass, across: Option<i32>) -> Subject {
 /// face's opening inside its walls, the most a face of it has room for.
 ///
 /// `solid` is the form's, where the caller has it, and is made otherwise.
-fn across(spec: &Spec, solid: Option<&Solid>) -> Option<i32> {
+pub(crate) fn across(spec: &Spec, solid: Option<&Solid>) -> Option<i32> {
     match spec.form {
         Form::Cube => {
             let spec = spec.snapped();
@@ -675,7 +619,7 @@ pub fn stained_start(spec: &Spec, glass: Glass) -> Glass {
 /// stained.
 pub fn subject_used(spec: &Spec) -> Option<Subject> {
     let glass = spec.glass.filter(|g| g.stained() && glazed(spec))?.clamped();
-    Some(subject_of(spec, glass, across(spec, None)))
+    Some(subject_for(glass, across(spec, None)))
 }
 
 /// The outline a glazed form's picture is drawn on, for its rose.
@@ -688,19 +632,10 @@ fn outline_of(spec: &Spec) -> stained::Outline {
     }
 }
 
-/// The rose a Floral stained form is built with, at its size: its layout
-/// (see [`rose::layout`]); `None` where no rose is drawn. On a box, the
-/// largest face's.
-pub fn rose_used(spec: &Spec) -> Option<rose::Layout> {
-    let glass = spec.glass?.clamped();
-    let size = across(spec, None)?;
-    (subject_used(spec)? == Subject::Floral).then(|| rose::layout(stained::rose_reach(outline_of(spec), size, glass.lead, glass.border)))
-}
-
 /// What a stained form's picture leaves out at its size, and from what
-/// size it has it all; `None` where it is drawn whole. A rose has fewer
-/// rings and spokes than its preset on a smaller window (see [`rose`]), and
-/// a grisaille no scroll of foliage on a small round window (see
+/// size it has it all; `None` where it is drawn whole. A cathedral rose
+/// leaves out its smallest details on a smaller window (see
+/// [`cathedral`]), and a grisaille no scroll of foliage on a small round window (see
 /// [`grisaille`]): not a fallback, since what was chosen is built as far as
 /// the window has room, but said all the same, as the user asked of
 /// "simpler layouts" below the smallest sizes (2026-11-20).
@@ -726,15 +661,7 @@ pub fn detail_note(spec: &Spec) -> Option<String> {
         let from = (size..size + 4000).find(|&s| grisaille::has_scroll(outline, s, glass.lead, glass.piece))?;
         return Some(format!("The grisaille has no room for its scroll of foliage here, only its quarries, its boss and its fillet: {face} {size} microbricks across. It has its scroll from {from} across."));
     }
-    let laid = rose_used(spec)?;
-    let full = rose::full_from();
-    let measured = rose::SPOKES;
-    if laid.spokes() == measured {
-        return None;
-    }
-    let list = |v: &[u32]| v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
-    let whole = (size..size + 4000).find(|&s| stained::rose_reach(outline, s, glass.lead, glass.border) >= full as f64).unwrap_or(size);
-    Some(format!("The Floral rose has rings of {} compartments here, where it was measured with {}: {face} {size} microbricks across, and a compartment needs {} round its inner edge. It has them all from {whole} across.", list(&laid.spokes()), list(&measured), rose::LEAST_ARC))
+    None
 }
 
 /// What a cathedral rose leaves out at the size `s` across its window,
@@ -805,7 +732,7 @@ pub fn detail_more(spec: &Spec) -> Option<String> {
 /// value is found by measuring the face at it with [`across`], the measure
 /// the note was decided on, so that the value given does take the note
 /// away. `None` where the form cannot be built that large.
-fn grown_to(spec: &Spec, from: i32, ok: impl Fn(i32) -> bool) -> Option<String> {
+pub(crate) fn grown_to(spec: &Spec, from: i32, ok: impl Fn(i32) -> bool) -> Option<String> {
     let most = crate::spec::MAX_SPAN / 2.0;
     match spec.form {
         Form::Circle => {
@@ -921,24 +848,12 @@ fn settle_each(spec: &mut Spec, notes: &mut Vec<String>) {
         notes.push("Diagonal stripes are for a flat window: on a curve they would cross every ramp of its gentle slopes. This band is striped along its curve: Direction is set to Along.".to_string());
         return;
     }
-    if !glass.stained() || !(stained::PICTURES.contains(&glass.subject) || glass.subject.from_picture()) {
+    if !glass.stained() || !stained::PICTURES.contains(&glass.subject) {
         return;
     }
     let asked = SUBJECTS.iter().find(|s| s.0 == glass.subject).map_or("", |s| s.1);
-    // (a generated picture or one from a file is drawn at any size once it has a picture, coarser on a window
-    // smaller than the picture keeps all its shapes at, which `picture_notice` says and nothing is set for (the
-    // user, 2026-11-23); before it has one, 20 each way for one to be generated; said in the three parts the user
-    // asked of a note: the issue, what it means, and the control and value to set)
-    let has_picture = glass.subject.from_picture() && spec.picture.drawable().is_some();
-    let least = if glass.subject.from_picture() { pictorial::LEAST } else { PICTURE_FROM };
     let note = match across(spec, None) {
-        Some(_) if has_picture => return,
-        Some(a) if a >= least => return,
-        Some(a) if glass.subject.from_picture() => {
-            let name = if glass.subject == Subject::Generated { "Generated" } else { "From image" };
-            let set = grown_to(spec, least, |x| x >= least).unwrap_or_else(|| "Make the window larger".to_string());
-            format!("A picture needs the window {least} or more across; it is {a}, too small for any picture to read, so it is built as coloured pieces and Subject is set to Geometric. {set}, then set Subject to {name} again.")
-        }
+        Some(a) if a >= PICTURE_FROM => return,
         Some(a) => format!("A {asked} picture needs a face at least {PICTURE_FROM} microbricks across, and this one is {a}, so its glass is coloured pieces: Subject is set to Geometric."),
         None => {
             let why = match spec.form {
@@ -1501,10 +1416,6 @@ mod flower;
 pub mod grisaille;
 pub mod hue;
 pub mod palette;
-pub mod pictorial;
-pub mod pixels;
-pub mod rose;
-pub mod slants;
 pub mod stained;
 mod tiling;
 

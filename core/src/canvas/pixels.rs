@@ -40,7 +40,7 @@
 //! are near and two greens far. A difference of 0.02 is about the least
 //! the eye tells apart side by side.
 
-use super::stained::Canvas;
+use crate::glass::stained::Canvas;
 use crate::par::Threads;
 use std::sync::OnceLock;
 
@@ -216,7 +216,7 @@ pub fn cells(lin: &[[f32; 3]], w: usize, h: usize, map: Map, canvas: &Canvas) ->
         .collect()
 }
 
-/// The pieces of a face: which piece each cell is in ([`super::stained::OUTSIDE`]
+/// The pieces of a face: which piece each cell is in ([`crate::glass::stained::OUTSIDE`]
 /// outside the face), and each piece's colour in linear light (the mean of
 /// its cells) and in Oklab.
 #[derive(Clone, Debug, Default)]
@@ -315,7 +315,7 @@ pub fn regions(w: usize, h: usize, inside: &[bool], light: &[[f32; 3]], within: 
         sum[a] = std::array::from_fn(|k| sum[a][k] + sum[b][k]);
         (low[a], high[a]) = (lo, hi);
     }
-    let mut of = vec![super::stained::OUTSIDE; n];
+    let mut of = vec![crate::glass::stained::OUTSIDE; n];
     let mut number = vec![u32::MAX; n];
     let (mut out_light, mut out_lab) = (Vec::new(), Vec::new());
     for i in 0..n {

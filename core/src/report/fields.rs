@@ -487,6 +487,24 @@ impl Setting for Stones {
     }
 }
 
+/// A Canvas: its Detail and its Transparency, its table's, in the table's
+/// order (see `crate::canvas::settings`); what is left out is as a Canvas
+/// starts. The picture is lines of its own (`prompt`, `made`, `picture`).
+impl Setting for crate::canvas::Canvas {
+    const KEY: &'static str = "canvas";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<crate::canvas::Canvas, ReadError> {
+        Ok(crate::canvas::Canvas::DEFAULT)
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        self.visit(v)
+    }
+    fn finish(self, _: usize) -> Result<crate::canvas::Canvas, ReadError> {
+        // (from a save, which may be anyone's: kept to what the sliders allow)
+        Ok(self.clamped())
+    }
+}
+
 /// Glass: how wide and how tall its panes are, how wide its posts and its
 /// rails, how many corners a dome's panes have at most, how its frame is
 /// built (`blocks` or `poles`), and whether a glass box has a solid floor
