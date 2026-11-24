@@ -915,6 +915,7 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
     // (for the way down across level ground, below: which search reached each cell, and from where; made when first wanted)
     let mut level_way: Option<(Vec<u32>, Vec<u32>)> = None;
     let mut searches = 0u32;
+    let mut basins: Vec<(f64, usize, Vec<usize>)> = Vec::new();
     for start in 0..cells {
         if !under(start) || basin_of[start] != u32::MAX {
             continue;
@@ -938,8 +939,17 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         if !basin.iter().any(|c| outlined(*c)) {
             continue;
         }
-        // its rim's lowest point, as the flood found it, and the ground on the basin's side of it
-        let spill_at =basin.iter().map(|c| fill[*c]).fold(f64::NEG_INFINITY, f64::max);
+        // its rim's lowest point, as the flood found it
+        basins.push((basin.iter().map(|c| fill[*c]).fold(f64::NEG_INFINITY, f64::max), start, basin));
+    }
+    // (The lowest spilling first, so that a fall from a higher basin that runs down into a lower one finds that one's water there and
+    // ends in it (see the way down, below). On a patch 12 by 12, seed 1, the pool reaches past the outline and drains low, and the river
+    // spills back into it: the river's fall ran on down through the pool's water to its floor, laid as a stream six cells under the
+    // pool's top, and was counted a waterfall from no table. Taken in the table's order, a lower basin after the higher one would be
+    // dry where the fall comes down into it, and its water laid round the fall in the same way.)
+    basins.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    for (spill_at, start, basin) in basins {
+        // the ground on the basin's side of its rim
         let inside = |c: usize| !fill[c].is_nan() && fill[c] >= spill_at - 1e-6;
         // The lip: a cell beside the basin whose own height is the spill
         // height (the flood reached it from outside, and the basin over
@@ -1182,6 +1192,10 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
                 at = found;
                 continue;
             };
+            // (and ends where it comes to water, a lower basin's laid before it: it falls into that water, white where it lands)
+            if made.flags[next] & WET != 0 {
+                break;
+            }
             path.push(next);
             at = next;
             if path.len() > 4 * (n[0] + n[1]) {

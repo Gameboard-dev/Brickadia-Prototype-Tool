@@ -1264,10 +1264,10 @@ fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_s
         }
     }
     // a patch with no room for a fall is given touches all the same, and is said to have none; one that is no lawn at all is given nothing
-    // (4 by 4, 12 across with its reach: on 12 by 12 and 8 by 8, since the river's way is found over the terrain (terrain88), the pool, too
-    // large for the patch, reaches past the outline and drains low, and the river's water steps down into it six cells, which counts as a
-    // fall: water falling, though from no table. Noted in brickloft-notes/terrain91/handoff.md as still to look at.)
-    let tiny = land::compose(&plain(4.0, 4.0), 1, None).unwrap();
+    // (On 12 by 12 the pool, too large for the patch, reaches past the outline and drains low, and the river spills back into it. Its fall
+    // ran on down the pool's hollow to the floor before the pool's water was laid round it, six cells under it, and was counted a fall from
+    // no table, until the lowest basins were filled first and a fall ends at the water it comes to (`water::spill`, terrain95).)
+    let tiny = land::compose(&plain(12.0, 12.0), 1, None).unwrap();
     assert!(tiny.fall.is_none() && !tiny.pulls.is_empty(), "a fall of {:?} after {} tries, {} touches: {:?}", tiny.fall, tiny.tries + 1, tiny.pulls.len(), &tiny.pulls[..tiny.pulls.len().min(6)]);
     // (A patch 20 across, 28 with its reach to each side, is the least that has one where the ground keeps its height to the outline.
     // Where it slopes down there at one in two, it is a patch 40 across: at 32 one seed in six has a fall, and at 28 none, since the table must stand a bank's width in from the outline, see `land::laid_out`.
@@ -2057,28 +2057,32 @@ fn the_other_climates_plant_what_they_did_before_the_jungle() {
     // as wide: seeds 1 and 2, whose water ran down the bank, plant round the wider water; seed 3's falls off a sheer stretch and is the same)
     // (and on 2026-11-23 (land83), when water no pond or river inside fed stopped standing on the bank, the Trees, Bushes, Flowers and Fungi
     // sliders became each its share of what 100 plants, and every tree's height came to be between Tree height's least and most)
+    // (and on 2026-11-24 (terrain91 and terrain95), when the terrain came from noise with its hollows half filled and breached and its
+    // lowlands sloping, bushes, flowers and the understorey came to be drawn only where a plant may stand, a reed in the water came to
+    // stand only within three cells of dry ground, and a fall from one basin came to end at a lower basin's water: the ground under
+    // every landscape moved, and with it every planting on it)
     let were: [(land::Climate, u64, u64); 21] = [
-        (land::Climate::Temperate, 1, 0xc9d7d84ae4fb68c5),
-        (land::Climate::Autumn, 1, 0xc9d7d84ae4fb68c5),
-        (land::Climate::Desert, 1, 0xf7163cb9cace739d),
-        (land::Climate::Dry, 1, 0xc9d7d84ae4fb68c5),
-        (land::Climate::Meadow, 1, 0xc9d7d84ae4fb68c5),
-        (land::Climate::Mediterranean, 1, 0xf077c1ea87ff765),
-        (land::Climate::Winter, 1, 0xc9d7d84ae4fb68c5),
-        (land::Climate::Temperate, 2, 0x5f76a7318a0262bd),
-        (land::Climate::Autumn, 2, 0x864fbe9825e30002),
-        (land::Climate::Desert, 2, 0xd7c1bdd3e1aa6cf5),
-        (land::Climate::Dry, 2, 0x5f76a7318a0262bd),
-        (land::Climate::Meadow, 2, 0x5f76a7318a0262bd),
-        (land::Climate::Mediterranean, 2, 0x56a62041363d60e),
-        (land::Climate::Winter, 2, 0x5f76a7318a0262bd),
-        (land::Climate::Temperate, 3, 0x763441e5aab92b3a),
-        (land::Climate::Autumn, 3, 0x763441e5aab92b3a),
-        (land::Climate::Desert, 3, 0x4ee425ddb0c6d441),
-        (land::Climate::Dry, 3, 0x763441e5aab92b3a),
-        (land::Climate::Meadow, 3, 0x763441e5aab92b3a),
-        (land::Climate::Mediterranean, 3, 0x4692cfbe667e0dd9),
-        (land::Climate::Winter, 3, 0x763441e5aab92b3a),
+        (land::Climate::Temperate, 1, 0x9faef68c5bdab7b9),
+        (land::Climate::Autumn, 1, 0xb0adab02ff70a13a),
+        (land::Climate::Desert, 1, 0xe5418ed8dca27010),
+        (land::Climate::Dry, 1, 0x9faef68c5bdab7b9),
+        (land::Climate::Meadow, 1, 0x9faef68c5bdab7b9),
+        (land::Climate::Mediterranean, 1, 0xef89bc10724e49c0),
+        (land::Climate::Winter, 1, 0x9faef68c5bdab7b9),
+        (land::Climate::Temperate, 2, 0xfbeea013d85c944d),
+        (land::Climate::Autumn, 2, 0xb978bbef99041e64),
+        (land::Climate::Desert, 2, 0xab7226d09cc73ba1),
+        (land::Climate::Dry, 2, 0xfbeea013d85c944d),
+        (land::Climate::Meadow, 2, 0xfbeea013d85c944d),
+        (land::Climate::Mediterranean, 2, 0x951bcb37daf73f92),
+        (land::Climate::Winter, 2, 0xfbeea013d85c944d),
+        (land::Climate::Temperate, 3, 0xd1c80b04c2e3cb61),
+        (land::Climate::Autumn, 3, 0x448d744a09bb2066),
+        (land::Climate::Desert, 3, 0x1c1598f2a934243a),
+        (land::Climate::Dry, 3, 0xd1c80b04c2e3cb61),
+        (land::Climate::Meadow, 3, 0xd1c80b04c2e3cb61),
+        (land::Climate::Mediterranean, 3, 0xbc0a0dfe4aab0be6),
+        (land::Climate::Winter, 3, 0xd1c80b04c2e3cb61),
     ];
     let mut got = Vec::new();
     for seed in 1..=3u64 {
