@@ -9,7 +9,7 @@
 //! round it has moved: the border's pieces come from the shared
 //! [`bordered`], whose groups are coloured here as the old border was
 //! (ruby and blue in turn, gold at a box's corners). It keeps its own
-//! colours, so it takes no Period. Its ground is cut in scattered pieces
+//! colours, so Colours doesn't change it. Its ground is cut in scattered pieces
 //! and no longer in squares (the user, 2026-11-23; see [`cut`]); a test
 //! pins it brick for brick (`tests_stained::the_rose_is_built_as_before`).
 

@@ -330,7 +330,7 @@ pub struct Built {
     /// ramps it was joined from were (`editor/src/paint.rs`).
     pub seams: Vec<(u32, i32)>,
     /// For a glazed form, what each brick's colour follows, where a change
-    /// of colour alone (Period, Colours) leaves every brick where it is (see
+    /// of colour alone (Colours, Transparency) leaves every brick where it is (see
     /// [`crate::glass::hue`]): to recolour it by, [`Built::recoloured`].
     /// `None` for every other build, which is built again for any change.
     pub tints: Option<std::sync::Arc<crate::glass::hue::Tints>>,

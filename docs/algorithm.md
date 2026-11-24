@@ -6769,7 +6769,7 @@ What the map holds depends on the face.
 | The face | The map |
 |---|---|
 | a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's outline, a box's face | the Floral picture, a rose window, or for Any the rose or coloured pieces as the seed chooses |
-| a smaller flat face, or Geometric asked | coloured pieces: a round window's rings and spokes about a boss, each ring in two colours in turn; a box's square quarries; a grid of quarries in an arched window or an outline, coloured as their own mirror image |
+| a smaller flat face, or Geometric asked | coloured pieces: a box's square quarries; a grid of quarries in a round or arched window, a ring or an outline, coloured as their own mirror image |
 | a band: a greenhouse's roof, a spline's | stripes along the curve (ribs a piece apart along the depth, lead across the curve only at the feet) or across it (purlins a piece apart round the curve, ribs only at the two ends); or random pieces three times as long round the curve as along the depth, so that the colour changes mostly along the straight depth |
 | a sphere or a dome | the plain geodesic panes, each one colour |
 
@@ -6879,16 +6879,16 @@ lead of one cell a lattice of 6 to 8 is a quarter to a third lead, so
 the dark share is kept. A round window under about 54 across has no room
 for the scroll, and the note says so.
 
-*Colours* come from the **Period** (`palette::Period`): each colour
-family's share of the glass as measured on photographed windows of the
-period (report 4.4), the 13th century over half blue and red, the 15th
-over half white and yellow, grisaille nine tenths white. A picture's parts
+*Colours* come from shares (`palette`): each colour family's share of
+the glass as measured on photographed windows (report 4.4); a grisaille
+is nine tenths white, and a Cathedral rose is led by deep blue and
+violet. A picture's parts
 are coloured largest first, each in the family furthest below its share
 so far among those no part beside it has, unless that family has room
-for less than three quarters of it (`palette::colour_groups`); random
-pieces draw a family in its shares. **Mixed**, the start, is the colouring
-of before the periods, so that stained glass saved before them is built
-as it was (`stained_glass_of_before_is_unchanged` pins it).
+for less than three quarters of it (`palette::colour_groups`). Random
+pieces are drawn from the first Colours of the set. A Period setting once
+chose among the 13th, 14th and 15th centuries' shares; it was cut on
+2026-11-24 at the user's request.
 
 *The cut* is the report's rule for a mosaic (5.1): points thrown as darts
 about 6 cells apart across the drawing and twice that along it (from the

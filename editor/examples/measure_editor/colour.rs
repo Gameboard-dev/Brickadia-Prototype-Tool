@@ -3,7 +3,7 @@
 //! and MCP call, and whether the form was built again for it.
 
 use brickloft_core::curves::ArchType;
-use brickloft_core::glass::{Glass, Kind, Pattern, Period, Subject};
+use brickloft_core::glass::{Glass, Kind, Pattern, Subject};
 use brickloft_core::spec::{Form, Spec};
 use brickloft_core::DVec3;
 use brickloft_editor::paint::{palette, Mode, Paint};
@@ -55,7 +55,6 @@ pub fn timing_a_colour_change() {
         state.refresh(|| 0.0);
         let bricks = state.built.bricks.len();
         let what = format!("{name}, {subject:?} {pattern:?}");
-        say(&format!("{what}: Period to 13th century"), timed(&mut state, |s| s.spec.glass.as_mut().unwrap().period = Period::Thirteenth), bricks);
         say(&format!("{what}: Colours 6 to 4"), timed(&mut state, |s| s.spec.glass.as_mut().unwrap().colours = 4), bricks);
         say(&format!("{what}: Transparency 5 to 8"), timed(&mut state, |s| s.spec.glass.as_mut().unwrap().transparency = 8), bricks);
         say(&format!("{what}: a colour of the Paint"), timed(&mut state, |s| s.paint.colours[2] = [200, 40, 40, 102]), bricks);
