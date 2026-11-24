@@ -199,11 +199,14 @@ impl Map {
 
 /// Each cell of `canvas` inside its face as the picture `lin` (`w` by `h`,
 /// linear light) shows it through `map`: the mean of the pixels it covers
-/// in linear light ([`area_mean`]). Cells outside the face are black.
+/// in linear light ([`area_mean`]), or, where a straight edge of the
+/// picture along the grid crosses it, the colour of the side covering more
+/// of it ([`straight_edge`]). Cells outside the face are black.
 ///
 /// A cell smaller than a pixel is that pixel's colour: a window larger
 /// than its picture repeats the picture's pixels and invents nothing.
 pub fn cells(lin: &[[f32; 3]], w: usize, h: usize, map: Map, canvas: &Canvas) -> Vec<[f32; 3]> {
+    let middle = [w as f64 / 2.0, h as f64 / 2.0];
     (0..canvas.w * canvas.h)
         .map(|i| {
             if !canvas.inside[i] {
@@ -211,9 +214,115 @@ pub fn cells(lin: &[[f32; 3]], w: usize, h: usize, map: Map, canvas: &Canvas) ->
             }
             let (x, y) = ((i % canvas.w) as f64, (i / canvas.w) as f64);
             let (a, b) = (map.pixel(x, y + 1.0), map.pixel(x + 1.0, y));
-            area_mean(lin, w, h, a, b)
+            straight_edge(lin, w, h, a, b, middle).unwrap_or_else(|| area_mean(lin, w, h, a, b))
         })
         .collect()
+}
+
+/// How far apart in Oklab two pixels may be and count as one flat colour:
+/// a little over the least difference the eye sees side by side (0.02).
+const FLAT: f32 = 0.03;
+
+/// How far apart in Oklab the two sides of an edge must be for a cell
+/// crossed by it to take one side's colour: as for a cut on the slant
+/// ([`super::slants::LEAST_EDGE`]), an edge the eye sees.
+const EDGE: f32 = 0.06;
+
+/// The colour of the box `lo..hi` (pixels of `lin`, `w` by `h`, from the
+/// top left) where a straight edge along the grid crosses it, an upright
+/// one, a level one or one of each: the colour of the side covering more
+/// of it, so that the edge is a straight line between whole cells and not
+/// a row of the two colours' mean (canvas93's pictures: "a row of the mean
+/// colour, purple between red and blue"). The box is cut at one pixel
+/// boundary across and one up at the most, each part flat (every pixel
+/// within [`FLAT`] of the part's mean), and parts at least [`EDGE`] apart
+/// are two sides. On a tie, as where an edge runs down the middle of a face
+/// an odd number of cells across, the side nearer `middle` (the picture's
+/// middle, in pixels) is taken, so that a picture the same both sides of
+/// its middle is laid the same both sides; and of two as near, the first
+/// across, then down. `None` where no such edge crosses the box: a flat
+/// box, a gradient, grain, or more than one edge, as fine stripes are,
+/// whose mean is the faithful colour.
+pub fn straight_edge(lin: &[[f32; 3]], w: usize, h: usize, lo: [f64; 2], hi: [f64; 2], middle: [f64; 2]) -> Option<[f32; 3]> {
+    let (x0, x1) = (lo[0].max(0.0), hi[0].min(w as f64));
+    let (y0, y1) = (lo[1].max(0.0), hi[1].min(h as f64));
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    // (the pixels the box covers each way: each one's place, and where the box covers it from and to)
+    let span = |a: f64, b: f64| -> Vec<(usize, f64, f64)> { ((a.floor() as usize)..(b.ceil() as usize)).map(|p| (p, a.max(p as f64), b.min(p as f64 + 1.0))).filter(|(_, s, e)| e - s > 1e-9).collect() };
+    let (cols, rows) = (span(x0, x1), span(y0, y1));
+    if cols.len() * rows.len() < 2 {
+        return None;
+    }
+    let lab: Vec<[f32; 3]> = rows.iter().flat_map(|&(py, _, _)| cols.iter().map(move |&(px, _, _)| oklab(lin[px + w * py]))).collect();
+    let at = |c: usize, r: usize| lab[c + cols.len() * r];
+    // (the one pixel boundary across, and the one up, where the colour changes, if any: two or more is no straight edge)
+    let changes = |n: usize, m: usize, differ: &dyn Fn(usize, usize) -> bool| -> Option<Option<usize>> {
+        let mut found = (1..n).filter(|&k| (0..m).any(|j| differ(k, j)));
+        let first = found.next();
+        found.next().is_none().then_some(first)
+    };
+    let kx = changes(cols.len(), rows.len(), &|k, r| distance(at(k - 1, r), at(k, r)) >= FLAT)?;
+    let ky = changes(rows.len(), cols.len(), &|k, c| distance(at(c, k - 1), at(c, k)) >= FLAT)?;
+    if kx.is_none() && ky.is_none() {
+        return None;
+    }
+    let split = |k: Option<usize>, n: usize| match k {
+        Some(k) => vec![0..k, k..n],
+        None => vec![0..n],
+    };
+    // (the parts, up to four boxes of pixels: each one's weight, its sum of light, its mean in Oklab and its middle)
+    let mut parts: Vec<(f64, [f64; 3], [f32; 3], [f64; 2])> = Vec::with_capacity(4);
+    for ry in split(ky, rows.len()) {
+        for rx in split(kx, cols.len()) {
+            let (mut weight, mut sum) = (0f64, [0f64; 3]);
+            for r in ry.clone() {
+                for c in rx.clone() {
+                    let v = lin[cols[c].0 + w * rows[r].0];
+                    let wt = (cols[c].2 - cols[c].1) * (rows[r].2 - rows[r].1);
+                    weight += wt;
+                    for k in 0..3 {
+                        sum[k] += v[k] as f64 * wt;
+                    }
+                }
+            }
+            let mean = oklab(sum.map(|v| (v / weight.max(1e-12)) as f32));
+            if ry.clone().any(|r| rx.clone().any(|c| distance(at(c, r), mean) > FLAT)) {
+                return None;
+            }
+            let mid = [(cols[rx.start].1 + cols[rx.end - 1].2) / 2.0, (rows[ry.start].1 + rows[ry.end - 1].2) / 2.0];
+            parts.push((weight, sum, mean, mid));
+        }
+    }
+    // (the sides: the parts of one colour together, each part with the first side it is within EDGE of)
+    let mut sides: Vec<(f64, [f64; 3], [f32; 3], f64)> = Vec::new();
+    for (weight, sum, lab, mid) in parts {
+        let near = (mid[0] - middle[0]).hypot(mid[1] - middle[1]);
+        match sides.iter_mut().find(|s| distance(s.2, lab) < EDGE) {
+            Some(side) => {
+                side.0 += weight;
+                side.1 = std::array::from_fn(|k| side.1[k] + sum[k]);
+                side.3 = side.3.min(near);
+            }
+            None => sides.push((weight, sum, lab, near)),
+        }
+    }
+    if sides.len() < 2 {
+        return None;
+    }
+    // (the side covering more; of two as large the nearer the middle; then the first)
+    let total: f64 = sides.iter().map(|s| s.0).sum();
+    let tied = |a: f64, b: f64, scale: f64| (a - b).abs() <= 1e-6 * scale;
+    let mut best = 0;
+    for k in 1..sides.len() {
+        let (a, b) = (&sides[k], &sides[best]);
+        if if tied(a.0, b.0, total) { !tied(a.3, b.3, 1.0) && a.3 < b.3 } else { a.0 > b.0 } {
+            best = k;
+        }
+    }
+    let s = &sides[best];
+    Some(s.1.map(|v| (v / s.0) as f32))
 }
 
 /// The pieces of a face: which piece each cell is in ([`crate::glass::stained::OUTSIDE`]

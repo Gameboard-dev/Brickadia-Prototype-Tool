@@ -6911,6 +6911,20 @@ side (`picture::KEPT`), shrunk once when it is read, in linear light
 too, so a face 200 across has about three pixels a cell and one over
 640 across repeats pixels.
 
+**A straight edge along the grid.** Where a straight upright or level
+edge between two flat colours falls part way across a cell, the mean is
+a line of a third colour, purple between red and blue, along the edge.
+Such a cell takes the colour of the side that covers more of it instead
+(`pixels::straight_edge`): the pixels it covers are cut at one pixel
+boundary across and one up at the most, each part is flat (every pixel
+within 0.03 of the part's mean), and parts at least 0.06 apart are two
+sides. Where the two sides cover the cell equally, as an edge down the
+middle of a face an odd number of cells across does, the side nearer the
+picture's middle is taken, so that a picture the same both sides of its
+middle is laid the same both sides; of two as near, the first across,
+then down. A cell crossed by grain, a gradient or more than one edge,
+as fine stripes are, keeps the mean, which is then the faithful colour.
+
 **Pieces.** Neighbouring cells whose colours are close are joined into one
 piece of one colour, the mean of its cells (`pixels::regions`). Closeness
 is measured in Oklab, a colour space in which a step of a given size
@@ -6958,9 +6972,17 @@ colours are at least 0.06 apart, no cell has more than a fifth of its
 samples on the wrong side, the cut is wrong on at most three quarters of
 the samples the cubes are wrong on, and the cut does not cross the
 picture's edge. The last rule stops a row of saw-teeth along a curve,
-where each short cut on its own would pass the other tests. Runs are taken best first, no
-two sharing a cell; a slope no run fits keeps its staircase of cubes.
-On the eight test pictures, 4 to 20 per cent of a face's cells are cut.
+where each short cut on its own would pass the other tests. A ramp is
+only for a slope: a run is not cut where a straight line across or up it,
+between two of its columns or rows of samples, puts at most two samples
+a cell, and no more than the cut, on the wrong side. That is an edge
+along the grid falling mid-cell, and cut on the slant it was a column of
+small ramps, a saw-tooth strip, along every upright lead line of a
+picture (`slants::ALONG_GRID`). Runs are taken best first, no two sharing
+a cell; a slope no run fits keeps its staircase of cubes. At 200 across,
+the rose of `single-rose-large.png` has 16 per cent of its cells cut
+(20 before the rule) and the art nouveau ornament 2 per cent (8.6, most
+of them saw-teeth).
 
 **A face smaller than its picture needs.** A picture with fine lines
 needs more cells than a bold one to keep its shapes. The likeness of a

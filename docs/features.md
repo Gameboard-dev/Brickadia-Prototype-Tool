@@ -1265,10 +1265,14 @@ brings it back.
 The picture becomes bricks cell by cell. It covers the face from its
 middle, keeping its proportions, and each microbrick of the face takes
 the mean colour of the part of the picture it covers, so the face has as
-many colours as the picture. Nothing is cut out of the picture: use a
+many colours as the picture. Where a straight upright or level edge of
+the picture falls part way across a microbrick, the microbrick takes the
+colour covering more of it, so the edge stays a straight line of two
+colours with no line of their mix. Nothing is cut out of the picture: use a
 picture of what the face should show alone, flat and seen from in
 front. Neighbouring cells of near colours are joined into larger bricks
-of one colour, and where an edge of the picture runs at a slope, a run
+of one colour, and where an edge of the picture runs at a slope (and only
+there: an upright or level edge is never cut), a run
 of cells along it is cut on the slant as two ramps in the same layer,
 one colour each side, instead of a staircase of cubes. How the cells, pieces and ramps
 are made is in [algorithm.md](algorithm.md), section 7.14, "The Canvas: a face drawn from a picture".

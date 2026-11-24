@@ -277,3 +277,52 @@ fn a_canvas_is_one_flush_pane_at_every_depth() {
         }
     }
 }
+
+/// The colours of the four quarters of [`marker`], from its top left
+/// along each row: red, green; blue, yellow.
+const MARKER: [[u8; 3]; 4] = [[220, 40, 40], [40, 180, 60], [40, 70, 220], [240, 210, 40]];
+
+/// A picture `w` pixels square in four flat quarters of [`MARKER`]'s
+/// colours, as `arch_renders` gives each Canvas form.
+fn marker(w: usize) -> Vec<u8> {
+    (0..w * w).flat_map(|i| MARKER[(i / w >= w / 2) as usize * 2 + (i % w >= w / 2) as usize]).collect()
+}
+
+/// The four-colour marker (64 pixels square) on a box's side and a
+/// circle, odd and even across: its two edges, upright and level, are
+/// each one straight line between whole cells, with no ramp on them
+/// (canvas93: "a column of small ramps, a saw-tooth strip") and no row or
+/// column of a colour between two quarters' ("a row of the mean colour,
+/// purple between red and blue"). Where an edge falls down the middle of a
+/// cell, the cell takes one side whole.
+#[test]
+fn a_straight_edge_is_a_straight_line_of_whole_cells() {
+    let boxed = |n: f64| on_canvas(Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, n / 2.0 + 0.5)], radius: 1.5, stretch: DVec3::new(n / 3.0, 1.0, n / 3.0), ..Spec::default() }, Some((64, marker(64))), 16);
+    for (name, spec) in [("box 81", boxed(81.0)), ("box 80", boxed(80.0)), ("box 61", boxed(61.0)), ("box 64", boxed(64.0)), ("circle 81", disc(40.0, Some((64, marker(64))), 16)), ("circle 80", disc(39.5, Some((64, marker(64))), 16))] {
+        let built = crate::spec::build(&spec).unwrap();
+        // (the colour of each cell of the picture, across x and up z)
+        let mut cells = std::collections::BTreeMap::new();
+        for (b, c) in built.bricks.iter().zip(&built.colours) {
+            let Some(c) = c else { continue };
+            assert_eq!(b.mask, crate::shapes::CUBE, "{name}: a ramp on the marker, at {:?} {:?}", b.min, b.ext);
+            assert!(MARKER.iter().any(|m| (0..3).all(|k| (m[k] as i32 - c[k] as i32).abs() <= 2)), "{name}: {c:?} is no quarter's colour, at {:?}", b.min);
+            for x in b.min[0]..b.min[0] + b.ext[0] {
+                for z in b.min[2]..b.min[2] + b.ext[2] {
+                    cells.insert((x, z), *c);
+                }
+            }
+        }
+        // (where the colour changes along each row and up each column: one place each, the same in every row and column)
+        let mut across = std::collections::BTreeSet::new();
+        let mut up = std::collections::BTreeSet::new();
+        for (&(x, z), c) in &cells {
+            if cells.get(&(x + 1, z)).is_some_and(|d| d != c) {
+                across.insert(x);
+            }
+            if cells.get(&(x, z + 1)).is_some_and(|d| d != c) {
+                up.insert(z);
+            }
+        }
+        assert!(across.len() == 1 && up.len() == 1, "{name}: the colour changes after x {across:?} and after z {up:?}");
+    }
+}
