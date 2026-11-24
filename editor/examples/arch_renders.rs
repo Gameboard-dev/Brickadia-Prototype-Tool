@@ -26,7 +26,10 @@
 //! The Canvas: a Cube 81 by 3 by 81, a filled round arch 81 wide and a
 //! filled circle 81 across, each given PICTURE (a PNG or JPG) and shot
 //! straight on from -Y at Transparency 0, 5 and 10:
-//! `OUT_DIR/canvas-{cube,arch,circle}-t{0,5,10}.png`; then the panel with the
+//! `OUT_DIR/canvas-{cube,arch,circle}-t{0,5,10}.png`, and at Transparency 0
+//! close up, low across the face from its left edge, where a ramp standing
+//! proud of the face or set back from it shows (the user's angle,
+//! 2026-11-24): `OUT_DIR/canvas-{form}-low.png`; then the panel with the
 //! Canvas controls, `OUT_DIR/canvas-panel.png`. Before them each form is
 //! given a picture of four coloured quarters (`OUT_DIR/canvas-marker.png`)
 //! and shot from -Y and from +Y (`canvas-{form}-marker-{front,back}.png`),
@@ -268,7 +271,9 @@ fn canvas(port: u16, dir: &str, picture: &str) {
     let marked = format!("{dir}/canvas-marker.png");
     std::fs::write(&marked, marker()).unwrap();
     let forms = [
-        ("cube", serde_json::json!({"form": "cube", "points": [[0.5, 0.5, 40.5]], "radius": 40.5, "stretch": [1, 3.0 / 81.0, 1], "fill": true, "canvas": [16, 0]})),
+        // (the least side, 3, as the radius's double, the others stretched from it: a stretch is not taken below a
+        // twentieth, so 81 with a stretch of 3 / 81 would be built 4 deep)
+        ("cube", serde_json::json!({"form": "cube", "points": [[0.5, 0.5, 40.5]], "radius": 1.5, "stretch": [27, 1, 27], "fill": true, "canvas": [16, 0]})),
         ("arch", serde_json::json!({"form": "arch round", "points": [[-40.5, 0.5, 0.5], [40.5, 0.5, 0.5]], "thick": 4, "depth": 3, "fill": true, "legs": "0,0,0,none", "canvas": [16, 0]})),
         ("circle", serde_json::json!({"form": "circle", "points": [[0.5, 0.5, 40.5]], "radius": 40, "depth": 3, "fill": true, "plane": 1, "canvas": [16, 0]})),
     ];
@@ -299,6 +304,12 @@ fn canvas(port: u16, dir: &str, picture: &str) {
             settle(port);
             shoot_with(port, &format!("{dir}/canvas-{name}-t{step}.png"), false);
         }
+        // (close up and low, from in front and left of the face, looking along it at a third of its width in)
+        call(port, "update_form", serde_json::json!({"index": 0, "settings": {"canvas": [16, 0]}}));
+        let target = [lo[0].as_f64().unwrap() + 0.3 * size, mid[1], mid[2] + 0.15 * size];
+        call(port, "move_camera", serde_json::json!({"path": [{"position": [target[0] - 0.22 * size, mid[1] - 0.07 * size, target[2] + 0.02 * size], "look_at": target}]}));
+        settle(port);
+        shoot_with(port, &format!("{dir}/canvas-{name}-low.png"), false);
     }
     // (the panel with the Canvas controls, on the circle at Transparency 5)
     call(port, "update_form", serde_json::json!({"index": 0, "settings": {"canvas": [16, 5]}}));

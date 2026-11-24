@@ -1247,10 +1247,12 @@ face, the Arch, Cube, Circle and Spline, and on no other.
 Choosing Canvas on an arch, a circle or a spline ticks **Fill**, since
 an unfilled one has no face, and raises **Depth** to 3; on a cube it
 raises **Thickness** to 3. Both go back when another texture is chosen.
-A frame a microbrick wide runs round each face. The Canvas is at least 3
-microbricks deep so that the face has a layer of cells in front of it:
-where an edge in the picture slopes, it is cut on the slant with a ramp
-in each of the two layers (see below).
+A frame a microbrick wide runs round each face, 3 microbricks deep at
+the least, as a window's is. The picture is one pane, a single layer
+of microbricks at the middle of the depth (of an even depth, the layer
+nearer the front), whatever the depth: where an edge in the picture
+slopes, its cells are cut on the slant as two ramps side by side in
+that layer, one colour each, so the face is flush (see below).
 
 The picture comes from the generator on this computer, from what you
 type in **Prompt** (see [generator.md](generator.md)), or from a PNG or
@@ -1267,8 +1269,8 @@ many colours as the picture. Nothing is cut out of the picture: use a
 picture of what the face should show alone, flat and seen from in
 front. Neighbouring cells of near colours are joined into larger bricks
 of one colour, and where an edge of the picture runs at a slope, a run
-of cells along it is cut on the slant as two ramps, one colour each
-side, instead of a staircase of cubes. How the cells, pieces and ramps
+of cells along it is cut on the slant as two ramps in the same layer,
+one colour each side, instead of a staircase of cubes. How the cells, pieces and ramps
 are made is in [algorithm.md](algorithm.md), section 7.14, "The Canvas: a face drawn from a picture".
 
 | Setting | What it does |

@@ -174,3 +174,106 @@ fn a_canvas_too_small_for_its_picture_is_built_coarser_with_a_notice_saying_what
     let _ = least_across(grown.picture.source.as_ref().unwrap(), face_box(&grown).unwrap(), Threads::ONE);
     assert_eq!(picture_notice(&grown), None);
 }
+
+/// A round face's rim ends level at each of its four compass points, in a
+/// run of whole cubes either side of the axis, and not in the tent of two
+/// ramps a cell high that stood out there (canvas93's pictures): at a whole
+/// radius about a cell's middle, where the edge crosses the end cells'
+/// upper half, at radii where it crosses their lower half or near their
+/// far side, and about a lattice point, without a picture and with one.
+/// (Plain and stained round windows have the same tent, and are left as
+/// built: the user asked that Plain stay exactly so.)
+#[test]
+fn a_round_face_ends_level_at_its_four_compass_points() {
+    for (x, radius) in [(0.5, 40.0), (0.5, 39.8), (0.5, 40.3), (0.5, 25.0), (0.0, 30.0), (0.0, 29.6)] {
+        for drawn in [false, true] {
+            let mut spec = Spec { form: Form::Circle, points: vec![DVec3::new(x, 0.5, radius + x)], radius, depth: 3, fill: true, plane: 1, ..Spec::default() };
+            spec = on_canvas(spec, drawn.then(|| (320, quarters(320, 8))), 16);
+            let built = crate::spec::build(&spec).unwrap();
+            // (what holds each cell of the middle slice, across x and up z: whether it is a whole cube)
+            let mut cells = std::collections::HashMap::new();
+            for b in built.bricks.iter().filter(|b| b.min[1] <= 0 && 0 < b.min[1] + b.ext[1]) {
+                for u in b.min[0]..b.min[0] + b.ext[0] {
+                    for v in b.min[2]..b.min[2] + b.ext[2] {
+                        cells.insert((u, v), b.mask == crate::shapes::CUBE);
+                    }
+                }
+            }
+            let middle = [x.floor() as i32, (radius + x).floor() as i32];
+            for (a, s) in [(0usize, 1i32), (0, -1), (1, 1), (1, -1)] {
+                let at = |along: i32, across: i32| if a == 0 { (along, across) } else { (across, along) };
+                let end = (0..200).map(|t| middle[a] + s * t).take_while(|&k| cells.contains_key(&at(k, middle[1 - a]))).last().unwrap();
+                let row: Vec<Option<&bool>> = (-1..=1).map(|d| cells.get(&at(end, middle[1 - a] + d))).collect();
+                assert!(row.iter().all(|c| c == &Some(&true)), "radius {radius} about x {x}, a picture {drawn}: the end along axis {a} way {s}, at {end}, is not a level run of cubes: {row:?}");
+            }
+        }
+    }
+}
+
+/// How many of `built`'s bricks hold the place `p` (in cells).
+fn holding(built: &crate::spec::Built, p: [f64; 3]) -> usize {
+    built.bricks.iter().filter(|b| (0..3).all(|k| b.min[k] as f64 <= p[k] && p[k] < (b.min[k] + b.ext[k]) as f64)).filter(|b| {
+        let l: [f64; 3] = std::array::from_fn(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
+        b.mask == crate::shapes::CUBE || crate::shapes::shape_info(b.mask).is_some_and(|info| crate::shapes::inside_shape(info, l[0], l[1], l[2]))
+    }).count()
+}
+
+/// The user, 2026-11-24, of the ramps laid one in the picture's slice and
+/// the other in the slice in front: "I am seeing single ramps, often in a
+/// line, with gaps and the bricks supposed to fill them are placed
+/// 'behind' them. When the cube is squashed into a flat square, the reverse
+/// seems to happen - ramps of different colours scatter 'on top' of it
+/// rather than all being placed in the same 2D 'pane' of Canvas." On a
+/// box's side, a circle and a filled arch, at every depth from 1 to 4, every
+/// brick of the picture lies in one slice, the pane, and the pane is flush:
+/// each place of it between the picture's first and last cell along a row
+/// is held by exactly one brick, the two ramps of a cut cell together. On a
+/// glass box each wall's picture lies in its own one slice.
+#[test]
+fn a_canvas_is_one_flush_pane_at_every_depth() {
+    let picture = || Some((320, quarters(320, 8)));
+    for depth in 1..=4 {
+        let d = depth as f64;
+        let forms = [
+            ("box", on_canvas(Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: d / 2.0, stretch: DVec3::new(40.0 / d, 1.0, 40.0 / d), ..Spec::default() }, picture(), 16)),
+            ("circle", Spec { depth, ..disc(20.0, picture(), 16) }),
+            ("arch", Spec { depth, ..arch(picture()) }),
+        ];
+        for (name, spec) in forms {
+            let built = crate::spec::build(&spec).unwrap();
+            let painted: Vec<&crate::shapes::CellBrick> = built.bricks.iter().zip(&built.colours).filter(|(_, c)| c.is_some()).map(|(b, _)| b).collect();
+            assert!(wedges(&spec) >= 10, "{name} {depth} deep: {} wedges", wedges(&spec));
+            // (each form faces y: every brick of the picture one slice through, the same one)
+            let slice = painted[0].min[1];
+            assert!(painted.iter().all(|b| b.ext[1] == 1 && b.min[1] == slice), "{name} {depth} deep: the picture is in more than one slice: {:?}", painted.iter().map(|b| b.min[1]).collect::<std::collections::BTreeSet<_>>());
+            // (the pane flush: each row of it, x along and z up, held once at every place from the picture's first cell to its last)
+            let mut rows: std::collections::BTreeMap<i32, (i32, i32)> = std::collections::BTreeMap::new();
+            for b in &painted {
+                for z in b.min[2]..b.min[2] + b.ext[2] {
+                    let r = rows.entry(z).or_insert((i32::MAX, i32::MIN));
+                    *r = (r.0.min(b.min[0]), r.1.max(b.min[0] + b.ext[0]));
+                }
+            }
+            for (&z, &(lo, hi)) in &rows {
+                for x in lo..hi {
+                    for (i, j) in [(0.137, 0.219), (0.461, 0.552), (0.783, 0.871), (0.871, 0.137), (0.219, 0.783)] {
+                        let p = [x as f64 + i, slice as f64 + 0.5, z as f64 + j];
+                        assert_eq!(holding(&built, p), 1, "{name} {depth} deep: the pane at {p:?} is held by {} bricks", holding(&built, p));
+                    }
+                }
+            }
+        }
+    }
+    // a glass box, its walls 2 to 4 thick: each wall's picture in the one slice at its middle (of an even wall, the
+    // nearer its outer face)
+    for thick in [2.0, 3.0, 4.0] {
+        let spec = on_canvas(Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 15.5)], radius: 15.0, thick, fill: false, ..Spec::default() }, picture(), 16);
+        let built = crate::spec::build(&spec).unwrap();
+        let (lo, hi) = ([-15, -15, 0], [15, 15, 30]);
+        let pane = (thick.max(3.0) as i32 - 1) / 2;
+        for (b, _) in built.bricks.iter().zip(&built.colours).filter(|(_, c)| c.is_some()) {
+            let walls: Vec<usize> = (0..3).filter(|&k| b.ext[k] == 1 && (b.min[k] == lo[k] + pane || b.min[k] == hi[k] - 1 - pane)).collect();
+            assert!(!walls.is_empty(), "thick {thick}: a brick of the picture off its wall's pane: {b:?}");
+        }
+    }
+}

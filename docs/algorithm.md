@@ -793,7 +793,8 @@ cell of form, so $`E = 0.5`$. A cube adds half a cell too much, so
 $`E = 0.5`$. The ramp that matches the cut has $`E = 0`$.
 
 Each brick has its box to itself, because the game refuses bricks whose
-boxes overlap (section 7.6 has the one exception). $`E`$
+boxes overlap (a crease of section 7.6 and a Canvas's cut cells, 7.14, are
+the exceptions: two halves of one box). $`E`$
 is then a sum over boxes, and each box can be judged on its own. That makes
 the simplest case exactly solvable. If every brick is one cell, each cell
 can hold nothing or one shape, the choices in different cells do not affect
@@ -6942,9 +6943,14 @@ patch of sky is a few large bricks.
 **Ramps.** Where an edge of the picture runs at a slope, cells along it
 step like a staircase. A run of cells `n` by 1 or 1 by `n` (`n` up to 8)
 is cut corner to corner instead, one colour each side of the cut, as two
-stretched ramps: one in the face's own layer of cells and the other in
-the layer in front of it, so that from either side the two triangles
-meet along the cut (`slants::slants`, laid by `glass::forms::Tinted::cut`). A
+stretched ramps that share the run's box, one each side of its diagonal,
+in the face's one layer of cells (`slants::slants`, laid by
+`glass::forms::Tinted::cut`). The picture is that one layer, the pane, at
+any depth, so the face is flush: pixel80 laid the second ramp in the
+layer in front, and the user saw "single ramps, often in a line, with
+gaps" and the bricks that should fill them "placed 'behind' them"
+(2026-11-24). Two bricks share a box here as the two rings of a crease
+do (7.6): their solids meet only along the cut. A
 run is cut only where the picture shows the cut. Each cell of the run is
 sampled 5 by 5 on the picture, and a run passes when both sides are each
 one colour (their samples on the whole within 0.035 of it), the two

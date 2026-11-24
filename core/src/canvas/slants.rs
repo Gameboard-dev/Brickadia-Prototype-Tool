@@ -78,9 +78,9 @@ const BAND: f64 = 0.12;
 /// A run of cells cut on the slant: the box of cells `min`, `ext` (`n` by
 /// 1 or 1 by `n`, across and up from the face's low corner), the corner of
 /// the box (bit 0 high across, bit 1 high up) whose triangle `sides[0]`
-/// fills, and each side's colour. `sides[0]` is laid in the glass's slice
-/// and `sides[1]` in the slice in front of it, so that seen from either
-/// face the two triangles meet along the cut and each cell shows both.
+/// fills, and each side's colour. The two sides are laid as two ramps in
+/// the face's one pane, sharing the run's box, one each side of its
+/// diagonal (`glass::forms::Tinted::cut`), so the face stays flush.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slant {
     pub min: [usize; 2],
@@ -246,13 +246,6 @@ pub fn slants(w: usize, h: usize, free: &[bool], regions: &Regions, sample: impl
     found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.min.cmp(&b.1.min)).then(a.1.ext.cmp(&b.1.ext)).then(a.1.corner.cmp(&b.1.corner)));
     let mut taken = vec![false; n];
     let mut chosen = Vec::new();
-    // (cells of each piece, so that the larger piece's side is laid in the glass's slice, with its cells)
-    let mut size = vec![0u32; regions.light.len()];
-    for &r in &regions.of {
-        if (r as usize) < size.len() {
-            size[r as usize] += 1;
-        }
-    }
     for (_, slant, labs) in found {
         let cells: Vec<usize> = (0..slant.ext[1]).flat_map(|j| (0..slant.ext[0]).map(move |i| (i, j))).map(|(i, j)| slant.min[0] + i + w * (slant.min[1] + j)).collect();
         if cells.iter().any(|&i| taken[i]) {
@@ -278,15 +271,7 @@ pub fn slants(w: usize, h: usize, free: &[bool], regions: &Regions, sample: impl
                 _ => Side::Own(light(labs[k])),
             }
         });
-        let weight = |s: Side| match s {
-            Side::Piece(r) => size[r as usize],
-            Side::Own(_) => 0,
-        };
-        let mut slant = Slant { sides, ..slant };
-        if weight(sides[1]) > weight(sides[0]) {
-            slant = Slant { corner: slant.corner ^ 3, sides: [sides[1], sides[0]], ..slant };
-        }
-        chosen.push(slant);
+        chosen.push(Slant { sides, ..slant });
     }
     chosen
 }
