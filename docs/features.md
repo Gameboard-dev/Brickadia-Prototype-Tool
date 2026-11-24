@@ -491,6 +491,20 @@ not allow in a file name (`< > : " / \ | ? *`) are left out, spaces and
 dots at the ends are dropped, a name is cut at 100 characters, and a
 Windows device name such as `CON` gets a `_` before it.
 
+A world is set on the game's ground: it is lifted (or lowered) whole so
+that its lowest brick rests on the ground, z = 0 in the world file, and no
+brick is below it. The editor's floor is drawn under the lowest brick,
+wherever that is, while the editor's 0 is where a lawn is set down. A
+landscape's lowest brick is the foot of its edge, which comes down to the
+bed of its deepest pond or river, far below that 0, so a landscape saved
+at the editor's heights was half sunk in the game's ground. **Z offset**,
+under the name, raises the world that many microbricks above the ground,
+or sinks it into the ground if less than 0; 0 unless set, whole or ending
+in a half (half a microbrick is the game's finest step for where a brick
+stands). It is kept while the editor is open. Copy to Clipboard is not
+moved: the game sets a prefab down by its own box wherever the player puts
+it, so an offset would change nothing there.
+
 A world of that name already there is never written over unasked. The
 editor asks **Replace** or **Choose another name**; Escape chooses another
 name, and Enter does nothing here. A world is written beside its place

@@ -1244,11 +1244,11 @@ pub fn run_form(launch: launch::Launch) {
         }
         // (the same bricks as a copy, saved as a world in the game's worlds folder: see `world`)
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some((name, replace)) = asked.world.take() {
+        if let Some((name, replace, raise)) = asked.world.take() {
             state.build_owed_now();
             let (bricks, forms) = state.copied();
             let job = format!("Saving {} bricks as a world", bricks.len());
-            finished.extend(state.chore(job, jobs::Cancel::World, move || world::save_named(&bricks, &forms, &name, replace)).map(|said| (jobs::Cancel::World, said)));
+            finished.extend(state.chore(job, jobs::Cancel::World, move || world::save_named(&bricks, &forms, &name, replace, raise)).map(|said| (jobs::Cancel::World, said)));
         }
         if asked.clear_reports {
             state.report_note = send::clear_reports();

@@ -143,7 +143,7 @@ options and what a hidden editor cannot do.
 | `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, or presses and lets go of one of a few keys (`key_down`, `key_up`: R, X, Y, Z, Escape, 7, 9, Numpad7, Numpad9), one step a frame, through the same handling as the player's, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
 | `get_jobs` | Lists the long work under way: each job's name, stage, how far it has got, how long it has run, and the word `cancel_job` takes to stop it (see [Long work](#long-work)). |
 | `cancel_job` | Stops a job that `get_jobs` lists, leaving the workspace as it was before the job began. |
-| `save_world` | Saves what Copy to Clipboard would copy (the form being edited and any picked with it) as a Brickadia world, `<name>.brdb`, in the game's worlds folder, as **Save as World** does (see [Saving a world](#saving-a-world)). A world of that name already there is refused, naming it, unless `replace` is true. Returns the file's path, its bricks and its size. |
+| `save_world` | Saves what Copy to Clipboard would copy (the form being edited and any picked with it) as a Brickadia world, `<name>.brdb`, in the game's worlds folder, as **Save as World** does (see [Saving a world](#saving-a-world)). A world of that name already there is refused, naming it, unless `replace` is true. The world's lowest brick is set on the game's ground, and `z_offset` (microbricks) raises or sinks it from there. Returns the file's path, its bricks, its size and how far it was raised. |
 | `quit` | Closes a hidden editor once the answer has been sent (see [For automated testing](#for-automated-testing)). An editor with a window refuses. |
 
 The brick tools refuse a change whole, saying why, if it would overlap a
@@ -236,10 +236,17 @@ a world being saved from the panel.
 
 ### Saving a world
 
-`save_world` takes `name`, which it needs, and `replace`, false unless
-given. It writes the bricks a copy would copy as a Brickadia world in the
+`save_world` takes `name`, which it needs, `replace`, false unless
+given, and `z_offset`, 0 unless given. It writes the bricks a copy would copy as a Brickadia world in the
 game's worlds folder (`%LOCALAPPDATA%\Brickadia\Saved\Worlds`), where the
 game lists it, for builds too large for the game to paste as a prefab.
+The world is lifted (or lowered) whole so that its lowest brick rests on
+the game's ground (z = 0 in the file), as **Save as World** does, so that
+a landscape's river and pond beds are not sunk below it. `z_offset` raises
+it that many microbricks above the ground, or sinks it if less than 0,
+whole or ending in a half (`2.5`; `2.25` is refused). The answer gives
+`z_offset` and `raised`: how many microbricks every brick moved up from
+its height in the editor, the lift to the ground and the offset together.
 The name is cleaned as the panel cleans it (characters Windows does not
 allow in a file name are left out; see
 [features.md](features.md#saving-as-a-world)), so it cannot name another

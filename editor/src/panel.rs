@@ -339,8 +339,9 @@ pub struct Asked {
     /// put the workspace on the clipboard as a .brz file
     pub copy: bool,
     /// save what Copy would copy as a world of this name in the game's
-    /// worlds folder, replacing one there if true (see `panel::world`)
-    pub world: Option<(String, bool)>,
+    /// worlds folder, replacing one there if true, every brick raised by
+    /// the game units given (the Z offset: see `panel::world`)
+    pub world: Option<(String, bool, i32)>,
     /// search for the best fit near the current settings
     pub best: bool,
     /// put the form back on the world's grid
