@@ -86,7 +86,8 @@ fn rose(p: DVec2, cy: f64, r: f64, cells: f64, c: &Choices) -> Option<u8> {
     })
 }
 
-/// The Floral subject: a rose window (see [`rose`]) at the middle of a
+/// The Rose subject (named Floral until the pictures moved to the Canvas):
+/// a rose window (see [`rose`]) at the middle of a
 /// face, or at the head of a tall one with its stem and leaves below, on a
 /// ground of deep blue or blue.
 fn floral(p: DVec2, place: &Place, outline: Outline, c: &Choices) -> u8 {
