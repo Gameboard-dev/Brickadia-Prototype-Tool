@@ -251,6 +251,13 @@ pub(super) fn shell_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mu
     }
     let limit = spec.max_ext.max(1);
     let (mut bricks, mut shades): (Vec<CellBrick>, Vec<u8>) = (Vec::new(), Vec::new());
+    // Bricks and cobblestone run on round the box's corners (see
+    // `pattern::wrap_box`); upright courses, the other styles and a box too
+    // small for a brick at each end of a side keep the faces laid apart.
+    if crate::pattern::wrap_box(lo, hi, hollow, mosaic, limit, &mut bricks, &mut shades) {
+        (built.bricks, built.shades) = (bricks, shades);
+        return true;
+    }
     box_core(lo, hi, 1, hollow, limit, &mut bricks, &mut shades);
     // the shell: each face's pattern, cut where a face before it has a cell
     let opts = fit_planar::Opts { max_ext: spec.max_ext, reach: spec.reach, threads };

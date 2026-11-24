@@ -2210,29 +2210,53 @@ and kept the rules only by chance: a joint moved one way in one course
 and the other way in the next could land on the same tile, and every brick
 of a course still had the course's top and bottom.
 
-So with either stagger ticked the bricks are laid out one at a time
-(`Laid` in [core/src/pattern/laid.rs](../core/src/pattern/laid.rs)), in
-the way a skyline packs rectangles. The lowest stretch of the top of what
-is laid so far is filled whole by a row of bricks standing on it, and then
-the next lowest, until the floor is covered. A row's lengths come from a
-search that takes a length at random among those that keep the rules,
-and backs up a brick when the rest of the stretch cannot be filled.
+So with either stagger ticked the bricks are laid out course by course
+(`Laid` in [core/src/pattern/laid.rs](../core/src/pattern/laid.rs)). A
+course's upright joints come from a search that takes a length at random
+among those that keep the rules, the usual lengths first, and backs up a
+brick when the rest of the course cannot be laid.
 
-- With Horizontal alone every brick is a course deep, so the rows are
-  level courses. No brick is a brick under it end to end, and no upright
-  joint stands on one in the course under it; where the bricks are long
-  enough the joints keep two tiles off the joints under them.
-- With Vertical, a brick is one of three heights about a course's, taken
-  at random from those its neighbours leave it, so no brick beside it has
-  the same top and bottom and no line between courses runs on.
+- With Horizontal alone every brick is a course deep, so the courses are
+  level. No brick is a brick under it end to end, and no upright joint
+  stands on one in the course under it; where the bricks are long enough
+  the joints keep two tiles off the joints under them.
+- With Vertical, every upright joint is shared by two courses, the one it
+  is laid in and the next, and the line between them steps a tile up or
+  down there. Two bricks side by side meet at a joint shared with the
+  course under them, where their bottoms differ, or with the course over
+  them, where their tops differ. A brick is a course high, a tile less or
+  a tile more. Each course leaves the next room to keep the rules: two
+  joints the next will share are no further apart than the longest brick,
+  and a brick between two of them is long enough to be split in two.
 
-Bricks are between three fifths and seven fifths of the usual length.
-One stretch has no row that fits: the top of a single brick, too narrow
-for two. Then that brick is made one to three tiles taller instead, which
-no rule forbids. The floor is laid with a margin round it, so a brick the
-edge cuts keeps the rules too. A test lays every size, with and without
-mortar, on three floors and twelve seeds, and checks every pair of
-bricks that touch.
+Bricks are between three fifths and seven fifths of the usual length where
+they can be. The bricks were first laid one at a time on the lowest
+stretch of what was laid, as a skyline packs rectangles; with both
+staggers a stretch that was one brick's top had to be split in two, the
+two could not share a top, and the stretches narrowed until a narrow brick
+was grown, again and again, into a pillar several courses tall. Laid in
+courses, none is. The floor is laid with a margin round it, so a brick the
+edge cuts keeps the rules too. Tests lay every size, with and without
+mortar, on three floors and twelve seeds, and check every pair of bricks
+that touch, and that no brick is taller than its course and a tile.
+
+##### Bricks and cobblestone round a box
+
+A box's four sides are laid as one strip round it (`wrap_box` in
+[core/src/pattern/wrapped.rs](../core/src/pattern/wrapped.rs)), so
+courses and joints run on round each corner at the same heights. With
+level courses each course has a brick at each corner, one block reaching
+round onto both faces, its long side on one face and its end (half a
+brick) on the next, the other way round in the next course, as a wall's
+corners are bonded. With Vertical no joint is laid within two tiles of a
+corner, so the brick there runs a few tiles round it. The courses are
+counted from the top, so the top course is whole, and fitted to the
+box's height so the strip ends level at the bottom too. The top course's
+bricks are half a brick deep, as the top of a wall is, and the top face is
+laid within them with a tile of mortar round it; the bottom the same.
+Cobbles round the sides are a whole number of stones round the box, and
+a stone at a corner is one stone round it. Upright courses, and a box too
+small for a brick at each end of a side, keep their faces laid apart.
 
 ##### Cobblestone: one point to a square
 

@@ -16,14 +16,18 @@ fn a_solid_box_with_sunk_mortar_is_a_core_of_mortar_under_a_shell_of_bricks() {
         let built = check(&spec);
         let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
         let what = format!("{style} {size:?}");
-        // the mortar is the core alone, a cell in from every face, and fills it
+        // The mortar is the core alone, a cell in from every face, and the
+        // core and the bricks reaching into it (a corner brick's block, the
+        // top and bottom courses half a brick deep: see
+        // `pattern::wrap_box`) fill it.
         let core: Vec<&CellBrick> = built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s == 0).map(|(b, _)| b).collect();
         assert!(core.iter().all(|b| b.mask == CUBE && (0..3).all(|k| b.min[k] == lo[k] + 1 || b.min[k] > lo[k] + 1) && (0..3).all(|k| b.min[k] + b.ext[k] <= hi[k] - 1)), "{what}: mortar outside the core");
-        let cells: i64 = core.iter().map(|b| b.ext.iter().map(|v| *v as i64).product::<i64>()).sum();
+        let within = |c: &[i32; 3]| (0..3).all(|k| c[k] > lo[k] && c[k] < hi[k] - 1);
+        let cells = built.bricks.iter().flat_map(|b| b.cells()).filter(within).count() as i64;
         assert_eq!(cells, (0..3).map(|k| (hi[k] - lo[k] - 2) as i64).product::<i64>(), "{what}: the core is not whole");
-        // every other brick is the shell, in the outermost layer of some face, and the shell has gaps on every face for the mortar
+        // every other brick is the shell, at the outside of some face, and the shell has gaps on every face for the mortar
         let outer = |b: &CellBrick| (0..3).any(|k| b.min[k] == lo[k] || b.min[k] + b.ext[k] == hi[k]);
-        assert!(built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s != 0).all(|(b, _)| outer(b) && (0..3).any(|k| b.ext[k] == 1 && (b.min[k] == lo[k] || b.min[k] == hi[k] - 1))), "{what}: a brick of the shell is not one cell deep at a face");
+        assert!(built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s != 0).all(|(b, _)| outer(b)), "{what}: a brick of the shell is not at a face");
         for (axis, layer) in (0..3).flat_map(|k| [(k, lo[k]), (k, hi[k] - 1)]) {
             let face: i64 = built.bricks.iter().zip(&built.shades).filter(|(b, s)| **s != 0 && b.ext[axis] == 1 && b.min[axis] == layer).map(|(b, _)| (b.ext[0] * b.ext[1] * b.ext[2]) as i64).sum();
             let whole = (0..3).filter(|k| *k != axis).map(|k| (hi[k] - lo[k]) as i64).product::<i64>();

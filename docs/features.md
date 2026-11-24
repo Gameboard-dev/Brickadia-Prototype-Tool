@@ -177,7 +177,13 @@ shortest length, so it shows on the largest face: the top of a floor, or
 the face of a wall. When two lengths are equally short, the pattern goes
 through the height before the depth, and through the depth before the
 width. A cube 6 microbricks or more through its shortest length has a
-tile pattern on its four sides too.
+tile pattern on its four sides too. Bricks and cobblestone run on round
+the cube's corners: its four sides are laid as one strip, so courses meet
+at the same heights round every corner, a corner brick is one block with
+its long side on one face and its end on the next (by turns, course by
+course), and a stone at a corner is one stone round it. (Not with
+**Courses upright**, nor on a cube too small for a brick at each end of a
+side.)
 
 Unticking **Solid** makes the cube hollow, with walls as thick as **Wall
 thickness** on all six sides. A hollow cube that is too short to have room

@@ -60,6 +60,8 @@ mod drawn;
 use drawn::*;
 mod laid;
 use laid::*;
+mod wrapped;
+pub use wrapped::wrap_box;
 mod figured;
 use figured::*;
 

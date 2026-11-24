@@ -624,6 +624,196 @@ fn staggered_bricks_meet_no_brick_over_under_or_beside_them_corner_to_corner() {
     }
 }
 
+/// No pillars: with Vertical Stagger (alone or with Horizontal), a narrow
+/// brick was grown again and again into a pillar several courses tall
+/// (brickloft-notes/fixes102/after/1-bricks-both.png; 17 tiles at size 1,
+/// whose course is 3). Every brick a floor shows, over the sizes, seeds
+/// and floors of the test above, is no taller than the tallest of the
+/// three heights about a course, and no narrower than the least length a
+/// brick is laid at in a row.
+#[test]
+fn staggered_bricks_are_no_taller_than_a_course_allows_nor_narrower_than_the_least() {
+    let style = STYLES.iter().position(|s| s.name == "bricks").unwrap();
+    let mut worst = (0, String::new());
+    for (across, up) in [(true, false), (false, true), (true, true)] {
+        for size in 1..=8 {
+            for mortar in [true, false] {
+                for seed in 0..12u64 {
+                    for area in [[40usize, 30], [97, 61], [13, 150]] {
+                        let settings = Mosaic { style, size, seed, mortar, horizontal_stagger: across, vertical_stagger: up, ..Mosaic::usual() };
+                        let what = format!("across {across}, up {up}, size {size}, mortar {mortar}, seed {seed}, {area:?}");
+                        let wall = Masonry::new(&settings, false, area);
+                        let laid = wall.laid.as_ref().unwrap();
+                        let deep = (1.5 * size as f64).round() as i32 + mortar as i32;
+                        let tallest = if up { deep + 1 } else { deep };
+                        let least = mortar as i32 + 2;
+                        let shown: HashSet<usize> = (0..area[0] * area[1]).map(|k| wall.piece(DVec2::new((k % area[0]) as f64 + 0.5, (k / area[0]) as f64 + 0.5)).0 as usize).collect();
+                        for b in shown.iter().map(|n| laid.bricks[*n]) {
+                            let over = (b[3] - b[1] - tallest).max(least - (b[2] - b[0]));
+                            if over > worst.0 {
+                                worst = (over, format!("{what}: {b:?}, tallest {tallest}, least {least}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(worst.0 == 0, "a pillar or a sliver: {}", worst.1);
+}
+
+/// The ring of cells round a box's sides, from its low corner along +x,
+/// then +y, -x and -y, and the columns of its corners.
+fn ring_of(lo: [i32; 3], hi: [i32; 3]) -> (Vec<(i32, i32)>, [usize; 4]) {
+    let (a, b) = ((hi[0] - lo[0] - 1) as usize, (hi[1] - lo[1] - 1) as usize);
+    let mut ring = Vec::new();
+    ring.extend((0..a).map(|d| (lo[0] + d as i32, lo[1])));
+    ring.extend((0..b).map(|d| (hi[0] - 1, lo[1] + d as i32)));
+    ring.extend((0..a).map(|d| (hi[0] - 1 - d as i32, hi[1] - 1)));
+    ring.extend((0..b).map(|d| (lo[0], hi[1] - 1 - d as i32)));
+    (ring, [0, a, a + b, 2 * a + b])
+}
+
+/// Bricks run on round a box's corners. The user, 2026-11-24, on
+/// fixes102/after/1-bricks-both.png: "The brick corners do not wrap
+/// around the edges of the cube to align with the corners on the next
+/// side at the next orientation ... the bricks (rectangles) not wrapping
+/// around to the next face". On a cube and a long box, solid and hollow,
+/// for each stagger and neither:
+///
+/// - with level courses, the lines between courses are at the same
+///   heights on all four sides;
+/// - the brick at every corner cell is one block reaching round onto both
+///   faces, and with level courses its long side is on one face and the
+///   other by turns, course by course;
+/// - the staggers' rules hold all round the box, across its corners: the
+///   bricks of the sides, unrolled into one strip, meet none over, under
+///   or beside them corner to corner (see the test above for the rules).
+#[test]
+fn bricks_run_on_round_a_boxs_corners_keeping_the_staggers() {
+    use crate::spec::{build, Form, Spec};
+    let style = STYLES.iter().position(|s| s.name == "bricks").unwrap();
+    for (stretch, fill) in [(glam::DVec3::ONE, true), (glam::DVec3::new(1.6, 0.7, 0.8), true), (glam::DVec3::ONE, false)] {
+        for (across, up) in [(true, false), (false, true), (true, true), (false, false)] {
+            for seed in 0..3u64 {
+                let mosaic = Mosaic { style, seed, horizontal_stagger: across, vertical_stagger: up, ..Mosaic::usual() };
+                let spec = Spec { form: Form::Cube, points: vec![glam::DVec3::splat(0.5)], radius: 20.0, stretch, fill, thick: 6.0, mosaic: Some(mosaic), ..Spec::default() };
+                let built = build(&spec).unwrap();
+                let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+                let what = format!("across {across}, up {up}, seed {seed}, box {lo:?} {hi:?}, fill {fill}");
+                let mut owner: HashMap<[i32; 3], usize> = HashMap::new();
+                for (n, b) in built.bricks.iter().enumerate() {
+                    for c in b.cells() {
+                        owner.insert(c, n);
+                    }
+                }
+                let (ring, corners) = ring_of(lo, hi);
+                let p = ring.len();
+                let at = |s: usize, z: i32| owner[&[ring[s % p].0, ring[s % p].1, z]];
+                let shade = |s: usize, z: i32| built.shades[at(s, z)];
+                // the lines between courses: rows all mortar along a side, the same on every side
+                if !up {
+                    let lines: Vec<Vec<i32>> = (0..4).map(|f| (lo[2]..hi[2]).filter(|z| (corners[f] + 1..corners[f] + (corners[1] - corners[0]).max(1)).all(|s| shade(s, *z) == 0) && (corners[f] + 1..if f + 1 < 4 { corners[f + 1] } else { p }).all(|s| shade(s, *z) == 0)).collect()).collect();
+                    assert!(lines[0].len() >= 5 && lines.iter().all(|l| *l == lines[0]), "{what}: lines between courses by side {lines:?}");
+                }
+                // the corners: one block round each, the long side turn about with level courses
+                for c in corners {
+                    let mut longer: Vec<(usize, bool)> = Vec::new();
+                    for z in lo[2]..hi[2] {
+                        if shade(c, z) == 0 {
+                            continue;
+                        }
+                        let b = built.bricks[at(c, z)];
+                        assert!(b.ext[0] >= 3 && b.ext[1] >= 3 && b.mask == crate::shapes::CUBE, "{what}: the brick {:?} {:?} at corner column {c}, height {z}, is not one block round the corner", b.min, b.ext);
+                        if longer.last().is_none_or(|l| l.0 != at(c, z)) {
+                            longer.push((at(c, z), b.ext[0] > b.ext[1]));
+                        }
+                    }
+                    if !up {
+                        assert!(longer.len() >= 5 && longer.windows(2).all(|w| w[0].1 != w[1].1), "{what}: corner {c}: the long side does not turn about: {longer:?}");
+                    }
+                }
+                // the staggers, all round: each brick of the sides as its columns round the ring and its rows
+                let m = mosaic.mortar as i32;
+                let mut spans: HashMap<usize, (usize, usize, i32, i32)> = HashMap::new();
+                for z in lo[2]..hi[2] {
+                    for s in 0..p {
+                        if shade(s, z) == 0 {
+                            continue;
+                        }
+                        // (from the column after a change of brick, so a brick's columns are counted on round the end)
+                        let n = at(s, z);
+                        let first = (0..p).map(|d| (s + p - d) % p).take_while(|t| at(*t, z) == n).last().unwrap();
+                        let len = (0..p).take_while(|d| at((first + d) % p, z) == n).count();
+                        let e = spans.entry(n).or_insert((first, len, z, z));
+                        e.2 = e.2.min(z);
+                        e.3 = e.3.max(z);
+                    }
+                }
+                let spans: Vec<(usize, usize, i32, i32)> = spans.into_values().collect();
+                let wraps = |a: usize, b: usize| (b + p - a) % p;
+                for a in &spans {
+                    for b in &spans {
+                        let overlap = wraps(a.0, b.0) < a.1 || wraps(b.0, a.0) < b.1;
+                        if across && b.2 == a.3 + 1 + m && overlap {
+                            assert!(!(a.0 == b.0 && a.1 == b.1), "{what}: {b:?} stands on {a:?} corner to corner");
+                            if !up {
+                                assert!(a.0 != b.0 && (a.0 + a.1) % p != (b.0 + b.1) % p, "{what}: an upright joint of {b:?} stands on one of {a:?}");
+                            }
+                        }
+                        if up && b.0 == (a.0 + a.1 + m as usize) % p && a.2.max(b.2) <= a.3.min(b.3) {
+                            assert!(!(a.2 == b.2 && a.3 == b.3), "{what}: {b:?} is beside {a:?} corner to corner");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Cobblestone runs on round a box's corners (the user, 2026-11-24:
+/// "Cobblestones don't yet wrap around"): a stone at a corner is one stone
+/// round it, its cells on both faces one block, with mortar and without.
+#[test]
+fn cobbles_run_on_round_a_boxs_corners_as_single_stones() {
+    use crate::spec::{build, Form, Spec};
+    let style = STYLES.iter().position(|s| s.name == "cobblestone").unwrap();
+    for (mortar, fill) in [(true, true), (false, true), (true, false)] {
+        let mosaic = Mosaic { style, mortar, uneven: [60, 60], ..Mosaic::usual() };
+        let spec = Spec { form: Form::Cube, points: vec![glam::DVec3::splat(0.5)], radius: 20.0, fill, thick: 6.0, mosaic: Some(mosaic), ..Spec::default() };
+        let built = build(&spec).unwrap();
+        let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+        let mut owner: HashMap<[i32; 3], usize> = HashMap::new();
+        for (n, b) in built.bricks.iter().enumerate() {
+            for c in b.cells() {
+                owner.insert(c, n);
+            }
+        }
+        let (ring, corners) = ring_of(lo, hi);
+        let p = ring.len();
+        let (mut whole, mut round) = (0, 0);
+        for c in corners {
+            for z in lo[2] + 1..hi[2] - 1 {
+                let cell = |s: usize| [ring[s % p].0, ring[s % p].1, z];
+                let n = owner[&cell(c)];
+                if built.shades[n] == 0 || built.bricks[n].mask != crate::shapes::CUBE {
+                    continue;
+                }
+                // a cell beside the corner on either face, of the corner's stone, is of its brick
+                for s in [c + p - 1, c + 1] {
+                    let m = owner[&cell(s)];
+                    if built.shades[m] == built.shades[n] && built.bricks[m].mask == crate::shapes::CUBE {
+                        whole += 1;
+                        assert_eq!(m, n, "mortar {mortar}, fill {fill}: the stone at corner column {c}, height {z}, is two bricks {:?} {:?}", built.bricks[n], built.bricks[m]);
+                    }
+                }
+                round += (built.bricks[n].ext[0] >= 2 && built.bricks[n].ext[1] >= 2) as i32;
+            }
+        }
+        assert!(whole > 100 && round > 60, "mortar {mortar}, fill {fill}: {whole} cells beside a corner of its stone, {round} stones round a corner");
+    }
+}
+
 /// Cobblestone with no mortar on a box, solid and hollow: the user,
 /// 2026-11-24, "Unticking 'Mortar between' for cobblestone results in
 /// construction artefacts where cubes stretch across the whole length in
