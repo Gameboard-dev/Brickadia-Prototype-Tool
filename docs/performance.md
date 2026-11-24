@@ -952,6 +952,75 @@ Undo keeps settings, not bricks. A step in the history is each form's
 settings, colours and place, a few hundred bytes, and the bricks are
 rebuilt from them. 200 steps are kept.
 
+### A change of colour alone
+
+The user, 2026-11-23: "When the edit is a colour change only it should
+not require refitting the bricks or rerunning the algorithm, only
+recolouring the existing bricks." A change of the Paint always was a
+recolour. The settings below were in the spec, and each built the form
+again:
+
+- **Period** and **Colours** of stained glass change which colour each
+  piece takes and not where any piece is. A build keeps, with its
+  bricks, what each brick's colour follows (`Built::tints`, see
+  `core/src/glass/hue.rs`), and `State::recolour`
+  ([editor/src/state/build.rs](../editor/src/state/build.rs)) gives the
+  bricks in hand their new colour numbers (`Built::recoloured`) where
+  the form differs from what they were built from in those alone. It
+  runs before a build in `rebuild` and `refresh_behind`, when another
+  form is chosen, and in undo, redo and MCP's whole-workspace restore,
+  which find bricks of the form in other colours among those they keep.
+  A Cathedral is still built again: its glass under the lead's own layer
+  lies part to part, and a period that gives two neighbouring parts one
+  colour joins them into fewer bricks.
+- **Transparency** (0 to 10, the game's steps of glass) is the alpha
+  every pane is coloured in, given where a brick is coloured
+  (`painting::glazed`), and no brick or colour number depends on it.
+- A landscape's **Climate** (on a lawn without plants: one with plants
+  Randomize set is planted again), **Frozen pond** and **Passable**, and
+  a plant's **leaves walked through**, are never read by the core. The
+  game's file reads them from the form when it is written, and the view
+  reads the pond's water from it.
+
+So `as_fitted`, the key every cache of a form's bricks is kept under,
+leaves out Transparency and those landscape and plant settings, and a
+change of one finds the bricks in hand already right. The join of
+forms is kept as well: its key leaves out the colours of a glass whose
+build kept its hues, and holds that build's hues (`Fitting`), since a
+build of the same window afresh is the same bricks in another order. A
+joined window's drawing and its cut bricks are coloured again by its
+glass (`DrawnBy`).
+
+Measured by `cargo run --release -p brickloft-editor --example measure_editor -- timing_a_colour_change`
+(the change, the refresh and the bricks coloured, on the window's
+thread; before, the change built the form again):
+
+| Form | Change | Before | After |
+|---|---|---|---|
+| Arched window 200 by 330, Geometric, 2,875 bricks | Period | 636 ms | 0.2 ms |
+| | Colours | 620 ms | 0.1 ms |
+| Arched window 200 by 330, Floral, 18,165 bricks | Period | 785 ms | 1.5 ms |
+| | Colours | 748 ms | 1.6 ms |
+| Arched window 200 by 330, Cathedral, 35,976 bricks | Period | 1,313 ms | 1,202 ms (built again, see above) |
+| | Colours | 1,177 ms | 988 ms (built again) |
+| | Transparency | (new) | 1.5 ms |
+| Round window 400 across, Floral, 26,512 bricks | Period | 701 ms | 1.3 ms |
+| | Colours | 799 ms | 1.2 ms |
+| Dome 240 across, Geometric, 40,402 bricks | Period | 492 ms | 1.1 ms |
+| | Colours | 519 ms | 0.9 ms |
+| Greenhouse 200 by 300, Striped, 26,159 bricks | Period | 3,024 ms | 0.9 ms |
+| | Colours | 2,268 ms | 1.1 ms |
+| Landscape 1000 by 800, 423,566 bricks | Climate | 37.7 ms | 8.2 ms |
+| | Frozen pond | 35.4 ms | 8.0 ms |
+
+Transparency takes 0.1 to 1.5 ms on each window, as a colour of the
+Paint does (0.1 to 2.1 ms). On the landscape a colour of the Paint took
+23.7 ms in the run before and 7.3 ms in the run after, so the computer
+was busier for the first: what the table shows there is that Climate
+and Frozen pond now cost what a colour of the Paint costs, the
+colouring of its 424,000 bricks, where they cost that and a build of
+the lawn from its kept tiles besides.
+
 ### A touch of the brush on a lawn
 
 A touch of the brush on a large lawn took about 0.7 s to show, and froze

@@ -16,8 +16,8 @@ settings! {
     /// (`Glass::DEFAULT`): panes 16 each way, a little over half the 30 by
     /// 18 of the user's greenhouse, so that a dome of radius 30 has some
     /// forty of them; posts and rails 2 wide; and hexagons. How see-through
-    /// the panes are is not a setting of the glass but the alpha of the
-    /// panes' colour (see [`intensity`]).
+    /// the panes are is [`Glass::transparency`], one of the game's steps of
+    /// glass for every pane.
     ///
     /// Plain, as glass was before the stained kind. Stained starts with
     /// pieces of 8, half a plain pane, so that a round window of radius 12
@@ -97,8 +97,8 @@ settings! {
         /// a picture has its pieces coloured (see [`settle`]).
         subject: word(Subject, SUBJECTS) = Subject::Any => {
             label: "Subject",
-            help: "What stained glass shows, in two families. Abstract, drawn by rule: Cathedral (a great rose window's tracery: a medallion at the middle, radiating lights, foiled roundels round the rim; each seed a different design, more of it as the window grows), Geometric (coloured pieces, random or striped), Grisaille (white quarries with ornament leaded over them, laid out anew by each seed), Rose (the original rose flower in its own colours, so Period does not apply to it), or Any, which the seed chooses between Cathedral and coloured pieces. Pictorial, pictures of things: Floral (a rose of compartments, in a tall window over a stem and leaves), until generated pictures replace it. A picture needs a flat face 24 microbricks across; on a smaller face, a dome, a curved band or a ring the glass is coloured pieces, and a picture asked for there is set to Geometric with a note saying why.",
-            mcp: "abstract subjects, drawn by rule: `any`, the cathedral rose or coloured pieces as the seed chooses where there is room for a picture and coloured pieces where not; `cathedral`, a great rose window's tracery drawn by compass and rule, its structure chosen by the seed (8 to 24 spokes; a foiled, rosette or wheel medallion; wheel or petal lights with round, pointed, trefoil or twin heads; a second ring of lights or roundels; glass, roundels or trefoils in the spandrels; a rim of roundels touching, roundels on glass or an arcade, their foils of 3 to 6 lobes), any two seeds of a block of 16 differing in at least two of these; exactly symmetric, coloured by symmetry, its lead laid in ramps in front of the glass; more of it as the window grows; on a filled arch over lancets or alone as `window` says; `geometric`, coloured pieces laid out as `pattern` says; `grisaille`, white quarries with ornament leaded over them, laid out anew by each seed (borders of pearls and fillets, a central figure, lattices, scrolls of leaves, coloured bosses); `rose`, the original rose flower drawn by rule (petals about a gold middle, a band of medallions, in a tall window over a stem and leaves) in its own colours, which ignores `period`. Pictorial subjects, pictures of things: `floral`, a rose of compartments (in a tall window at the head over a stem and leaves), kept until generated pictures replace it",
+            help: "What stained glass shows, in two families. Abstract, drawn by rule: Cathedral (a great rose window's tracery: a medallion at the middle, radiating lights, foiled roundels round the rim; each seed a different design, more of it as the window grows), Geometric (coloured pieces, random or striped), Grisaille (white quarries with ornament leaded over them, laid out anew by each seed), Rose (the original rose flower in its own colours), or Any, which the seed chooses between Cathedral and coloured pieces. Pictorial, pictures of things: Floral (a rose of compartments, in a tall window over a stem and leaves), until generated pictures replace it. A picture needs a flat face 24 microbricks across; on a smaller face, a dome, a curved band or a ring the glass is coloured pieces, and a picture asked for there is set to Geometric with a note saying why.",
+            mcp: "abstract subjects, drawn by rule: `any`, the cathedral rose or coloured pieces as the seed chooses where there is room for a picture and coloured pieces where not; `cathedral`, a great rose window's tracery drawn by compass and rule, its structure chosen by the seed (8 to 24 spokes; a foiled, rosette or wheel medallion; wheel or petal lights with round, pointed, trefoil or twin heads; a second ring of lights or roundels; glass, roundels or trefoils in the spandrels; a rim of roundels touching, roundels on glass or an arcade, their foils of 3 to 6 lobes), any two seeds of a block of 16 differing in at least two of these; exactly symmetric, coloured by symmetry, its lead laid in ramps in front of the glass; more of it as the window grows; on a filled arch over lancets or alone as `window` says; `geometric`, coloured pieces laid out as `pattern` says; `grisaille`, white quarries with ornament leaded over them, laid out anew by each seed (borders of pearls and fillets, a central figure, lattices, scrolls of leaves, coloured bosses); `rose`, the original rose flower drawn by rule (petals about a gold middle, a band of medallions, in a tall window over a stem and leaves) in its own colours. Pictorial subjects, pictures of things: `floral`, a rose of compartments (in a tall window at the head over a stem and leaves), kept until generated pictures replace it",
         }
         /// About how large a piece of stained glass is, in microbricks: a
         /// quarry's side on a box, the spacing of a round window's rings and
@@ -160,17 +160,6 @@ settings! {
             help: "Which way stripes run: along or across a curved band's curve; upright, level or diagonal on a flat window. Diagonal stripes are for flat windows; a band asked for them is striped along its curve, with a note.",
             mcp: "which way stripes run: `along` or `across` a band's curve, or on a flat window `along` upright, `across` level or `diagonal` at 45 degrees (its slant from the seed); a band asked for `diagonal` is striped `along`, and `glass_set_because` says why",
         }
-        /// Which period's colours random pieces and a picture are drawn in
-        /// (see [`palette`]): each colour's share of the glass as measured on
-        /// photographed windows of the period. Mixed, the start, is stained
-        /// glass as it was before the periods, so that a form saved before
-        /// them is coloured as it was (the user, 2026-11-20: "Period
-        /// palettes: 13th, 14th and 15th century and grisaille").
-        period: word(Period, PERIODS) = Period::Mixed => {
-            label: "Period",
-            help: "Which period's colours random pieces and a picture are drawn in, each colour as much of the glass as on real windows of the time. Mixed: windows of every period, from the Colours count. 13th century: deep blue and ruby, more colour than white. 14th: paler, with yellow. 15th: mostly white touched with yellow. Grisaille: nine tenths white. Stripes take every colour evenly; a Grisaille subject is always in grisaille's, and a Rose in its own.",
-            mcp: "`mixed` (as before the periods, from `colours`), `thirteenth`, `fourteenth`, `fifteenth` or `grisaille`: which period's colour shares random pieces and a picture are drawn in, measured on real windows (the 13th century over half blue and red, the 15th over half white and yellow, grisaille nine tenths white); stripes ignore it, a `grisaille` subject is always in grisaille's, and a `rose` in its own",
-        }
         /// What a cathedral window on a filled arch is below its rose (see
         /// [`cathedral::Window`]): the user wanted cathedral windows as types
         /// of the filled Arch, not a form of their own (2026-11-22).
@@ -189,6 +178,20 @@ settings! {
             unit: "%",
             help: "How high the two arches under the rose stand. Lower gives the rose more room, and more detail with it. 100: they spring where the main arch does, and the rose is as small as that leaves it. 0: the rose is as wide as the arch, the arches pushed down beneath it, cutting their lancets at the sill in a short window. The arches below them keep their own proportions.",
             mcp: "read for a filled arch glazed in `cathedral` with `lancets` and tall enough for them: how high the two arches under the rose stand, in percent; 100 springs them where the arch does, leaving the rose a third of the arch's half width on a round head, and lower pushes them down to give the rose room, until at 0 the rose is as wide as the arch (its middle on the arch's springing) and is planned with the detail a rose alone of that size has; in a short window the lancets under it may then spring below the sill, which cuts them; the smaller arches further down keep their own proportions",
+        }
+        /// How see-through every pane is, in the game's eleven steps of
+        /// glass ([`tenths_clear`]): 0 glass not seen through, 10 wholly
+        /// clear. The editor colours every pane of plain or stained glass
+        /// in the alpha of this step ([`alpha_clear`]), over its colour's
+        /// own; the lead and the frame stay opaque. It changes no brick
+        /// and no colour number, so a change of it builds nothing (see
+        /// [`Glass::uncoloured`]). The user, 2026-11-23: "there should be a
+        /// slider for transparency for windows because they are too
+        /// transparent for the game right now".
+        transparency: whole(0, 10) = USUAL_TRANSPARENCY => {
+            label: "Transparency",
+            help: "How see-through every pane is, in the game's steps of glass: 0 is glass you cannot see through, 10 wholly clear. It sets every pane of the window at once, over each colour's own alpha; the lead and the frame stay solid.",
+            mcp: "how see-through every pane of plain or stained glass is, in the game's steps of glass: 0 glass not seen through, 10 wholly clear; it sets the alpha every pane is drawn and written with, over each colour's own alpha, and the lead and frame stay opaque; a change of it builds nothing",
         }
     }
 }

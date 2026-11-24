@@ -9,6 +9,7 @@ mod group;
 mod handles;
 mod joins;
 mod landscape;
+pub(crate) mod recolour;
 
 #[test]
 fn the_menu_is_in_its_order_and_every_form_of_the_core_has_its_entry() {

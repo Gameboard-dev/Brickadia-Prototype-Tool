@@ -4,6 +4,7 @@ use super::*;
 
 mod forms;
 mod landscape;
+mod recolour;
 
 fn no_tools(_: &str, _: &Value) -> Answered {
     Err("no tool was expected to be called".into())

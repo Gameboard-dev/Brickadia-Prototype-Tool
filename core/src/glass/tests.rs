@@ -528,7 +528,7 @@ fn glass_on_another_form_changes_nothing() {
 #[test]
 fn glass_is_saved_and_read_back() {
     use crate::report::{parse_spec, spec_text};
-    for glass in [Glass::DEFAULT, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, frame: Bars::Poles, floor: true, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Floral, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern: Pattern::Striped, direction: Direction::Across, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Grisaille, period: Period::Fifteenth, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Cathedral, period: Period::Thirteenth, window: Window::Rose, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Cathedral, lower_arches: 15, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Rose, ..Glass::DEFAULT }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, frame: Bars::Blocks, floor: false, ..Glass::DEFAULT }, Glass { corners: 5, floor: true, ..Glass::DEFAULT }] {
+    for glass in [Glass::DEFAULT, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, frame: Bars::Poles, floor: true, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Floral, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern: Pattern::Striped, direction: Direction::Across, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Grisaille, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Cathedral, window: Window::Rose, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Cathedral, lower_arches: 15, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Rose, ..Glass::DEFAULT }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, frame: Bars::Blocks, floor: false, ..Glass::DEFAULT }, Glass { corners: 5, floor: true, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, transparency: 9, ..Glass::DEFAULT }, Glass { transparency: 0, ..Glass::DEFAULT }] {
         let spec = Spec { glass: Some(glass), ..dome(6) };
         let text = spec_text(&spec);
         let frame = if glass.frame == Bars::Poles { "poles" } else { "blocks" };
@@ -536,10 +536,9 @@ fn glass_is_saved_and_read_back() {
         let subject = SUBJECTS.iter().find(|w| w.0 == glass.subject).unwrap().1;
         let pattern = PATTERNS.iter().find(|w| w.0 == glass.pattern).unwrap().1;
         let direction = DIRECTIONS.iter().find(|w| w.0 == glass.direction).unwrap().1;
-        let period = PERIODS.iter().find(|w| w.0 == glass.period).unwrap().1;
         let window = WINDOWS.iter().find(|w| w.0 == glass.window).unwrap().1;
-        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{},{pattern},{direction},{period},{window},{}
-", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8, glass.piece, glass.lead, glass.colours, glass.border, glass.seed, glass.lower_arches)), "{text}");
+        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{},{pattern},{direction},{window},{},{}
+", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8, glass.piece, glass.lead, glass.colours, glass.border, glass.seed, glass.lower_arches, glass.transparency)), "{text}");
         assert_eq!(parse_spec(&text).unwrap().glass, Some(glass));
     }
     // a form with none says nothing of it, so its save is as it was before glass
@@ -592,7 +591,7 @@ fn alpha_maps_to_intensity() {
 fn against_exact(spec: &Spec) -> (f64, [f64; 2]) {
     let spec = spec.snapped();
     let glass = spec.glass.unwrap().clamped();
-    let built = sphere(&spec, glass, Threads::ONE).unwrap().finish(false, 80, Threads::ONE);
+    let built = sphere(&spec, glass, Threads::ONE).unwrap().finish(false, 80, Threads::ONE).0;
     let dome = Dome::new(&spec, glass).unwrap();
     let mut held: HashMap<[i32; 3], &crate::shapes::CellBrick> = HashMap::new();
     for b in &built.bricks {

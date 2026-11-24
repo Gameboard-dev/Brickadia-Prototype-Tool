@@ -328,37 +328,13 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 }
             }
             let picture = subject_used.is_some_and(|used| PICTURES.contains(&used));
-            // Which period's colours: for random pieces, a cathedral rose and a floral picture, not for
-            // stripes (which take every colour evenly) or a grisaille (in
-            // grisaille's own).
-            let random = subject_used == Some(Subject::Geometric) && pattern_used == Pattern::Random;
-            if random || matches!(subject_used, Some(Subject::Floral | Subject::Cathedral)) {
-                use brickloft_core::glass::{Period, PERIODS};
-                let named = |period: Period| match period {
-                    Period::Mixed => "Mixed",
-                    Period::Thirteenth => "13th century",
-                    Period::Fourteenth => "14th century",
-                    Period::Fifteenth => "15th century",
-                    Period::Grisaille => "Grisaille",
-                };
-                helped(ui, G.period.help, |ui| {
-                    ComboBox::from_label(G.period.label).selected_text(named(glass.period)).show_ui(ui, |ui| {
-                        for (period, _) in PERIODS {
-                            ui.selectable_value(&mut glass.period, period, named(period));
-                        }
-                    })
-                    .response
-                });
-            }
             if !ball {
                 slider(ui, &mut glass.piece, &G.piece);
                 slider(ui, &mut glass.lead, &G.lead);
             }
-            // (a picture draws each part in the colour of what it is, so the count is for coloured pieces alone, and for them only where the period is Mixed or they are striped; the border for a picture alone)
+            // (a picture draws each part in the colour of what it is, so the count is for coloured pieces alone; the border for a picture alone)
             if !picture {
-                if !random || glass.period == brickloft_core::glass::Period::Mixed {
-                    slider(ui, &mut glass.colours, &G.colours);
-                }
+                slider(ui, &mut glass.colours, &G.colours);
             } else if subject_used != Some(Subject::Cathedral) {
                 // (a cathedral rose has no border: its roundels are its rim)
                 slider(ui, &mut glass.border, &G.border);
@@ -391,9 +367,14 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // is gone until poles are built (the user, 2026-11-20), since a list
         // of one choice chooses nothing. A save or MCP asking for poles is
         // set to blocks with a note: see `brickloft_core::glass::settle`.)
-        // (How see-through the panes are is the alpha of their colour, the
-        // second, below; the Transparency slider that was here is gone, as
-        // the user asked when colours were given an alpha, 2026-11-18.)
+        // How see-through the panes are, plain or stained: one of the
+        // game's steps of glass for every pane, over each colour's own
+        // alpha. The slider that was here went when colours were given an
+        // alpha (2026-11-18), and each pane then took its colour's; the
+        // user, 2026-11-23: "there should be a slider for transparency for
+        // windows because they are too transparent for the game right
+        // now". A change of it builds nothing (see `state::unbuilt`).
+        slider(ui, &mut glass.transparency, &G.transparency);
         // (a box glazed as one window has no floor, so there the tick is greyed and keeps its value for when the box is large enough)
         if state.form == Menu::Cube {
             helped(ui, G.floor.help, |ui| ui.add_enabled(boxed, egui::Checkbox::new(&mut glass.floor, G.floor.label)));
