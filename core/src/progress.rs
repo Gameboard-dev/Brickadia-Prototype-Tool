@@ -378,7 +378,7 @@ mod tests {
             Spec { form: Form::Tree, points: vec![at], radius: spread, rise: Some(height), tree: crate::tree::Tree { seed: 3, ..crate::tree::Tree::of(kind) }, ..Spec::default() }
         };
         let sphere = Spec { form: Form::Sphere, points: vec![at], radius: 30.0, fill: true, ..Spec::default() };
-        let mosaic = crate::pattern::Mosaic { style: 4, size: 2, bevel: false, border: 1, seed: 5, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [40, 30] };
+        let mosaic = crate::pattern::Mosaic { style: 4, size: 2, bevel: false, border: 1, seed: 5, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [40, 30] };
         let mesh = std::sync::Arc::new(crate::mesh::made::house());
         vec![
             ("oak", tree(crate::tree::Kind::Oak)),

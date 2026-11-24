@@ -84,7 +84,7 @@ fn the_legs_reach_the_ground_as_part_of_the_arch() {
 #[test]
 fn the_arch_pattern_runs_down_its_piers() {
     let style = crate::pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap();
-    let mosaic = crate::pattern::Mosaic { style, size: 2, bevel: false, mortar: true, sunk: false, stagger: 50, upright: false, uneven: [0; 2], border: 0, seed: 1 };
+    let mosaic = crate::pattern::Mosaic { style, size: 2, bevel: false, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2], border: 0, seed: 1 };
     let spec = Spec { mosaic: Some(mosaic), ..arch(ArchType::Round, 8.0, 8, Some(Legs { plinth: 4, ..legs() })) };
     let built = build(&spec).unwrap();
     let pier: HashSet<u8> = built.bricks.iter().zip(&built.shades).filter(|(b, _)| b.min[2] >= 4 && b.min[2] + b.ext[2] <= 30).map(|(_, s)| *s).collect();

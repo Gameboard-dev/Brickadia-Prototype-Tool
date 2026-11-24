@@ -115,13 +115,16 @@ pub fn source(bytes: &[u8], design: [i32; 2], span: Option<[i32; 2]>, made_from:
     Ok(Source::new(png, image, design, span, made_from))
 }
 
-/// A form's picture as read from a save: its pixels read from its PNG.
-/// A picture whose PNG cannot be read is left without pixels, and the
-/// Canvas is then blank.
+/// A form's pictures as read from a save, its own and each face's: their
+/// pixels read from their PNGs. A picture whose PNG cannot be read is left
+/// without pixels, and its face is then blank.
 pub fn attach(spec: &mut brickloft_core::spec::Spec) {
-    let Some(source) = spec.picture.source.as_ref().filter(|s| !s.drawable() && !s.png.is_empty()) else { return };
-    if let Ok(image) = decode(&source.png) {
-        spec.picture.source = Some(std::sync::Arc::new(source.with_image(image)));
+    let pictures = std::iter::once(&mut spec.picture).chain(spec.face_pictures.iter_mut().map(|(_, p)| p));
+    for picture in pictures {
+        let Some(source) = picture.source.as_ref().filter(|s| !s.drawable() && !s.png.is_empty()) else { continue };
+        if let Ok(image) = decode(&source.png) {
+            picture.source = Some(std::sync::Arc::new(source.with_image(image)));
+        }
     }
 }
 

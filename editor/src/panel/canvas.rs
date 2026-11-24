@@ -23,10 +23,20 @@ pub(super) fn canvas(ui: &mut Ui, state: &mut State) {
     if !state.is_canvas() {
         return;
     }
+    style(ui, state);
+    per_face(ui, state);
     generated(ui, state);
     // (a picture also comes by being dropped or pasted on the editor, as a mesh does; or named over MCP)
-    let had = state.spec.picture.drawable().is_some_and(|s| s.made_from.is_none());
-    let what = if had { "Drop or paste another PNG or JPG on the editor to change the picture." } else { "Or drop or paste a PNG or JPG file on the editor: it is laid on the Canvas, and saved with the form." };
+    let to = state.picture_target();
+    let had = match to {
+        Some(face) => state.spec.face_pictures.iter().any(|(f, p)| *f == face && p.drawable().is_some_and(|s| s.made_from.is_none())),
+        None => state.spec.picture.drawable().is_some_and(|s| s.made_from.is_none()),
+    };
+    let what = match (to, had) {
+        (Some(face), _) => format!("Drop or paste a PNG or JPG on the editor to give the {} face its own picture.", face.name()),
+        (None, true) => "Drop or paste another PNG or JPG on the editor to change the picture.".to_string(),
+        (None, false) => "Or drop or paste a PNG or JPG file on the editor: it is laid on the Canvas, and saved with the form.".to_string(),
+    };
     told(ui.label(what), help("canvas_picture_file"));
     #[cfg(target_arch = "wasm32")]
     ui.label("The browser page cannot read a picture file: use the desktop editor.");
@@ -34,7 +44,7 @@ pub(super) fn canvas(ui: &mut Ui, state: &mut State) {
     if let Some(notice) = brickloft_core::canvas::picture_notice(&state.full_spec()) {
         note_line(ui, notice, help("canvas_picture_file"));
     }
-    let pictured = state.spec.picture.drawable().is_some();
+    let pictured = state.spec.picture.drawable().is_some() || state.spec.face_pictures.iter().any(|(_, p)| p.drawable().is_some());
     let Some(canvas) = state.spec.canvas.as_mut() else { return };
     // (Detail changes the pieces, so the Canvas is built again as it moves; with no picture there is nothing for it to keep)
     if pictured {
@@ -42,6 +52,83 @@ pub(super) fn canvas(ui: &mut Ui, state: &mut State) {
     }
     // (Transparency changes no brick, only the colour each is drawn and written in: nothing is built again, see `state::unbuilt`)
     slider(ui, &mut canvas.transparency, &C.transparency);
+}
+
+/// How the picture is laid: Style, and the Shapes of Geometrize, offered
+/// only when Geometrize is chosen (the user, 2026-11-24: "the algorithm
+/// type ... can be chosen from a dropdown when Geometrize is selected").
+fn style(ui: &mut Ui, state: &mut State) {
+    use brickloft_core::canvas::{Style, SHAPES, STYLES};
+    let Some(canvas) = state.spec.canvas.as_mut() else { return };
+    let named = |style: Style| match style {
+        Style::Pixels => "Pixels",
+        Style::Geometrize => "Geometrize",
+    };
+    let mut chosen = canvas.style;
+    helped(ui, C.style.help, |ui| {
+        ComboBox::from_label(C.style.label).selected_text(named(canvas.style)).show_ui(ui, |ui| {
+            for (style, _) in STYLES {
+                ui.selectable_value(&mut chosen, style, named(style));
+            }
+        })
+        .response
+    });
+    // (a change of style starts its Detail where that style starts: see `Canvas::restyled`)
+    *canvas = canvas.restyled(chosen);
+    if canvas.style == Style::Geometrize {
+        helped(ui, C.shapes.help, |ui| {
+            ComboBox::from_label(C.shapes.label).selected_text(canvas.shapes.label()).show_ui(ui, |ui| {
+                for (shapes, _) in SHAPES {
+                    ui.selectable_value(&mut canvas.shapes, shapes, shapes.label());
+                }
+            })
+            .response
+        });
+    }
+}
+
+/// A face's name as the panel lists it: "Front".
+fn titled(face: brickloft_core::canvas::faces::Face) -> String {
+    let name = face.name();
+    name[..1].to_ascii_uppercase() + &name[1..]
+}
+
+/// One picture per face, and the faces the form has now, listed afresh
+/// each frame so that a face that appears or goes as the form is resized
+/// is shown or not at once (the user, 2026-11-24: "update the UI live
+/// whenever additional faces (flat surfaces) appear, or old faces
+/// disappear or become too thin"). The face picked is where Generate, a
+/// dropped or pasted file and MCP put a picture; a face's own picture is
+/// kept while the face is gone, and said so.
+fn per_face(ui: &mut Ui, state: &mut State) {
+    let Some(canvas) = state.spec.canvas.as_mut() else { return };
+    tick(ui, &mut canvas.per_face, &C.per_face);
+    if !canvas.per_face {
+        return;
+    }
+    let full = state.full_spec();
+    let listed = brickloft_core::canvas::faces::faces(&full);
+    let picked = state.picture_target();
+    if listed.is_empty() {
+        note_line(ui, "No face has room for a canvas now: make the form larger.", C.per_face.help);
+    }
+    for &face in &listed {
+        let own = state.spec.face_pictures.iter().any(|(f, p)| *f == face && p.drawable().is_some());
+        let size = brickloft_core::canvas::faces::size_of(&full, face).map_or_else(String::new, |s| format!(" ({} by {})", s[0], s[1]));
+        let text = format!("{}{size}: {}", titled(face), if own { "its own picture" } else { "the form's picture" });
+        if helped(ui, C.per_face.help, |ui| ui.selectable_label(picked == Some(face), text)).clicked() {
+            state.canvas_face = Some(face);
+        }
+    }
+    if let Some(face) = picked.filter(|f| state.spec.face_pictures.iter().any(|(g, _)| g == f)) {
+        if helped(ui, C.per_face.help, |ui| ui.button(format!("Show the form's picture on the {} face", face.name()))).clicked() {
+            state.forget_face_picture(face);
+        }
+    }
+    let kept: Vec<&str> = state.spec.face_pictures.iter().filter(|(f, _)| !listed.contains(f)).map(|(f, _)| f.name()).collect();
+    if !kept.is_empty() {
+        ui.label(format!("Kept for faces with no room now: {}. Each shows again when its face has room.", kept.join(", ")));
+    }
 }
 
 /// The picture's prompt, seed and Generate, and what the generator has
@@ -135,7 +222,11 @@ fn generated(ui: &mut Ui, state: &mut State) {
             }
             _ => {}
         }
-        if state.spec.picture.drawable().is_none() && !running {
+        // (with one picture a face, a face's own picture is a picture too: the line said "No picture yet" over a box
+        // whose six faces each had one, canvas106's per-face panel)
+        let per_face = state.spec.canvas.is_some_and(|c| c.per_face);
+        let pictured = state.spec.picture.drawable().is_some() || (per_face && state.spec.face_pictures.iter().any(|(_, p)| p.drawable().is_some()));
+        if !pictured && !running {
             ui.label("No picture yet: the Canvas is blank until one is generated or a file is dropped on it.");
         }
     }

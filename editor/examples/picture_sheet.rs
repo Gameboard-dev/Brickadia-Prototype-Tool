@@ -28,13 +28,16 @@
 //! it, and prints the least size across for a ladder of thresholds: the
 //! pictures the threshold `picture::FAITHFUL` was chosen from.
 //!
+//! `--montage OUT COLUMNS WIDTH SHEETS` lays sheets written by the other
+//! modes side by side in one picture (see `montage`).
+//!
 //! The pictures are only read, never written anywhere.
 
 use brickloft_core::curves::ArchType;
 use brickloft_core::glass::front::Front;
 use brickloft_core::canvas::picture::{self, Source};
 use brickloft_core::canvas::pixels::{self, area_mean, encode};
-use brickloft_core::canvas::{face_box, slants, Canvas as Settings};
+use brickloft_core::canvas::{face_box, Canvas as Settings};
 use brickloft_core::spec::settle_orders as settle;
 use brickloft_core::par::Threads;
 use brickloft_core::spec::{build_with, Built, Form, Legs, Spec};
@@ -159,10 +162,15 @@ fn wrapped(text: &str, most: usize) -> Vec<String> {
     lines
 }
 
+/// The Canvas's settings the sheet lays its windows with, but for the
+/// Detail: as a Canvas starts, or the style and shapes `--grid` is given
+/// (`--style pixels|geometrize`, `--shapes WORD`, the save's words).
+static LAID: std::sync::OnceLock<Settings> = std::sync::OnceLock::new();
+
 /// The window for a picture of aspect `tall` (height over width), about
 /// `across` cells across, at Detail `detail`.
 fn window(tall: f64, across: f64, detail: i32) -> Spec {
-    let canvas = Settings { detail, ..Settings::DEFAULT };
+    let canvas = Settings { detail, ..*LAID.get_or_init(|| Settings::DEFAULT) };
     if tall > 1.25 {
         // a pointed arch: its feet `half` either side, springing so that the whole is `tall` times as high as wide
         let half = across / 2.0;
@@ -210,6 +218,23 @@ fn seen(built: &Built, per: usize) -> (Canvas, Vec<bool>, Front) {
                 (None, Some(s)) => { let c = set[s as usize % set.len()]; [c[0], c[1], c[2]] }
                 (None, None) => WALL,
             };
+        }
+    }
+    // (a point on the diagonal of a cut, which neither of its two halves holds, as `Front` samples each brick at its
+    // points' middles, a square box's along its diagonal: given the point beside it, so that the picture's cuts do
+    // not show as faint lines of the wall across every tile, and across the picture's own tile, which takes its
+    // points from here; a point between glass on both sides along a row or a column is such a point)
+    for y in 0..view.h {
+        for x in 0..view.w {
+            let k = x + view.w * y;
+            if glass[k] || out.px[k] != WALL {
+                continue;
+            }
+            let along = (x > 0 && x + 1 < view.w && glass[k - 1] && glass[k + 1]).then(|| k - 1);
+            let across = (y > 0 && y + 1 < view.h && glass[k - view.w] && glass[k + view.w]).then(|| k - view.w);
+            if let Some(from) = along.or(across) {
+                (out.px[k], glass[k]) = (out.px[from], true);
+            }
         }
     }
     (out, glass, view)
@@ -446,6 +471,98 @@ fn load(path: &str) {
     }
 }
 
+/// `--grid OUT DETAILS PICTURE...` (DETAILS as `8,12,16`): for each
+/// picture a sheet `NAME.png` in OUT, a row for each size, 100 and 200
+/// across, each row the picture as the window covers it and then the
+/// bricks at each Detail; a close-up `NAME-close.png` of the picture
+/// against the bricks at 200 across and the middle Detail, 40 cells
+/// square, 15 pixels a cell; and a line of measures for each, with how
+/// long the build took (the fit of the picture with shapes is kept with
+/// it, so each Detail after the first, higher one is cut from it: the
+/// times are the build of a picture new to the window), in
+/// `grid-metrics.txt`.
+fn grid(out: &str, details: &[i32], pictures: &[String]) {
+    std::fs::create_dir_all(out).unwrap();
+    let mut metrics = String::new();
+    let gap = 8;
+    let row_h = TILE + TEXT_LINES * LINE + gap;
+    for path in pictures {
+        let bytes = std::fs::read(path).unwrap();
+        let image = brickloft_editor::image_file::decode(&bytes).unwrap();
+        let tall = image.h as f64 / image.w as f64;
+        let name = name_of(path);
+        let mut sheet = Canvas::new((details.len() + 1) * (TILE + gap), 2 * row_h);
+        for (row, across) in [100, 200].into_iter().enumerate() {
+            let y0 = row * row_h;
+            let laid = *LAID.get_or_init(|| Settings::DEFAULT);
+            let style = match laid.style {
+                brickloft_core::canvas::Style::Pixels => "pixels".to_string(),
+                brickloft_core::canvas::Style::Geometrize => format!("geometrize, {}", laid.shapes.label().to_lowercase()),
+            };
+            sheet.label(&format!("{name} at {across}, {style}"), 4, y0 + TILE + 4);
+            // (highest Detail first: the fit made for it serves the lower ones, so each time is a fresh fit or a cut of it)
+            let mut order: Vec<(usize, i32)> = details.iter().copied().enumerate().collect();
+            order.sort_by_key(|(_, d)| -d);
+            for (k, detail) in order {
+                let (spec, _, source) = with_picture(window(tall, across as f64, detail), &bytes);
+                let started = std::time::Instant::now();
+                let built = build(&spec);
+                let took = started.elapsed().as_secs_f64() * 1000.0;
+                let (line, view, truth) = measured(&built, &source);
+                if k == 0 {
+                    sheet.put(&fitted(&truth, TILE, TILE), 0, y0);
+                }
+                let x = (k + 1) * (TILE + gap);
+                sheet.put(&fitted(&view, TILE, TILE), x, y0);
+                sheet.label(&format!("detail {detail}: {line}"), x, y0 + TILE + 4);
+                let how = match spec.canvas.unwrap().style {
+                    brickloft_core::canvas::Style::Pixels => format!("blocks of {}", picture::block_for(detail)),
+                    brickloft_core::canvas::Style::Geometrize => format!("{} shapes ({})", brickloft_core::canvas::patches::shapes_for(detail), spec.canvas.unwrap().shapes.label()),
+                };
+                let _ = writeln!(metrics, "{name} at {across}, detail {detail}: face {:?}, {line}, {how}, built in {took:.0} ms", face_box(&spec).unwrap());
+                if across == 200 && detail == details[details.len() / 2] {
+                    let (cut_view, glass, _) = seen(&built, CLOSE_PER);
+                    let truth = source_at(&source, &cut_view, &glass, CLOSE_PER);
+                    let side = CLOSE;
+                    let (zx, zy) = (cut_view.w / 2 - side / 2 - cut_view.w / 10, cut_view.h / 2 - side / 2 - cut_view.h / 10);
+                    let crop = |c: &Canvas| Canvas { w: side, h: side, px: (0..side * side).map(|k| c.px[zx + k % side + c.w * (zy + k / side)]).collect() };
+                    let mut close = Canvas::new(2 * CLOSE + gap, CLOSE);
+                    close.put(&crop(&truth), 0, 0);
+                    close.put(&crop(&cut_view), CLOSE + gap, 0);
+                    save(&format!("{out}/{name}-close.png"), close.w, close.h, &close.px);
+                }
+            }
+        }
+        save(&format!("{out}/{name}.png"), sheet.w, sheet.h, &sheet.px);
+    }
+    print!("{metrics}");
+    std::fs::write(format!("{out}/grid-metrics.txt"), &metrics).unwrap();
+}
+
+/// `--montage OUT COLUMNS WIDTH PICTURE...`: the pictures (sheets the
+/// other modes wrote) side by side in rows of COLUMNS, each scaled to
+/// WIDTH pixels across at the first one's proportions, its folder and name
+/// under it, written to OUT: many sheets in one picture, to look over a
+/// whole run at once.
+fn montage(out: &str, columns: usize, width: usize, pictures: &[String]) {
+    let load = |path: &String| {
+        let image = brickloft_editor::image_file::decode(&std::fs::read(path).unwrap()).unwrap();
+        Canvas { w: image.w, h: image.h, px: image.rgb.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect() }
+    };
+    let first = load(&pictures[0]);
+    let height = width * first.h / first.w.max(1);
+    let (cell_w, cell_h) = (width + 8, height + LINE + 8);
+    let rows = pictures.len().div_ceil(columns.max(1));
+    let mut sheet = Canvas::new(columns * cell_w, rows * cell_h);
+    for (k, path) in pictures.iter().enumerate() {
+        let (x, y) = (k % columns * cell_w, k / columns * cell_h);
+        sheet.put(&fitted(&load(path), width, height), x, y);
+        let folder = std::path::Path::new(path).parent().and_then(|p| p.file_name()).map_or(String::new(), |f| f.to_string_lossy().to_string());
+        sheet.write(&format!("{folder}/{}", name_of(path)), x + 4, y + height + 4);
+    }
+    save(out, sheet.w, sheet.h, &sheet.px);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--likeness") {
@@ -457,6 +574,25 @@ fn main() {
     }
     if args.first().map(String::as_str) == Some("--load") {
         return load(&args[1]);
+    }
+    if args.first().map(String::as_str) == Some("--montage") {
+        return montage(&args[1], args[2].parse().expect("--montage OUT COLUMNS WIDTH PICTURES"), args[3].parse().expect("a tile width in pixels"), &args[4..]);
+    }
+    if args.first().map(String::as_str) == Some("--grid") {
+        let details: Vec<i32> = args[2].split(',').map(|d| d.parse().unwrap()).collect();
+        // (the style and shapes, as `--style WORD` and `--shapes WORD` before the pictures)
+        let mut laid = Settings::DEFAULT;
+        let mut rest = &args[3..];
+        while let [flag, word, more @ ..] = rest {
+            match flag.as_str() {
+                "--style" => laid.style = brickloft_core::canvas::STYLES.iter().find(|s| s.1 == word).expect("--style pixels or geometrize").0,
+                "--shapes" => laid.shapes = brickloft_core::canvas::SHAPES.iter().find(|s| s.1 == word).expect("--shapes: a save word of the Shapes setting").0,
+                _ => break,
+            }
+            rest = more;
+        }
+        let _ = LAID.set(laid);
+        return grid(&args[1], &details, rest);
     }
     let out = args.first().expect("an output folder").clone();
     let pictures = &args[1..];
@@ -533,23 +669,21 @@ fn main() {
     let y0 = (pictures.len() + 2) * row_h;
     let (spec, _, source) = with_picture(window(tall, 200.0, Settings::DEFAULT.detail), &first);
     let cut = build(&spec);
-    let cubes = slants::without(|| build_with(&spec, false, Threads::ONE).unwrap());
     let (cut_view, glass, _) = seen(&cut, CLOSE_PER);
-    let (cube_view, _, _) = seen(&cubes, CLOSE_PER);
     let truth = source_at(&source, &cut_view, &glass, CLOSE_PER);
     // (a square a fifth of the window across, about the middle a little up and left, where the rose's petals curve)
     let side = CLOSE;
     let (zx, zy) = (cut_view.w / 2 - side / 2 - cut_view.w / 10, cut_view.h / 2 - side / 2 - cut_view.h / 10);
     let crop = |c: &Canvas| Canvas { w: side, h: side, px: (0..side * side).map(|k| c.px[zx + k % side + c.w * (zy + k / side)]).collect() };
     // (and the three on their own, `close-up.png`, to be seen at their size: the sheet is too large to see whole)
-    let mut close = Canvas::new(3 * CLOSE + 2 * gap, CLOSE);
-    for (k, (c, label)) in [(&truth, "the picture"), (&cut_view, "cut on the slant"), (&cube_view, "cubes alone")].into_iter().enumerate() {
+    let mut close = Canvas::new(2 * CLOSE + gap, CLOSE);
+    for (k, (c, label)) in [(&truth, "the picture"), (&cut_view, "the bricks")].into_iter().enumerate() {
         sheet.put(&crop(c), k * (CLOSE + gap), y0);
         sheet.label(&format!("{label}, 200 across, close up"), k * (CLOSE + gap), y0 + CLOSE + 4);
         close.put(&crop(c), k * (CLOSE + gap), 0);
     }
     save(&format!("{out}/close-up.png"), close.w, close.h, &close.px);
-    let _ = writeln!(metrics, "close-up at 200: {} bricks cut on the slant, {} in cubes alone", cut.bricks.len(), cubes.bricks.len());
+    let _ = writeln!(metrics, "close-up at 200: {} bricks", cut.bricks.len());
     print!("{metrics}");
     std::fs::write(format!("{out}/metrics.txt"), &metrics).unwrap();
     save(&format!("{out}/contact-sheet.png"), sheet.w, sheet.h, &sheet.px);

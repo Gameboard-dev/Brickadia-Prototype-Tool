@@ -177,7 +177,14 @@ shortest length, so it shows on the largest face: the top of a floor, or
 the face of a wall. When two lengths are equally short, the pattern goes
 through the height before the depth, and through the depth before the
 width. A cube 6 microbricks or more through its shortest length has a
-tile pattern on its four sides too.
+tile pattern on its four sides too. Bricks and cobblestone run on round
+the cube's corners: its four sides are laid as one strip, so courses meet
+at the same heights round every corner, a corner brick is one block with
+its long side on one face and its end on the next (by turns, course by
+course), a stone at a corner is one stone round it, and the stones of the
+top and bottom rows run on over the edge onto the top and bottom. (Not with
+**Courses upright**, nor on a cube too small for a brick at each end of a
+side.)
 
 Unticking **Solid** makes the cube hollow, with walls as thick as **Wall
 thickness** on all six sides. A hollow cube that is too short to have room
@@ -802,7 +809,7 @@ have a picture laid on their flat faces: see [Canvas](#canvas).
 | **medallions** | a few ringed figures repeated over the whole floor |
 | **rug** | a Persian carpet: nested borders, a lobed medallion with pendants, corner pieces, and scrolling stems with flowers and leaves |
 | **planks** | a floor of boards |
-| **bricks** | courses of bricks, every one a rectangle, with or without mortar, and with their tops bevelled if you like |
+| **bricks** | courses of bricks, every one a rectangle, with or without mortar, and bevelled on every flat face if you like |
 | **cobblestone** | stones of any shape fitted together, with or without mortar |
 
 <img src="images/stepping-stones.png" width="340" alt="A curved path laid as stepping stones"> <img src="images/pattern-stones-fitted.png" width="340" alt="A square floor of stepping stones fitted together with the gap at 0">
@@ -823,6 +830,18 @@ side of an edge are laid to the same straight line, with sharp corners
 where three meet. Slivers can remain at the rim of the floor and along an
 edge that is nearly level.
 
+On a **Cube** the stones go round all six faces. Each face's stones are a
+fifth of a stone deep, and one microbrick at the least, over a core in
+the pattern's first colour, which shows in the gaps. A stone that reaches
+an edge carries on round it as the same stone in the same colour: each
+place on the box belongs to the stone whose middle is nearest to it
+through the air, and a place on an edge is equally far from that middle
+seen from either face. A box with no room for stones on two opposite
+faces and a core between them (twice the stones' depth and one more)
+has its stones pushed through it, as a floor's are. A hollow box closed
+all round is laid the same way where its walls are thicker than the
+stones are deep.
+
 The other five patterns are made of tiles one microbrick across. A tile is
 one colour, or it is cut along a diagonal into two triangles of two
 colours. A tile pattern colours a form and never reshapes it. The form is
@@ -834,12 +853,19 @@ they are, and each takes the pattern's colour at its middle.
 |---|---|
 | flat: a cube, a flat band, a filled outline | through the form, so the pattern shows on both of its faces |
 | flat in part: a disc with a rounded rim, a round tube broad enough to have a flat top | on the flat part. The rest keeps its bricks, in the pattern's first colour. |
-| a box 6 microbricks or more through its shortest length | on its four sides as well, one microbrick deep |
+| a box, solid or hollow and closed all round, 3 microbricks or more each way | on all six faces, one microbrick deep, each face with the pattern over its whole area, over a core in the pattern's first colour |
+| another form with flat sides, 6 microbricks or more through | on its sides as well, one microbrick deep |
 
 <img src="images/pattern-box-sides.png" width="340" alt="A box 60 microbricks by 44 and 24 tall laid as bricks: bevelled bricks on its top, and the same bricks flat on its sides"> <img src="images/pattern-rounded-disc.png" width="340" alt="A disc with a rounded rim laid as medallions: the pattern covers its flat top, and the sloped bricks of the rim are plain">
 
 A side takes the pattern only where it is a flat face. The rim of a disc
 is a curve built of short flat steps, so it stays plain.
+
+Bricks are laid in courses on flat faces, so they are not offered for a
+**Sphere**, a **Pyramid**, a **Revolve**, an **Imported** model or a band
+with **Round tube** ticked. A form of those that comes by bricks (from
+the form it was changed from, from MCP or from a save) is built without
+them: **Texture** is set to none, and a note says why and what to set.
 
 Medallions and the rug are their own mirror images and are set out from
 the middle of the floor.
@@ -868,32 +894,34 @@ Each pattern shows the settings it has a use for.
 | **Gap** | stepping stones | how wide the space between stones is, 0 to 8 microbricks. 0 fits them together. |
 | **Uneven** | stepping stones | 0 for stones as alike as scattered stones can be, 1 for small ones crowded among large |
 | **Size** | planks, bricks, cobblestone | how large the boards, bricks or cobbles are, 1 to 8. 2 is the usual size, 1 half of it and 4 twice. |
-| **Uneven along** | bricks, cobblestone | how unlike one another the pieces are along the courses, 0 to 100%. For bricks it moves the joints, so the bricks differ in length and stay rectangles. For cobblestone it moves each stone from side to side. |
-| **Uneven across** | bricks, cobblestone | the same across the courses. For bricks it moves the lines between courses, so the courses differ in depth. For cobblestone it moves each stone up and down. |
+| **Uneven along** | cobblestone | how unlike one another the cobbles are along the rows, 0 to 100%: it moves each stone from side to side |
+| **Uneven across** | cobblestone | the same across the rows: it moves each stone up and down |
 | **Mortar between** | bricks, cobblestone | a microbrick of mortar between one piece and the next. Without it the pieces touch and are told apart by their shades alone, so give the pattern several colours. |
 | **Tops** | bricks | **Flat**; **Bevelled**, which slopes the top microbrick of every brick down to its edge, all round it; or **Mortar sunk**, which leaves the bricks flat and lays the mortar one microbrick below them (with mortar only) |
 | **Grooved** | planks of **Size** 3 or more | slopes the last microbrick of every row of boards down to the next row, so each row stands one microbrick proud of the one beside it |
 | **Mortar sunk** | cobblestone with mortar | lays the mortar one microbrick below the stones |
-| **Uneven stagger** | bricks | moves each course along by an amount of its own, so the upright joints fall anywhere. Untick it to set one **Stagger** for every course. |
-| **Stagger** | bricks | how far each course is moved along from the one before, 0 to 50% of a brick's length. 50% is the usual half-brick bond and 0% stacks the bricks in columns. |
+| **Horizontal Stagger** | bricks | bricks of many lengths, laid so that no brick's top or bottom edge starts and ends where the brick over or under it does, and no upright joint lines up with one in the course above or below |
+| **Vertical Stagger** | bricks | bricks of three heights about a course's, laid so that no brick's left and right sides start and end where those of the brick beside it do, so no line between courses runs on |
 | **Courses upright** | bricks | runs the courses up the floor instead of across it, so the bricks stand on end |
 | **Border** | medallions, rug | how many microbricks of plain ground are left round the edge, 0 to 6 |
 | **Seed** | all | which one of the pattern: each whole number is a different one. **Another** takes the next number and the next of the pattern's sets of colours. |
 
-Bricks start all alike, with both **Uneven** settings at 0% and an uneven
-stagger. Cobblestone starts at 60% both ways, because cobbles all alike
-are a grid of squares. At the usual **Size** of 2 a course of bricks is 3
-microbricks deep, which leaves the lines between courses one microbrick
-to move, so **Uneven across** changes nothing below about 60%. A larger
-**Size** gives it room.
+Bricks start with **Horizontal Stagger** ticked and **Vertical Stagger**
+unticked: level courses of bricks of many lengths. With both ticked, both
+rules hold at once. With both unticked, the bricks are all one length in
+the usual half-brick bond, each course moved half a brick along from the
+one before. (How far it is moved is the `stagger` setting, which MCP and
+a save can set and the panel does not show.) Cobblestone starts at 60%
+both ways, because cobbles all alike are a grid of squares.
 
 **Bevelled** is real depth. The top microbrick of each brick is built of
 a sloped brick along each side and a hipped one at each corner, with the
 mortar at the foot of the slope. The sloped pieces along a side are joined
 into one long brick, so the top of a brick is nine bricks: four slopes,
 four corners and a block between them. The bevel needs a form 2 microbricks or more deep and does nothing to a
-shallower one. It is cut into one face only, the top of a floor, and the
-sides of a box are laid flat. Cobblestone has no bevel, because a
+shallower one. It is cut into every flat face: all six faces of a box,
+the top of a floor and its underside where the floor is 3 microbricks or
+more deep, and the flat sides of other forms. Cobblestone has no bevel, because a
 cobble's sides run at any angle and no brick slopes along them cleanly.
 
 **Grooved** and **Mortar sunk** are the depth planks, cobblestone and
@@ -906,15 +934,19 @@ because a narrower board would be half ramp and the floor would look
 ribbed. Sunk mortar is whole microbricks only: the stones or bricks keep
 their top microbrick, flat with upright sides, and the mortar does not.
 
-Unlike a bevel or grooves, sunk mortar goes round every face. A solid
-**Cube** with its mortar sunk is built as a core of mortar one microbrick
-in from every face, a handful of large bricks, under a shell one
-microbrick deep of the bricks or stones alone. Where the pattern has
-mortar the shell has a gap and the core shows through, so the mortar is
-one microbrick down on all six faces and on every edge and corner. The
-sides start their courses at the same corner, so a course meets itself
-round an edge. Another form with flat sides has its mortar sunk on its
-top, its underside (where it is 3 or more deep) and its sides.
+Unlike grooves, sunk mortar and a bevel go round every face. A
+**Cube**, solid or hollow and closed all round, is built as a core of
+mortar one microbrick in from every face, a handful of large bricks,
+under a shell one microbrick deep. With the mortar sunk the shell is the
+bricks or stones alone; bevelled, it is the bricks' bevelled tops alone.
+Where the pattern has mortar the shell has a gap and the core shows
+through, so the mortar is one microbrick down on all six faces and on
+every edge and corner. The faces start their courses at the same corner,
+so a course meets itself round an edge. (A hollow box with walls one
+microbrick thick has no room for a core, and keeps its faces as they
+were laid.) Another form with flat sides has its mortar sunk, or its
+bricks bevelled, on its top, its underside (where it is 3 or more deep)
+and its sides.
 
 <img src="images/pattern-planks-grooved.png" width="300" alt="A floor of grooved planks, each row of boards one microbrick proud of the next"> <img src="images/pattern-cobblestone-sunk.png" width="300" alt="A floor of cobblestones standing one microbrick proud of sunk mortar"> <img src="images/pattern-bricks-sunk.png" width="300" alt="A floor of flat bricks in a running bond, each standing one microbrick proud of sunk mortar">
 
@@ -1237,22 +1269,35 @@ so it is a texture of its own rather than a kind of glass: the user,
 different place". It is offered on the four forms that can have a flat
 face, the Arch, Cube, Circle and Spline, and on no other.
 
-| The form | Where the picture goes |
+Every flat face of the form gets a canvas of its own, as long as it is
+large enough to show a picture. The user asked for this on 2026-11-24:
+"each face gets a canvas, assuming it is beyond the minimum length,
+width, and height".
+
+| The form | The faces with a canvas |
 |---|---|
-| a cube | its largest face, through its shortest length; a box thick enough to be hollow has the picture on each of its six faces |
-| a filled arch | the arch's face, inside its band |
-| a circle | the circle's face, inside its rim |
-| a spline's filled outline | the outline's face, the spline lying flat in one plane |
+| a cube | the faces across its shortest length always; each of its other faces whose opening, inside a frame 3 microbricks wide, is at least 8 microbricks each way, so a box 14 or more each way has a canvas on all six |
+| a filled arch | the arch's front and back, inside its band |
+| a circle | the circle's front and back, inside its rim |
+| a spline's filled outline | the outline's two faces, the spline lying flat in one plane |
 
 Choosing Canvas on an arch, a circle or a spline ticks **Fill**, since
 an unfilled one has no face, and raises **Depth** to 3; on a cube it
 raises **Thickness** to 3. Both go back when another texture is chosen.
-A frame a microbrick wide runs round each face, 3 microbricks deep at
-the least, as a window's is. The picture is one pane, a single layer
-of microbricks at the middle of the depth (of an even depth, the layer
-nearer the front), whatever the depth: where an edge in the picture
-slopes, its cells are cut on the slant as two ramps side by side in
-that layer, one colour each, so the face is flush (see below).
+A frame runs round each face: a microbrick wide on an arch, a circle or
+a spline, and 3 on a box, where each face's frame is the edge of the
+faces beside it. The picture is a single
+layer of microbricks, the pane, set 2 microbricks in from the face, so
+that the frame stands 2 microbricks proud of it at the sides: the user
+asked that "the canvas remains 2-4 microbricks indented into the face
+with borders at the sides" however deep the form is made. A form 6 or
+more microbricks deep has a pane 2 in from each of its two faces, each
+drawn the right way round from its own side; at a depth of 4 the two
+panes are 1 in. A form 3 or 5 deep has one pane, at the middle of the
+depth, seen from both sides; it reads the right way round from the
+front, the right or the top. Where an edge in the picture is cut on the slant (in
+the Geometrize style, below), both halves of the cut are in the pane's
+one layer, so the face stays flush.
 
 The picture comes from the generator on this computer, from what you
 type in **Prompt** (see [generator.md](generator.md)), or from a PNG or
@@ -1262,32 +1307,80 @@ the face is one off-white colour, as a primed canvas is. Taking the
 Canvas off keeps the picture with the form, and choosing Canvas again
 brings it back.
 
-The picture becomes bricks cell by cell. It covers the face from its
-middle, keeping its proportions, and each microbrick of the face takes
-the mean colour of the part of the picture it covers, so the face has as
-many colours as the picture. Where a straight upright or level edge of
-the picture falls part way across a microbrick, the microbrick takes the
-colour covering more of it, so the edge stays a straight line of two
-colours with no line of their mix. Nothing is cut out of the picture: use a
-picture of what the face should show alone, flat and seen from in
-front. Neighbouring cells of near colours are joined into larger bricks
-of one colour, and where an edge of the picture runs at a slope (and only
-there: an upright or level edge is never cut), a run
-of cells along it is cut on the slant as two ramps in the same layer,
-one colour each side, instead of a staircase of cubes. How the cells, pieces and ramps
-are made is in [algorithm.md](algorithm.md), section 7.14, "The Canvas: a face drawn from a picture".
+The picture covers each face from its middle, keeping its proportions,
+so whatever reaches past the face's proportions is cut off at two
+sides. Nothing is cut out of the picture: use a picture of what the face
+should show alone, flat and seen from in front. **Style** then chooses
+how the picture becomes bricks.
+
+- **Pixels**, the style a Canvas starts in, lays the picture in square
+  blocks of microbricks, counted from the face's lower left corner. Each
+  block is one colour, the mean of the part of the picture it covers, so
+  it is the colour that part shows from a few steps away. **Detail** sets
+  the block size: at 20 every microbrick is a block of its own, at 19 the
+  blocks are 2 microbricks wide, and each step down makes them one
+  microbrick wider, up to 21 at Detail 0. Blocks of one colour are joined
+  into larger bricks, and nothing is cut on the slant, so a Pixels face
+  is plain cubes and rectangles. The user asked for this as the
+  fallback: "trivial pixelation at decreasing resolutions".
+- **Geometrize** redraws the picture as a few hundred flat-colour shapes
+  first, the way the geometrize program does, and then lays those shapes
+  on the face. Each colour of the redrawn picture becomes a patch of
+  microbricks. Where two patches meet on a slant, the microbricks along
+  the edge are cut corner to corner, one colour on each side of the cut,
+  as a wedge in a single microbrick or as a pair of stretched ramps along
+  a run of them; the rest of each patch is filled with rectangles of its
+  own colour, and no rectangle crosses into another patch. The user
+  asked for this on 2026-11-24, saying that "stylizing instead of simply
+  blurring the bitmap would result in a more interesting cuts of larger
+  rectangle/triangle patches". **Detail** sets how many shapes the
+  picture is redrawn with: 20 at Detail 0 and a quarter more each step,
+  about 290 at 12, 710 at 16 and 1,730 at 20. More shapes follow the
+  picture more closely, take longer to find and give smaller patches.
+  **Shapes** chooses which shapes are used.
+
+How each style is made is in [algorithm.md](algorithm.md), section 7.14,
+"The Canvas: a face drawn from a picture".
 
 | Setting | What it does |
 |---|---|
 | **Prompt**, **Preset**, **Seed**, **Generate** | what the picture shows, a list of ready prompts, which of the generator's pictures, and the button that asks for one, with a bar while it is drawn and **Cancel** to stop it |
-| **Detail** | 0 to 20, 16 at first: how finely the picture's colours are kept. At 20 every microbrick keeps its own colour; each step down joins neighbouring cells whose colours are a little further apart into one piece of their mean colour. Lower Detail gives fewer, larger bricks. Shown once there is a picture. |
+| **Style** | Pixels (at first) or Geometrize, as above. Changing it also sets **Detail** to where that style starts: 20 for Pixels and 12 for Geometrize. |
+| **Shapes** | shown for Geometrize only: the shapes the picture is redrawn with. Rotated rectangles and triangles (at first), triangles, rectangles, rotated rectangles, ellipses, rotated ellipses, circles, or all six. Triangles and rotated rectangles follow slanted edges; rectangles alone lose them; ellipses and circles give rounded blobs. |
+| **Detail** | 0 to 20: in Pixels the block size (20 at first, every microbrick its own colour), in Geometrize the number of shapes (12 at first, about 290). Shown once there is a picture. |
+| **One picture per face** | off at first. On, each face can have a picture of its own (see below). |
 | **Transparency** | 0 to 10, 0 at first: how see-through the picture is. At 0 its bricks are plain bricks in the picture's colours; from 1 to 10 they are the game's glass, from barely see-through to wholly clear. The frame stays solid. |
+
+Each style starts at its own **Detail** because one value suits only one
+of them. Detail 20 in Pixels is the picture at full resolution and costs
+nothing to make, but in Geometrize it is 1,730 shapes, which take many
+seconds to find; Detail 12 in Geometrize is about 290 shapes, enough for
+a picture's main parts in two or three seconds, but in Pixels it is blocks 9
+microbricks wide.
 
 The user asked that "the transparency of the canvas can then be adjusted
 from opaque to fully transparent". A change of **Transparency** changes
 no brick, only the colour each brick is drawn and written in, so nothing
 is built again, and one Ctrl + Z puts it back the same way. A change of
-**Detail** changes the pieces, so the Canvas is built again.
+**Style**, **Shapes** or **Detail** changes the bricks, so the Canvas is
+built again. The shapes Geometrize finds for a picture are kept with it,
+so going down in Detail uses the first of them again and is quick, and
+going up continues the search where it stopped.
+
+**One picture per face** gives each face its own picture, as the user
+asked on 2026-11-24 ("a mode which lets you assign a different canvas
+image per face"). Ticked, the panel lists the faces the form has now,
+each with its size and whether it shows its own picture or the form's.
+Click a face to choose it; **Generate**, a dropped or pasted file and
+MCP then give the picture to that face. A face given no picture of its
+own shows the form's, and **Show the form's picture on the front face**
+(or whichever face is chosen) takes a face's own picture away. The list
+is drawn afresh as the form changes, so a face that grows too small for
+a canvas leaves it at once and one that grows large enough appears. A
+face's own picture is kept while its face is gone, listed under "Kept
+for faces with no room now", and comes back with the face. Unticked,
+every face shows the form's picture again; the faces' own pictures are
+kept for when it is ticked.
 
 A large face keeps more of a picture than a small one, since each cell
 covers less of it. A picture with fine lines needs a larger face than a

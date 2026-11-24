@@ -822,7 +822,7 @@ fn a_large_sphere_in_a_large_tree_is_joined_quickly() {
 fn a_plant_or_a_pattern_is_joined_by_cutting_alone() {
     // its bricks are leaves and stones, each with a colour of its own, and not the solid its distance describes
     let plant = Spec { form: Form::Tree, points: vec![DVec3::ZERO], radius: 16.0, rise: Some(40.0), ..Spec::default() };
-    let floor = Spec { form: Form::Cube, points: vec![DVec3::new(0.0, 0.0, 1.0)], radius: 16.0, stretch: DVec3::new(1.0, 1.0, 1.0 / 16.0), fill: true, mosaic: Some(crate::pattern::Mosaic { style: 3, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }), ..Spec::default() };
+    let floor = Spec { form: Form::Cube, points: vec![DVec3::new(0.0, 0.0, 1.0)], radius: 16.0, stretch: DVec3::new(1.0, 1.0, 1.0 / 16.0), fill: true, mosaic: Some(crate::pattern::Mosaic { style: 3, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }), ..Spec::default() };
     for (name, form, place) in [("a plant", plant, [0.0, 0.0, 6.0]), ("a patterned floor", floor, [4.0, 0.0, 16.0])] {
         let scene = Scene::new(&[(cube(), [0.0; 3]), (form, place)], 3.0);
         assert!(!scene.built[1].shades.is_empty(), "{name} has no colours of its own any more: it could be blended");
