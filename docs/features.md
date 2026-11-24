@@ -181,7 +181,8 @@ tile pattern on its four sides too. Bricks and cobblestone run on round
 the cube's corners: its four sides are laid as one strip, so courses meet
 at the same heights round every corner, a corner brick is one block with
 its long side on one face and its end on the next (by turns, course by
-course), and a stone at a corner is one stone round it. (Not with
+course), a stone at a corner is one stone round it, and the stones of the
+top and bottom rows run on over the edge onto the top and bottom. (Not with
 **Courses upright**, nor on a cube too small for a brick at each end of a
 side.)
 

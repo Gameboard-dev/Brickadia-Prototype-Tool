@@ -37,9 +37,19 @@ type Cuts = Vec<([i32; 3], usize, usize, Tile)>;
 /// at a corner is one block, its long side on one face and its end on the
 /// next, the other way round in the next course, as a wall's corners are
 /// bonded (with Vertical Stagger, a brick running a few tiles round the
-/// corner). A stone at a corner is one stone round it: in each row, the
-/// stone's cells on the two faces and the cells between them. Such a
-/// block reaches into the box, and the core is what the blocks leave.
+/// corner). A stone at a corner is one stone round it: the stone's cells
+/// on the two faces and the cells between them. Such a block reaches into
+/// the box, and the core is what the blocks leave.
+///
+/// Cobbles are the stones of [`Masonry`], a whole number of them round the
+/// strip and a whole number of rows down it (see [`RingStones`]), so that
+/// no row is cut at the top or the bottom into a sliver. Each stone is laid
+/// as a few rectangles, the largest first (see [`rectangles`]): laid row by
+/// row, as a face's tiles are, a stone was a stack of slabs a cell tall,
+/// each outlined, and read as long flat rectangles and not as a stone
+/// (fixes104/after/2-cobbles-mortar-corner.png). The stones of the top
+/// and bottom rows run on over the edge, half a stone deep, as the bricks
+/// of the top course do.
 ///
 /// The strip's courses are counted from the top, so that the top course is
 /// whole, and the strip ends level at the bottom too. The top course's
@@ -83,7 +93,7 @@ pub fn wrap_box(lo: [i32; 3], hi: [i32; 3], hollow: Option<i32>, settings: &Mosa
     let mut cuts: Cuts = Vec::new();
     // The strip: tile (s, y) is column s round the ring, row y from the top (y = m is the top cell)
     let band = (!cobbles).then(|| Band::new(ring.p, strip_h, true, &ring.corners, long, deep, m, across, up, !across && !up, settings.seed));
-    let stones = cobbles.then(|| RingStones::new(&wall, ring.p));
+    let stones = cobbles.then(|| RingStones::new(settings, ring.p, strip_h, true));
     // (each piece's label: a strip's brick its own number; a stone, or a top or bottom face's piece, numbered as met)
     let mut ids: HashMap<(u8, i64, i64), u32> = HashMap::new();
     if let Some(band) = &band {
@@ -126,25 +136,100 @@ pub fn wrap_box(lo: [i32; 3], hi: [i32; 3], hollow: Option<i32>, settings: &Mosa
     // deep (as deep as the shallower side of any corner brick of its course).
     let half = ((long - m) / 2).max(2);
     let rim = |z: i32| -> i32 {
-        if cobbles {
-            return 1;
-        }
         runs(&ring, |s| labels[at([ring.cell(s).0, ring.cell(s).1, z])]).iter().filter(|r| r.2 < CUT).filter_map(|r| ring.corner_in(r.0, r.1).map(|c| (c - r.0 + 1).min(r.1 - c + 1))).fold(half, i32::max)
     };
-    let (top_rim, bottom_rim) = (rim(hi[2] - 1), rim(lo[2]));
-    for z in lo[2]..hi[2] {
+    // (a stone of the top or bottom row runs on over the edge half a stone, within a hollow box's wall)
+    let stone_rim = hollow.map_or(half, |wall| half.min(wall));
+    let (top_rim, bottom_rim) = if cobbles { (stone_rim, stone_rim) } else { (rim(hi[2] - 1), rim(lo[2])) };
+    if cobbles {
+        // Each stone's cells round the strip, as rectangles (see
+        // [`rectangles`]), each a block of its own in the stone's colour.
+        let mut of_stone: HashMap<u32, Vec<(i32, i32)>> = HashMap::new();
+        for y in m..strip_h {
+            for s in 0..ring.p {
+                let (x, yy) = ring.cell(s);
+                let label = labels[at([x, yy, hi[2] - 1 + m - y])];
+                if label < CUT {
+                    of_stone.entry(label).or_default().push((s, y));
+                }
+            }
+        }
+        let mut of_stone: Vec<(u32, Vec<(i32, i32)>)> = of_stone.into_iter().collect();
+        of_stone.sort_unstable_by_key(|(label, _)| *label);
+        for (label, cells) in of_stone {
+            // (columns counted from the stone's first, either way, so that a stone over the end of the ring is one run of them)
+            let base = cells[0].0;
+            let own = |s: i32| (s - base + ring.p / 2).rem_euclid(ring.p) - ring.p / 2;
+            let cells: Vec<(i32, i32)> = cells.iter().map(|(s, y)| (own(*s), *y)).collect();
+            let corners: Vec<i32> = ring.corners.iter().map(|c| own(*c)).filter(|c| cells.iter().any(|cell| cell.0 == *c)).collect();
+            for [a, b, y0, y1] in rectangles(&cells, &corners) {
+                let (a, b) = (base + a, base + b);
+                let id = colours.len() as u32;
+                colours.push(colours[label as usize]);
+                // the rectangle's own cells, and the cells of its block within the box
+                let own_cells: Vec<(i32, i32)> = (a..=b).map(|s| ring.cell(s)).collect();
+                let mut within: Vec<(i32, i32)> = Vec::new();
+                if ring.corner_in(a, b).is_some() {
+                    let (x0, x1, y0, y1) = own_cells.iter().fold((i32::MAX, i32::MIN, i32::MAX, i32::MIN), |(x0, x1, y0, y1), (x, y)| (x0.min(*x), x1.max(*x), y0.min(*y), y1.max(*y)));
+                    within.extend((x0..=x1).flat_map(|x| (y0..=y1).map(move |y| (x, y))));
+                }
+                // (not a rectangle with a corner's column: its block there is already as deep as it can be and stay one brick, the
+                // ring's cells either side of it being other stones' and the mortar's; what it leaves of the rim is mortar)
+                let at_corner = (a..=b).any(|s| ring.corners.contains(&s.rem_euclid(ring.p)));
+                if (y0 == m || y1 == strip_h - 1) && !at_corner {
+                    for s in a..=b {
+                        let ((x, y), (dx, dy)) = (ring.cell(s), ring.inwards(s));
+                        within.extend((1..top_rim).map(|d| (x + dx * d, y + dy * d)));
+                    }
+                }
+                for row in y0..=y1 {
+                    let z = hi[2] - 1 + m - row;
+                    for (x, y) in &own_cells {
+                        labels[at([*x, *y, z])] = id;
+                    }
+                    for (x, y) in &within {
+                        let k = at([*x, *y, z]);
+                        if labels[k] == EMPTY {
+                            labels[k] = id;
+                        }
+                    }
+                }
+            }
+        }
+        // With no mortar, a cell of the top or bottom rim that no stone's
+        // block took (in from a tile cut in two, or in a corner no stone
+        // runs round) is a stone beside it's: there is no mortar for it to be.
+        if m == 0 {
+            let in_rim = |x: i32, y: i32| x < lo[0] + stone_rim || x >= hi[0] - stone_rim || y < lo[1] + stone_rim || y >= hi[1] - stone_rim;
+            for z in [lo[2], hi[2] - 1] {
+                let mut changed = true;
+                while changed {
+                    changed = false;
+                    for y in lo[1]..hi[1] {
+                        for x in lo[0]..hi[0] {
+                            if !in_rim(x, y) || labels[at([x, y, z])] != EMPTY {
+                                continue;
+                            }
+                            let beside = [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(dx, dy)| (x + dx, y + dy));
+                            if let Some(stone) = beside.iter().filter(|(x, y)| *x >= lo[0] && *x < hi[0] && *y >= lo[1] && *y < hi[1]).map(|(x, y)| labels[at([*x, *y, z])]).find(|l| *l < CUT) {
+                                labels[at([x, y, z])] = stone;
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // (bricks: each a rectangle round the strip already)
+    for z in (lo[2]..hi[2]).filter(|_| !cobbles) {
         let row_runs = runs(&ring, |s| labels[at([ring.cell(s).0, ring.cell(s).1, z])]);
         for (a, b, label) in row_runs {
             if label >= CUT {
                 continue;
             }
-            let face_row = z == lo[2] || z == hi[2] - 1;
             let mut cells: Vec<[i32; 3]> = Vec::new();
             if ring.corner_in(a, b).is_some() {
-                // (a stone's run at the top or bottom row stays on the faces, where the top or bottom face lies within it)
-                if cobbles && face_row {
-                    continue;
-                }
                 let (x0, x1, y0, y1) = (a..=b).map(|s| ring.cell(s)).fold((i32::MAX, i32::MIN, i32::MAX, i32::MIN), |(x0, x1, y0, y1), (x, y)| (x0.min(x), x1.max(x), y0.min(y), y1.max(y)));
                 for x in x0..=x1 {
                     for y in y0..=y1 {
@@ -175,6 +260,7 @@ pub fn wrap_box(lo: [i32; 3], hi: [i32; 3], hollow: Option<i32>, settings: &Mosa
         let region = [size[0] - 2 * inset, size[1] - 2 * inset];
         let origin = [lo[0] + inset, lo[1] + inset];
         let face = Face::new(settings, cobbles, region, m, long, deep, settings.seed ^ salt);
+        let mut of_stone: HashMap<u32, Vec<(i32, i32)>> = HashMap::new();
         for j in 0..region[1] {
             for i in 0..region[0] {
                 let cell = [origin[0] + i, origin[1] + j, z];
@@ -190,6 +276,23 @@ pub fn wrap_box(lo: [i32; 3], hi: [i32; 3], hollow: Option<i32>, settings: &Mosa
                     }
                 };
                 labels[at(cell)] = label;
+                if cobbles && label < CUT {
+                    of_stone.entry(label).or_default().push((cell[0], cell[1]));
+                }
+            }
+        }
+        // (the face's stones as rectangles too, as the sides' are)
+        let mut of_stone: Vec<(u32, Vec<(i32, i32)>)> = of_stone.into_iter().collect();
+        of_stone.sort_unstable_by_key(|(label, _)| *label);
+        for (label, cells) in of_stone {
+            for [x0, x1, y0, y1] in rectangles(&cells, &[]) {
+                let id = colours.len() as u32;
+                colours.push(colours[label as usize]);
+                for y in y0..=y1 {
+                    for x in x0..=x1 {
+                        labels[at([x, y, z])] = id;
+                    }
+                }
             }
         }
     }
@@ -205,7 +308,7 @@ pub fn wrap_box(lo: [i32; 3], hi: [i32; 3], hollow: Option<i32>, settings: &Mosa
             }
         }
     }
-    emit(lo, hi, &labels, &colours, &cuts, sunk, bevel, limit, bricks, shades);
+    emit(lo, hi, &labels, &colours, &cuts, sunk, bevel, cobbles, limit, bricks, shades);
     true
 }
 
@@ -294,39 +397,156 @@ fn flip(tile: Tile, u: bool, v: bool) -> Tile {
     if v { [t[2], t[3], t[0], t[1]] } else { t }
 }
 
-/// Cobbles over a strip that closes on itself: the stones of [`Masonry`]
-/// with a whole number of them round it, a multiple of three so that the
-/// three-colouring of the stones (see [`Masonry::shade`]) runs on round
-/// the end.
-struct RingStones<'a> {
-    wall: &'a Masonry,
-    n: i64,
-    apart: f64,
+/// A stone's cells as rectangles, each `[first column, last column, first
+/// row, last row]`: first, for each of `corners` (columns) the stone has,
+/// the rectangles round it, so that the stone's cells beside the corner on
+/// either face are one brick with the corner's (one for each run of rows
+/// where the stone has the same of the corner's two neighbours); then the
+/// largest rectangle of the cells left, again and again until none is left.
+///
+/// Every brick is drawn outlined, so a stone reads as the rectangles it is
+/// laid as. Laid row by row and joined where rows matched (as a face's tiles
+/// are, see [`emit`]), a stone with sloping sides was a stack of slabs a cell
+/// tall. The largest first leaves a stone one body with its sloping sides
+/// as steps round it. The fewest rectangles of all is a harder problem than
+/// a stone of fifty cells is worth (https://en.wikipedia.org/wiki/Polygon_partition),
+/// and the largest first is close to it for a shape with no hollows.
+///
+/// A largest rectangle is found row by row, from the height of the cells
+/// left standing over each column: for a stone of `w` columns and `h`
+/// rows, `h * w * w` steps, a few thousand.
+fn rectangles(cells: &[(i32, i32)], corners: &[i32]) -> Vec<[i32; 4]> {
+    let (x0, x1, y0, y1) = cells.iter().fold((i32::MAX, i32::MIN, i32::MAX, i32::MIN), |(x0, x1, y0, y1), (x, y)| (x0.min(*x), x1.max(*x), y0.min(*y), y1.max(*y)));
+    let (w, h) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
+    let mut left = vec![false; w * h];
+    for (x, y) in cells {
+        left[(y - y0) as usize * w + (x - x0) as usize] = true;
+    }
+    let has = |left: &[bool], x: i32, y: i32| x >= x0 && x <= x1 && y >= y0 && y <= y1 && left[(y - y0) as usize * w + (x - x0) as usize];
+    let mut out: Vec<[i32; 4]> = Vec::new();
+    let mut take = |left: &mut [bool], r: [i32; 4]| {
+        for y in r[2]..=r[3] {
+            for x in r[0]..=r[1] {
+                left[(y - y0) as usize * w + (x - x0) as usize] = false;
+            }
+        }
+        out.push(r);
+    };
+    for &c in corners {
+        // (rows alike in which of the corner's two neighbours the stone has, as one rectangle)
+        let beside = |left: &[bool], y: i32| has(left, c, y).then(|| (has(left, c - 1, y), has(left, c + 1, y))).filter(|(l, r)| *l || *r);
+        let mut y = y0;
+        while y <= y1 {
+            let Some((l, r)) = beside(&left, y) else {
+                y += 1;
+                continue;
+            };
+            let top = y;
+            while y < y1 && beside(&left, y + 1) == Some((l, r)) {
+                y += 1;
+            }
+            let (mut a, mut b) = (c - l as i32, c + r as i32);
+            while l && (top..=y).all(|row| has(&left, a - 1, row)) {
+                a -= 1;
+            }
+            while r && (top..=y).all(|row| has(&left, b + 1, row)) {
+                b += 1;
+            }
+            take(&mut left, [a, b, top, y]);
+            y += 1;
+        }
+    }
+    let mut standing = vec![0usize; w];
+    loop {
+        // (area, and the rectangle; of two as large, the first found)
+        let mut best = (0, [0; 4]);
+        standing.fill(0);
+        for j in 0..h {
+            for i in 0..w {
+                standing[i] = if left[j * w + i] { standing[i] + 1 } else { 0 };
+            }
+            for i in 0..w {
+                let mut tall = usize::MAX;
+                for k in i..w {
+                    tall = tall.min(standing[k]);
+                    if tall == 0 {
+                        break;
+                    }
+                    if tall * (k - i + 1) > best.0 {
+                        best = (tall * (k - i + 1), [x0 + i as i32, x0 + k as i32, y0 + (j + 1 - tall) as i32, y0 + j as i32]);
+                    }
+                }
+            }
+        }
+        if best.0 == 0 {
+            break;
+        }
+        take(&mut left, best.1);
+    }
+    out
 }
 
-impl<'a> RingStones<'a> {
-    fn new(wall: &'a Masonry, p: i32) -> RingStones<'a> {
-        let n = 3 * ((p as f64 / (3.0 * wall.long)).round() as i64).max(1);
-        RingStones { wall, n, apart: p as f64 / n as f64 }
+/// Cobbles over a strip, the stones of [`Masonry`] fitted to it: a whole
+/// number of rows down it, `rows`, with none above the first or below the
+/// last, and a whole number of stones along it, `n`. With rows a stone
+/// apart from the top running on past the bottom, and rows above the top,
+/// the stones of a row beyond the strip were cut by its edge to slivers a
+/// cell tall (as they are at the edge of a floor, which has no edge of its
+/// own for its stones to fit).
+///
+/// A strip that closes on itself (`round`, the sides of a box) has a
+/// multiple of three stones round it, so that the three-colouring of the
+/// stones (see [`Masonry::shade`]) runs on round the end. One that does
+/// not (a box's top or bottom) has stones to its two ends, and every other
+/// row, being moved along by half a stone, a stone more, half a stone at
+/// each end, as a wall has half bricks.
+struct RingStones {
+    wall: Masonry,
+    round: bool,
+    n: i64,
+    apart: f64,
+    rows: i64,
+    deep: f64,
+}
+
+impl RingStones {
+    /// The cobbles of `settings` over a strip `wide` columns along and
+    /// `high` rows down, counted from the strip's first line: where there
+    /// is mortar, the line of mortar half a tile before its first tile
+    /// (see [`Masonry::own`]), to the line after its last.
+    fn new(settings: &Mosaic, wide: i32, high: i32, round: bool) -> RingStones {
+        let wall = Masonry::new(settings, true, [1, 1]);
+        let n = if round { 3 * ((wide as f64 / (3.0 * wall.long)).round() as i64).max(1) } else { ((wide as f64 / wall.long).round() as i64).max(1) };
+        let rows = ((high as f64 / wall.deep).round() as i64).max(1);
+        RingStones { round, n, apart: wide as f64 / n as f64, rows, deep: high as f64 / rows as f64, wall }
     }
 
     fn shift(&self, row: i64) -> f64 {
         if row.rem_euclid(2) == 1 { (self.apart / 2.0).floor() } else { 0.0 }
     }
 
-    /// Stone (row, j)'s point, j counted on round the strip past `n`.
-    fn point(&self, (row, j): (i64, i64)) -> DVec2 {
-        let own = j.rem_euclid(self.n);
-        let w = self.wall;
-        let moved = DVec2::new((w.number(row, own, 1) - 0.5) * 0.8 * w.uneven[0], (w.number(row, own, 2) - 0.5) * 0.8 * w.uneven[1]);
-        DVec2::new((j as f64 + 0.5 + moved.x) * self.apart - self.shift(row), (row as f64 + 0.5 + moved.y) * w.deep)
+    /// Stone `j` of a row as numbered: counted round the strip.
+    fn own(&self, j: i64) -> i64 {
+        if self.round { j.rem_euclid(self.n) } else { j }
     }
 
+    /// Stone (row, j)'s point, j counted on round the strip past `n`.
+    fn point(&self, (row, j): (i64, i64)) -> DVec2 {
+        let own = self.own(j);
+        let w = &self.wall;
+        let moved = DVec2::new((w.number(row, own, 1) - 0.5) * 0.8 * w.uneven[0], (w.number(row, own, 2) - 0.5) * 0.8 * w.uneven[1]);
+        DVec2::new((j as f64 + 0.5 + moved.x) * self.apart - self.shift(row), (row as f64 + 0.5 + moved.y) * self.deep)
+    }
+
+    /// The stones that can be nearest a place or have a side of the
+    /// nearest one, as [`Masonry::near`]: of the strip's own rows alone,
+    /// and of a strip with ends, its own stones.
     fn near(&self, q: DVec2) -> impl Iterator<Item = (i64, i64)> + '_ {
-        let row = (q.y / self.wall.deep).floor() as i64;
-        (row - 2..=row + 2).flat_map(move |row| {
+        let row = (q.y / self.deep).floor() as i64;
+        ((row - 2).max(0)..=(row + 2).min(self.rows - 1)).flat_map(move |row| {
             let j = ((q.x + self.shift(row)) / self.apart).floor() as i64;
-            (j - 2..=j + 2).map(move |j| (row, j))
+            let (first, last) = if self.round { (i64::MIN, i64::MAX) } else { (0, self.n - 1 + (self.shift(row) > 0.0) as i64) };
+            ((j - 2).max(first)..=(j + 2).min(last)).map(move |j| (row, j))
         })
     }
 
@@ -338,7 +558,7 @@ impl<'a> RingStones<'a> {
     /// The stone a place is part of, as its row and its number round the strip.
     fn piece(&self, p: DVec2) -> (i64, i64) {
         let (row, j) = self.nearest(p - DVec2::splat(self.wall.mortar / 2.0));
-        (row, j.rem_euclid(self.n))
+        (row, self.own(j))
     }
 
     /// The colour at a place: its stone's number, or the mortar's, 0.
@@ -351,7 +571,7 @@ impl<'a> RingStones<'a> {
             (q.distance_squared(other) - q.distance_squared(own)) / (2.0 * own.distance(other)).max(1e-9)
         }).fold(f64::INFINITY, f64::min) - self.wall.mortar / 2.0;
         if inside > 1e-9 || self.wall.mortar == 0.0 {
-            let (row, j) = (piece.0, piece.1.rem_euclid(self.n));
+            let (row, j) = (piece.0, self.own(piece.1));
             let along = 2 * j + (row.rem_euclid(2) == 0) as i64;
             1 + along.rem_euclid(3) as u8 + 3 * (self.wall.number(row, j, 3) < 0.5) as u8
         } else {
@@ -377,7 +597,8 @@ struct Face {
     band: Option<Band>,
     /// (bricks laid round, for both staggers: their first column)
     first: i32,
-    wall: Option<Masonry>,
+    /// (cobbles: fitted to the face within its tile of mortar, as the sides' are to the strip)
+    stones: Option<RingStones>,
 }
 
 impl Face {
@@ -387,12 +608,12 @@ impl Face {
         let round = across && up;
         let first = if round { m } else { 0 };
         let inner = [region[0] - m - first, region[1] - m];
-        let mut face = Face { region, m, band: None, first, wall: None };
+        let mut face = Face { region, m, band: None, first, stones: None };
         if inner[0] < 2 * (m + 2) || inner[1] < 2 {
             return face;
         }
         if cobbles {
-            face.wall = Some(Masonry::new(&Mosaic { seed, ..*settings }, true, [inner[0] as usize, inner[1] as usize]));
+            face.stones = Some(RingStones::new(&Mosaic { seed, ..*settings }, inner[0], inner[1], false));
         } else {
             face.band = Some(Band::new(inner[0], inner[1], round, if round { &[0] } else { &[] }, long, deep, m, across, up, !across && !up, seed));
         }
@@ -411,7 +632,7 @@ impl Face {
                 None => FaceTile::Mortar,
             };
         }
-        if let Some(wall) = &self.wall {
+        if let Some(wall) = &self.stones {
             // (a tile of mortar round the stones too, where there is mortar)
             if self.m > 0 && (x == 0 || y == 0) {
                 return FaceTile::Mortar;
@@ -436,7 +657,7 @@ impl Face {
 /// two as two sloped bricks; and, bevelled, each brick's cells on the
 /// outside shaped by its corners.
 #[allow(clippy::too_many_arguments)]
-fn emit(lo: [i32; 3], hi: [i32; 3], labels: &[u32], colours: &[u8], cuts: &Cuts, sunk: bool, bevel: bool, limit: i32, bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>) {
+fn emit(lo: [i32; 3], hi: [i32; 3], labels: &[u32], colours: &[u8], cuts: &Cuts, sunk: bool, bevel: bool, stack: bool, limit: i32, bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>) {
     let size = [0, 1, 2].map(|k| hi[k] - lo[k]);
     let inside = |c: [i32; 3]| (0..3).all(|k| c[k] >= lo[k] && c[k] < hi[k]);
     let label = |c: [i32; 3]| if inside(c) { labels[(((c[2] - lo[2]) * size[1] + (c[1] - lo[1])) * size[0] + (c[0] - lo[0])) as usize] } else { EMPTY };
@@ -453,7 +674,14 @@ fn emit(lo: [i32; 3], hi: [i32; 3], labels: &[u32], colours: &[u8], cuts: &Cuts,
         }
     };
     let mut laid: Vec<(CellBrick, u8)> = Vec::new();
+    // `stack`: a piece's brick of one layer put on its brick of the layer
+    // below where the two are alike, before `joined` joins bricks by colour
+    // along each axis in turn, x first. Joined so, two rectangles of one
+    // stone side by side in a layer became one slab, and a stone laid as
+    // rectangles (see [`rectangles`]) was a stack of slabs again.
+    let mut below: HashMap<(i32, i32, i32, i32, u32), usize> = HashMap::new();
     for z in lo[2]..hi[2] {
+        let mut here: HashMap<(i32, i32, i32, i32, u32), usize> = HashMap::new();
         // rows of runs, each joined to the run below it where it is the same
         let mut open: Vec<(i32, i32, i32, i32, u32)> = Vec::new();
         for y in lo[1]..=hi[1] {
@@ -480,11 +708,18 @@ fn emit(lo: [i32; 3], hi: [i32; 3], labels: &[u32], colours: &[u8], cuts: &Cuts,
                 }
             }
             for (x, y0, w, h, k) in open.drain(..) {
+                if let Some(&i) = below.get(&(x, y0, w, h, k)).filter(|i| stack && k != GROUND && laid[**i].0.ext[2] < limit) {
+                    laid[i].0.ext[2] += 1;
+                    here.insert((x, y0, w, h, k), i);
+                    continue;
+                }
                 let colour = if k == GROUND { 0 } else { colours[k as usize] };
+                here.insert((x, y0, w, h, k), laid.len());
                 laid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y0, z], ext: [w, h, 1] }, colour));
             }
             open = still;
         }
+        below = here;
     }
     // the tiles cut in two: a sloped brick each half, the mortar's half as the mortar is
     for (cell, ua, va, tile) in cuts {

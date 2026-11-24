@@ -2254,8 +2254,16 @@ counted from the top, so the top course is whole, and fitted to the
 box's height so the strip ends level at the bottom too. The top course's
 bricks are half a brick deep, as the top of a wall is, and the top face is
 laid within them with a tile of mortar round it; the bottom the same.
-Cobbles round the sides are a whole number of stones round the box, and
-a stone at a corner is one stone round it. Upright courses, and a box too
+Cobbles round the sides are a whole number of stones round the box and a
+whole number of rows down it, with no row above the top or below the
+bottom to leave slivers at the edges, and a stone at a corner is one stone
+round it. Each stone is laid as a few rectangles, the largest first, so
+that it is one body with its sloping sides as steps round it: laid row by
+row, as a face's tiles are, it was a stack of outlined slabs a cell tall,
+which read as long flat rectangles. The stones of the top and bottom rows
+run on over the edge half a stone deep, and the top and bottom are laid
+within them, their stones fitted to the face within its tile of mortar in
+the same way. Upright courses, and a box too
 small for a brick at each end of a side, keep their faces laid apart.
 
 ##### Cobblestone: one point to a square

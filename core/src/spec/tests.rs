@@ -29,7 +29,8 @@ fn a_solid_box_with_sunk_mortar_is_a_core_of_mortar_under_a_shell_of_bricks() {
         let outer = |b: &CellBrick| (0..3).any(|k| b.min[k] == lo[k] || b.min[k] + b.ext[k] == hi[k]);
         assert!(built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s != 0).all(|(b, _)| outer(b)), "{what}: a brick of the shell is not at a face");
         for (axis, layer) in (0..3).flat_map(|k| [(k, lo[k]), (k, hi[k] - 1)]) {
-            let face: i64 = built.bricks.iter().zip(&built.shades).filter(|(b, s)| **s != 0 && b.ext[axis] == 1 && b.min[axis] == layer).map(|(b, _)| (b.ext[0] * b.ext[1] * b.ext[2]) as i64).sum();
+            // (the cells in the face's layer: a stone of the top or bottom row of cobbles runs on over the edge, so a brick of one face may be deeper than a cell)
+            let face: i64 = built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s != 0).map(|(b, _)| b.cells().filter(|c| c[axis] == layer).count() as i64).sum();
             let whole = (0..3).filter(|k| *k != axis).map(|k| (hi[k] - lo[k]) as i64).product::<i64>();
             assert!(face > whole / 3 && face < whole, "{what}: face {axis} at {layer} has {face} of {whole} cells of brick");
         }

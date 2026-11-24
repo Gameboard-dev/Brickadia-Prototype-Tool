@@ -1022,3 +1022,107 @@ fn bricks_are_taken_off_a_curved_form_with_a_note_of_what_to_set() {
     let mut sphere = Spec { form: Form::Sphere, mosaic: Some(cobbles), ..Spec::default() };
     assert_eq!(settle_orders(&mut sphere), None);
 }
+
+/// The stones of a grid of colours, `wide` by `high`, read as the regions
+/// of one colour whose cells touch side to side (0, mortar, and 255, a tile
+/// cut in two, are no stone's): each its cells and how many columns and
+/// rows it spans. `round` joins the last column to the first.
+fn stones_of(grid: &[u8], wide: usize, high: usize, round: bool) -> Vec<(usize, usize, usize, Vec<usize>)> {
+    let mut seen = vec![false; grid.len()];
+    let mut out = Vec::new();
+    for start in 0..grid.len() {
+        let colour = grid[start];
+        if seen[start] || colour == 0 || colour == 255 {
+            continue;
+        }
+        seen[start] = true;
+        let (mut todo, mut cells) = (vec![start], Vec::new());
+        while let Some(k) = todo.pop() {
+            cells.push(k);
+            let (x, y) = (k % wide, k / wide);
+            let across = [(x + 1 < wide || round).then(|| y * wide + (x + 1) % wide), (x > 0 || round).then(|| y * wide + (x + wide - 1) % wide)];
+            for n in across.into_iter().flatten().chain((y + 1 < high).then_some(k + wide)).chain((y > 0).then(|| k - wide)) {
+                if !seen[n] && grid[n] == colour {
+                    seen[n] = true;
+                    todo.push(n);
+                }
+            }
+        }
+        let columns: HashSet<usize> = cells.iter().map(|k| k % wide).collect();
+        let rows: HashSet<usize> = cells.iter().map(|k| k / wide).collect();
+        out.push((cells.len(), columns.len(), rows.len(), cells));
+    }
+    out
+}
+
+/// Cobblestone round a box's sides is the cobblestone of a flat face, and
+/// each stone reads as one stone. On fixes104/after/2-cobbles-mortar-corner.png
+/// the wrapped stones read as "long flat rectangles with odd wedge edges",
+/// not cobbles: each stone was laid row by row, a stack of outlined slabs a
+/// cell tall, and the rows above the top and below the bottom were cut to
+/// slivers at the box's edges. On a cube, with mortar and without, for
+/// three seeds, the stones of the sides unrolled into one strip:
+///
+/// - are as many, as large (the tenth, the middle and the ninth tenth of
+///   their sizes) and as alike in shape as a flat face's of the same size;
+/// - are none of them long and thin: none a cell or two across and three
+///   times that long;
+/// - are each one body: the largest brick of a stone covers more than half
+///   of it, in nine stones out of ten, and in the middle stone two thirds.
+#[test]
+fn cobbles_round_a_box_are_a_flat_faces_stones_each_one_body() {
+    use crate::spec::{build, Form, Spec};
+    let style = STYLES.iter().position(|s| s.name == "cobblestone").unwrap();
+    for mortar in [true, false] {
+        for seed in 0..3u64 {
+            let what = format!("mortar {mortar}, seed {seed}");
+            let mosaic = Mosaic { style, mortar, seed, uneven: [60, 60], ..Mosaic::usual() };
+            let spec = Spec { form: Form::Cube, points: vec![glam::DVec3::new(0.5, 0.5, 20.5)], radius: 20.0, fill: true, mosaic: Some(mosaic), ..Spec::default() };
+            let built = build(&spec).unwrap();
+            let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+            let mut owner: HashMap<[i32; 3], usize> = HashMap::new();
+            for (n, b) in built.bricks.iter().enumerate() {
+                for c in b.cells() {
+                    owner.insert(c, n);
+                }
+            }
+            let (ring, _) = ring_of(lo, hi);
+            let (p, high) = (ring.len(), (hi[2] - lo[2]) as usize);
+            let brick_at = |k: usize| owner[&[ring[k % p].0, ring[k % p].1, hi[2] - 1 - (k / p) as i32]];
+            let sides: Vec<u8> = (0..p * high).map(|k| if built.bricks[brick_at(k)].mask != crate::shapes::CUBE { 255 } else { built.shades[brick_at(k)] }).collect();
+            let wall = Masonry::new(&mosaic, true, [p, high]);
+            let flat: Vec<u8> = (0..p * high).map(|k| {
+                let tile = tile_at(&|a, b| wall.colour(DVec2::new(a, b)), (k % p) as f64, (k / p) as f64);
+                if tile.contains(&ON_CUT) { 255 } else { tile[0] }
+            }).collect();
+            // (of the stones clear of the edges, which a flat face's cut short: the sizes of those of 8 cells or more, a tenth,
+            // the middle and nine tenths of the way up; and of all, how many are long and thin)
+            let measure = |stones: &[(usize, usize, usize, Vec<usize>)], round: bool| {
+                let edge = |k: &usize| k / p == 0 || k / p == high - 1 || (!round && (k % p == 0 || k % p == p - 1));
+                let mut sizes: Vec<usize> = stones.iter().filter(|s| !s.3.iter().any(edge)).map(|s| s.0).filter(|n| *n >= 8).collect();
+                sizes.sort_unstable();
+                let thin = stones.iter().filter(|s| s.1.min(s.2) <= 2 && s.1.max(s.2) >= 3 * s.1.min(s.2)).count();
+                (sizes.len() as f64, [sizes[sizes.len() / 10] as f64, sizes[sizes.len() / 2] as f64, sizes[sizes.len() * 9 / 10] as f64], thin)
+            };
+            let round = stones_of(&sides, p, high, true);
+            let (count, sizes, thin) = measure(&round, true);
+            let (flat_count, flat_sizes, _) = measure(&stones_of(&flat, p, high, false), false);
+            assert!((count / flat_count - 1.0).abs() < 0.2, "{what}: {count} stones round the sides, {flat_count} on a flat face");
+            for k in 0..3 {
+                assert!((sizes[k] / flat_sizes[k] - 1.0).abs() < 0.2, "{what}: stone sizes (a tenth, the middle, nine tenths) {sizes:?} round the sides, {flat_sizes:?} on a flat face");
+            }
+            assert_eq!(thin, 0, "{what}: long thin stones round the sides");
+            // each stone one body: the share of it its largest brick has
+            let mut shares: Vec<f64> = round.iter().filter(|s| s.0 >= 8).map(|s| {
+                let mut of_brick: HashMap<usize, usize> = HashMap::new();
+                for k in &s.3 {
+                    *of_brick.entry(brick_at(*k)).or_default() += 1;
+                }
+                *of_brick.values().max().unwrap() as f64 / s.0 as f64
+            }).collect();
+            shares.sort_by(f64::total_cmp);
+            let (tenth, middle) = (shares[shares.len() / 10], shares[shares.len() / 2]);
+            assert!(tenth > 0.5 && middle > 0.67, "{what}: the largest brick of a stone has {tenth:.2} of it a tenth of the way up, {middle:.2} in the middle");
+        }
+    }
+}
