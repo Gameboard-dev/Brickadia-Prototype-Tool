@@ -495,6 +495,7 @@ impl State {
             "style": style,
             "shapes": shapes,
             "detail": canvas.detail,
+            "block": canvas.block,
             "transparency": canvas.transparency,
             "per_face": canvas.per_face,
             "faces": faces,

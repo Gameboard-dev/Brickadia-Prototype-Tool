@@ -298,29 +298,45 @@ pub fn paint(source: &Source, canvas: &Canvas, how: super::Canvas, threads: Thre
     let blank = || Patched { w, h, tone: canvas.inside.iter().map(|&i| if i { 0 } else { patches::NONE }).collect(), colours: vec![super::BLANK], cuts: Vec::new() };
     let Some(map) = place(source, canvas) else { return blank() };
     if how.style == super::Style::Pixels {
-        return pixelated(source, canvas, map, block_for(how.detail));
+        return pixelated(source, canvas, map, how.block.clamp(1, MOST_BLOCK) as usize);
     }
-    let Some(fit) = patches::fitted(source, patches::shapes_for(how.detail), how.shapes, threads) else { return blank() };
+    let cells = canvas.inside.iter().filter(|&&i| i).count();
+    let Some(fit) = patches::fitted(source, patches::shapes_for(how.detail, cells), how.shapes, threads) else { return blank() };
     // (a place in cells to the fitted picture's pixels: through the picture's own pixels, then shrunk as it was fitted)
     let (kx, ky) = (fit.w as f64 / source.image.w as f64, fit.h as f64 / source.image.h as f64);
-    patches::lay(&fit, canvas, |p| {
+    patches::lay(&fit, canvas, Some(&patches::shown(&fit, source)), |p| {
         let q = map.pixel(p[0], p[1]);
         [q[0] * kx, q[1] * ky]
     })
 }
 
-/// How many cells across each block of a Pixels face is at Detail
-/// `detail`: 21 - Detail, one at the top ([`pixels::MOST_DETAIL`]) and a
-/// cell more each step down, 21 at 0 (the user, 2026-11-24: "one step per
-/// Detail"). It replaced a ladder that doubled every four steps, rounded
-/// (1, 1, 1, 2, 2, 2, 3, 3, 4 ... 32 at 0), where neighbouring Details
-/// often gave the same blocks and so a slider step did nothing.
-pub fn block_for(detail: i32) -> usize {
-    (pixels::MOST_DETAIL + 1 - detail.clamp(0, pixels::MOST_DETAIL)) as usize
+/// The largest Pixels block, in cells (the Canvas's Block size): 21, the
+/// coarsest of the Detail it replaced.
+pub const MOST_BLOCK: i32 = 21;
+
+/// Where the first of the blocks `block` cells wide starts along a face
+/// from the cell `lo` to below `hi`: at or before `lo`, so that the blocks
+/// are centred on the face and a block the face's edge cuts is cut alike
+/// at both ends. They were counted from `lo` (canvas106), so a picture that
+/// is its own mirror image was laid with a part block at one side only.
+/// Exactly alike where the face's width less the blocks' is even: a block
+/// of an odd width is then given an even number of blocks on an even face
+/// and an odd number on an odd one, even if that leaves a part block a
+/// cell wide at each end, since a face that is not its own mirror image
+/// is the more visible fault. A block of an even width on a face of an odd
+/// one cannot be centred in whole cells; its two part blocks then differ
+/// by a cell.
+pub fn block_start(lo: usize, hi: usize, block: usize) -> isize {
+    let span = hi.saturating_sub(lo);
+    let mut n = span.div_ceil(block).max(1);
+    if block % 2 == 1 && (n * block - span) % 2 == 1 {
+        n += 1;
+    }
+    lo as isize - ((n * block - span) / 2) as isize
 }
 
 /// The face `canvas` laid in Pixels: square blocks `block` cells across,
-/// counted from the low corner of the face's bounds, each the area mean of
+/// centred on the face's bounds ([`block_start`]), each the area mean of
 /// the picture it covers in linear light (by `map`), so a block is the
 /// colour the picture shows from afar. A block at the face's edge, partly
 /// outside, is the mean of its whole square, so that it is the same colour
@@ -332,7 +348,8 @@ pub fn block_for(detail: i32) -> usize {
 pub fn pixelated(source: &Source, canvas: &Canvas, map: Map, block: usize) -> Patched {
     let (w, h) = (canvas.w, canvas.h);
     let block = block.max(1);
-    let (lo, _) = canvas.bounds().unwrap_or(([0, 0], [w, h]));
+    let (lo, hi) = canvas.bounds().unwrap_or(([0, 0], [w, h]));
+    let start = [block_start(lo[0], hi[0], block), block_start(lo[1], hi[1], block)];
     let (iw, ih) = (source.image.w, source.image.h);
     let light = source.light();
     let mut tone_of: std::collections::HashMap<[u8; 3], u32> = std::collections::HashMap::new();
@@ -344,9 +361,9 @@ pub fn pixelated(source: &Source, canvas: &Canvas, map: Map, block: usize) -> Pa
             if !canvas.inside[c] {
                 return patches::NONE;
             }
-            let at = [(c % w).saturating_sub(lo[0]) / block, (c / w).saturating_sub(lo[1]) / block];
+            let at = [((c % w) as isize - start[0]).max(0) as usize / block, ((c / w) as isize - start[1]).max(0) as usize / block];
             *blocks.entry(at).or_insert_with(|| {
-                let (x0, y0) = ((lo[0] + at[0] * block) as f64, (lo[1] + at[1] * block) as f64);
+                let (x0, y0) = ((start[0] + (at[0] * block) as isize) as f64, (start[1] + (at[1] * block) as isize) as f64);
                 let (a, b) = (map.pixel(x0, y0), map.pixel(x0 + block as f64, y0 + block as f64));
                 let mean = area_mean(light, iw, ih, [a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])]);
                 let colour = mean.map(encode);

@@ -51,12 +51,31 @@ pub fn options(shapes: super::Shapes) -> Options {
     Options { shape_types: shapes.types(), ..OPTIONS }
 }
 
-/// How many shapes Detail `detail` (0 to [`super::pixels::MOST_DETAIL`])
-/// asks for: 20 at 0 and a quarter more each step, 1730 at 20, so that
-/// each step up is the same share finer, as the eye judges detail. Low
-/// gives bold large patches, high fine ones.
-pub fn shapes_for(detail: i32) -> usize {
-    (20.0 * 1.25f64.powi(detail.clamp(0, super::pixels::MOST_DETAIL))).round() as usize
+/// The highest Detail (see [`shapes_for`]).
+pub const MOST_DETAIL: i32 = 20;
+
+/// The area of face, in cells, a Detail's count of shapes is for: a face
+/// 100 by 100 is fitted with as many as canvas101 to canvas106 gave every
+/// face, 291 at Detail 12.
+pub const PER_AREA: f64 = 10_000.0;
+
+/// The fewest shapes a face is fitted with: under it a small face at a low
+/// Detail is a few blots that keep nothing of the picture.
+pub const FEWEST: usize = 8;
+
+/// How many shapes Detail `detail` (0 to [`MOST_DETAIL`]) asks for on a
+/// face of `cells` cells: 20 at 0 for each [`PER_AREA`] of the face and a
+/// quarter more each step, 1730 at 20, so that each step up is the same
+/// share finer, as the eye judges detail; low gives bold large patches,
+/// high fine ones. In proportion to the face's area, so that a Detail
+/// means the same size of patch, in cells, on any face: as one count for
+/// every face, the 291 shapes a face 100 across shows cleanly made a face
+/// 34 across "a busy mosaic" of patches a few cells wide, and a face 200
+/// across coarser. Held to [`FEWEST`] and the most a fit makes
+/// ([`geometrize::MOST_SHAPES`]).
+pub fn shapes_for(detail: i32, cells: usize) -> usize {
+    let n = 20.0 * 1.25f64.powi(detail.clamp(0, MOST_DETAIL)) * cells as f64 / PER_AREA;
+    (n.round() as usize).clamp(FEWEST, geometrize::MOST_SHAPES)
 }
 
 /// The picture as it is fitted: area means of it in linear light, down to
@@ -100,6 +119,66 @@ pub fn fitted(source: &Source, count: usize, shapes: super::Shapes, threads: Thr
         kept.push(fit.clone());
     }
     Some(fit)
+}
+
+/// The colour each patch of `fit` (a fit of `source`) is laid in: the
+/// mean, in linear light, of the picture over the pixels where the patch
+/// shows in the fitted picture, by each shape's id (0 the first colour,
+/// shape k at k + 1; shapes of one colour are one patch, as [`lay`] takes
+/// them). A patch no pixel shows keeps its colour.
+///
+/// Why not the shape's own colour. The library colours a shape with the
+/// mean of the picture's bytes under the whole of it when it is painted
+/// (`compute_color`), which is not what is seen: shapes painted later
+/// cover parts of it, so that what shows of it is a smaller area whose
+/// mean is another; and a mean of sRGB bytes is darker than the picture
+/// mixes to from afar, where light adds (a cell half black and half white
+/// is 188, not 128: see [`super::pixels`]), and duller where hues mix.
+/// The fit is the library's still, scored on the bytes, so that its shapes
+/// are the ones it would choose; only the colours laid are the picture's
+/// own over each patch, as Pixels' blocks are. Measured on the eight
+/// test pictures at Detail 12 (brickloft-notes/canvas109/colour, areas 8
+/// cells square mixed in linear light, Oklab): in the shapes' own colours
+/// an area was up to 0.036 darker than the picture (bunch-of-roses-round at
+/// 100 across; 0.02 is about the least difference seen); the mean of the
+/// bytes over the part that shows took 0.004 of that; the mean in linear
+/// light over it, as here, left at most 0.004 either way, and the colour
+/// difference fell by a third to a half (0.039 to 0.017 there). Chroma was
+/// lost by at most 0.006 either way, not changed by this.
+pub fn shown(fit: &Fitted, source: &Source) -> Vec<[u8; 4]> {
+    let colour_of = |id: usize| if id == 0 { fit.background } else { fit.shapes[id - 1].1 };
+    let mut first_of: std::collections::HashMap<[u8; 4], usize> = std::collections::HashMap::new();
+    let patch: Vec<usize> = (0..=fit.shapes.len()).map(|id| *first_of.entry(colour_of(id)).or_insert(id)).collect();
+    // (the patch showing at each pixel: each shape's scanlines painted over the ones before)
+    let mut at = vec![0usize; fit.w * fit.h];
+    for (k, (shape, _)) in fit.shapes.iter().enumerate() {
+        for l in geometrize::scanlines_of(shape, fit.w, fit.h) {
+            let row = fit.w * l.y as usize;
+            at[row + l.x1 as usize..=row + l.x2 as usize].fill(patch[k + 1]);
+        }
+    }
+    let picture = target(source, FIT_LONG);
+    if (picture.w, picture.h) != (fit.w, fit.h) {
+        return (0..=fit.shapes.len()).map(colour_of).collect();
+    }
+    let mut sums = vec![([0f64; 3], 0usize); fit.shapes.len() + 1];
+    for (p, &id) in at.iter().enumerate() {
+        let s = &mut sums[id];
+        for k in 0..3 {
+            s.0[k] += super::pixels::linear(picture.rgba[4 * p + k]) as f64;
+        }
+        s.1 += 1;
+    }
+    (0..=fit.shapes.len())
+        .map(|id| {
+            let (sum, n) = sums[patch[id]];
+            if n == 0 {
+                return colour_of(id);
+            }
+            let c = sum.map(|v| super::pixels::encode((v / n as f64) as f32));
+            [c[0], c[1], c[2], 255]
+        })
+        .collect()
 }
 
 /// A shape as exact geometry, in the fitted picture's pixels (x right, y
@@ -314,8 +393,10 @@ pub const NONE: u32 = u32::MAX;
 
 /// The face `canvas` drawn from the fit `fit` of its picture, which lies
 /// on the face by `place` (the fitted picture's pixel of a place in cells,
-/// across and up from the face's low corner).
-pub fn lay(fit: &Fitted, canvas: &Canvas, place: impl Fn([f64; 2]) -> [f64; 2]) -> Patched {
+/// across and up from the face's low corner), each patch in the colour
+/// `shown` gives its shapes (see [`shown`]), or in its shapes' own where
+/// `None`.
+pub fn lay(fit: &Fitted, canvas: &Canvas, shown: Option<&[[u8; 4]]>, place: impl Fn([f64; 2]) -> [f64; 2]) -> Patched {
     let (w, h) = (canvas.w, canvas.h);
     // (each shape in cells: `place` is affine, so its inverse is found from three points)
     let (o, ex, ey) = (place([0.0, 0.0]), place([1.0, 0.0]), place([0.0, 1.0]));
@@ -326,10 +407,11 @@ pub fn lay(fit: &Fitted, canvas: &Canvas, place: impl Fn([f64; 2]) -> [f64; 2]) 
         [(d[0] * ay[1] - d[1] * ay[0]) / det, (ax[0] * d[1] - ax[1] * d[0]) / det]
     };
     let regions: Vec<Region> = fit.shapes.iter().map(|(s, _)| Region::of(s).mapped(to_cells)).collect();
-    // (a patch is a colour: shapes of one colour are one patch, so no cut is laid between two shapes of one flat
-    // colour, which would be ramps in a flat field; each shape's patch is the first id of its colour, 0 the first
-    // colour and shape k at k + 1)
-    let colour_of = |id: usize| if id == 0 { fit.background } else { fit.shapes[id - 1].1 };
+    // (a patch is a colour, as laid: shapes of one colour are one patch, so no cut is laid between two shapes of one
+    // flat colour, which would be ramps in a flat field; each shape's patch is the first id of its colour, 0 the first
+    // colour and shape k at k + 1. Two patches of the fit that are shown alike, as two shapes in one flat area of the
+    // picture are, are one)
+    let colour_of = |id: usize| shown.map_or_else(|| if id == 0 { fit.background } else { fit.shapes[id - 1].1 }, |s| s[id]);
     let mut first_of: std::collections::HashMap<[u8; 4], u32> = std::collections::HashMap::new();
     let patch: Vec<u32> = (0..=fit.shapes.len()).map(|id| *first_of.entry(colour_of(id)).or_insert(id as u32)).collect();
     // (which samples of a grid, along one axis, fall inside the fitted picture: the sample `i`'s middle is the cell
@@ -361,7 +443,7 @@ pub fn lay(fit: &Fitted, canvas: &Canvas, place: impl Fn([f64; 2]) -> [f64; 2]) 
     let fine = paint(w * s, h * s, s as f64, 0.0);
     let half = paint(2 * w + 1, 2 * h + 1, 2.0, 0.5);
     // each cell's patch: the most of its samples (of as many, the one painted last)
-    let cell: Vec<u32> = (0..w * h)
+    let mut cell: Vec<u32> = (0..w * h)
         .map(|c| {
             let (x, y) = (c % w, c / w);
             let mut seen: Vec<u32> = (0..s * s).map(|k| fine[(y * s + k / s) * w * s + x * s + k % s]).collect();
@@ -399,7 +481,8 @@ pub fn lay(fit: &Fitted, canvas: &Canvas, place: impl Fn([f64; 2]) -> [f64; 2]) 
     };
     let along_u: Vec<u32> = (0..=h).flat_map(|j| (0..w).map(move |k| (k, j))).map(|(k, j)| held(half[2 * j * (2 * w + 1) + 2 * k + 1], [j.checked_sub(1).map(|b| k + w * b), (j < h).then_some(k + w * j)])).collect();
     let along_v: Vec<u32> = (0..=w).flat_map(|i| (0..h).map(move |k| (i, k))).map(|(i, k)| held(half[(2 * k + 1) * (2 * w + 1) + 2 * i], [i.checked_sub(1).map(|l| l + w * k), (i < w).then_some(i + w * k)])).collect();
-    let cuts = snap::patches(w, h, &along_u, &along_v, &cell, |c| canvas.inside[c]);
+    // (a patch's square corner is left whole, its cell given to the patch the corner's edges give it)
+    let cuts = snap::patches(w, h, &along_u, &along_v, &mut cell, |c| canvas.inside[c]);
     // (tones: the patches present on the face, numbered as met)
     let mut tone_of = std::collections::HashMap::new();
     let mut colours = Vec::new();
@@ -430,6 +513,8 @@ mod tests {
             Shape::Rectangle { x1: 5, y1: 30, x2: 17, y2: 41 },
             Shape::Ellipse { x: 24, y: 24, rx: 11, ry: 7 },
             Shape::Circle { x: 22, y: 20, r: 9 },
+            Shape::Bar { x1: 4, y1: 40, x2: 43, y2: 9, width: 3 },
+            Shape::Bar { x1: 10, y1: 6, x2: 38, y2: 6, width: 2 },
         ];
         for s in shapes {
             let region = Region::of(&s);
@@ -475,7 +560,7 @@ mod tests {
         let fit = Fitted::drawn(pw, ph, [200, 40, 40, 255], shapes);
         let canvas = Canvas { w, h, inside: vec![true; w * h], outline: crate::glass::stained::Outline::Square, size: h as i32, orders: 1 };
         // (cells across and up from the low corner; the picture's y runs down)
-        let face = lay(&fit, &canvas, |p| [p[0] * per, (h as f64 - p[1]) * per]);
+        let face = lay(&fit, &canvas, None, |p| [p[0] * per, (h as f64 - p[1]) * per]);
         let colour = |x: usize, y: usize| face.colours[face.tone[x + w * y] as usize];
         assert!(face.colours.len() >= 3 && !face.cuts.is_empty(), "the picture is not drawn: {:?}, {} cuts", face.colours, face.cuts.len());
         for y in 0..h {

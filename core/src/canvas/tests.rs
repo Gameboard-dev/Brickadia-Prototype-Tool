@@ -4,7 +4,8 @@
 //! where there is a flat face.
 
 use super::picture::{least_across, likeness, Source, FAITHFUL};
-use super::pixels::{Image, MOST_DETAIL};
+use super::patches::MOST_DETAIL;
+use super::pixels::Image;
 use super::*;
 use crate::par::Threads;
 use crate::curves::ArchType;
@@ -353,76 +354,126 @@ fn a_straight_edge_is_a_straight_line_of_whole_cells() {
     }
 }
 
-/// The Pixels face of a box a cell thick, `n` across, drawn from
-/// [`quarters`] at Detail `detail`, as the build lays its front (a frame a
-/// cell wide round it): the face's cells, x fastest, and the canvas.
-fn pixels_face(n: usize, detail: i32, style: Style) -> (super::patches::Patched, crate::glass::stained::Canvas) {
+/// The face of a box a cell thick, `n` across, drawn from the picture
+/// `rgb` (320 pixels square) by the Canvas's settings `how`, as the build
+/// lays its front (a frame a cell wide round it, so the face is the cells
+/// 1 to `n - 1` each way): the face's cells, x fastest, and the canvas.
+fn square_face(n: usize, rgb: Vec<u8>, how: Canvas) -> (super::patches::Patched, crate::glass::stained::Canvas) {
     let inside: Vec<bool> = (0..n * n).map(|i| (1..n - 1).contains(&(i % n)) && (1..n - 1).contains(&(i / n))).collect();
     let canvas = crate::glass::stained::Canvas { w: n, h: n, inside, outline: crate::glass::stained::Outline::Square, size: n as i32 - 2, orders: 1 };
-    let source = Source::new(Vec::new(), Image { w: 320, h: 320, rgb: quarters(320, 8) }, [n as i32, n as i32], [n as i32, n as i32], None);
-    (picture::paint(&source, &canvas, Canvas { detail, style, ..Canvas::DEFAULT }, Threads::ONE), canvas)
+    let source = Source::new(Vec::new(), Image { w: 320, h: 320, rgb }, [n as i32, n as i32], [n as i32, n as i32], None);
+    (picture::paint(&source, &canvas, how, Threads::ONE), canvas)
 }
 
 /// The user, 2026-11-24: "the fallback is just trivial pixelation at
-/// decreasing resolutions". Pixels, the default style, lays the picture in
-/// square blocks of one colour each, counted from the face's low corner,
-/// a cell each at Detail 20 and coarser at each lower Detail; built, the
-/// picture has no wedge or ramp at all.
+/// decreasing resolutions", the blocks' size its own slider in
+/// microbricks, 1 to 21 (the user's choice of that day, in place of a
+/// Detail). Pixels, the default style, starts at a block of 1, every cell
+/// its own pixel, and lays the picture in square blocks of one colour each
+/// (placed by `picture::block_start`), coarser at each larger size; built,
+/// the picture has no wedge or ramp at all.
 #[test]
-fn pixels_are_square_blocks_coarser_at_lower_detail_with_no_wedge() {
-    assert_eq!(Canvas::DEFAULT.style, Style::Pixels);
-    let mut last = (0, usize::MAX);
-    for detail in [20, 16, 12, 8, 4, 0] {
-        let block = picture::block_for(detail);
-        assert!(block > last.0, "Detail {detail}: blocks of {block}, not coarser than {} at the Detail above", last.0);
-        let (face, canvas) = pixels_face(61, detail, Style::Pixels);
-        assert!(face.cuts.is_empty(), "Detail {detail}: Pixels has cuts");
-        // (every cell its block's tone: the block of its low corner, from the face's low corner, at 1 1)
+fn pixels_are_square_blocks_of_the_block_size_with_no_wedge() {
+    assert_eq!((Canvas::DEFAULT.style, Canvas::DEFAULT.block, Canvas::usual().block), (Style::Pixels, 1, 1));
+    assert_eq!((Canvas::TABLE.block.low, Canvas::TABLE.block.high), (1.0, 21.0));
+    let mut most = 0;
+    for block in [1, 2, 5, 9, 14, 21] {
+        let (face, canvas) = square_face(61, quarters(320, 8), Canvas { block, ..Canvas::DEFAULT });
+        assert!(face.cuts.is_empty(), "blocks of {block}: Pixels has cuts");
+        // (every cell its block's tone: the tone of the block's first cell on the face)
+        let start = picture::block_start(1, 60, block as usize);
+        let first = |v: usize| ((v as isize - start) / block as isize * block as isize + start).max(1) as usize;
         for (c, &tone) in face.tone.iter().enumerate() {
             let (x, y) = (c % 61, c / 61);
             if !canvas.inside[c] {
                 assert_eq!(tone, super::patches::NONE);
                 continue;
             }
-            let (bx, by) = (1 + (x - 1) / block * block, 1 + (y - 1) / block * block);
-            assert_eq!(tone, face.tone[bx + 61 * by], "Detail {detail}: the cell {x} {y} is not its block's colour");
+            assert_eq!(tone, face.tone[first(x) + 61 * first(y)], "blocks of {block}: the cell {x} {y} is not its block's colour");
         }
-        // (the colours: many more at the top than at the bottom; between, a block's edge may fall on a line of the
-        // picture or across it, so a step may add a few)
+        // (the colours: many more at 1 than at 21; between, a block's edge may fall on a line of the picture or
+        // across it, so a step may add a few)
         let colours = face.tone.iter().filter(|&&t| t != super::patches::NONE).collect::<std::collections::BTreeSet<_>>().len();
-        last = (block, if detail == 20 { colours } else { last.1 });
-        if detail == 0 {
-            assert!(colours * 4 < last.1, "{colours} colours at Detail 0, {} at 20", last.1);
+        most = most.max(colours);
+        if block == 21 {
+            assert!(colours * 4 < most, "{colours} colours in blocks of 21, {most} in blocks of 1");
         }
-    }
-    // (the user, 2026-11-24: "block = 21 - Detail", one step per Detail: 1 at 20, 2 at 19, 21 at 0)
-    assert_eq!((picture::block_for(20), picture::block_for(19), picture::block_for(0)), (1, 2, 21));
-    for detail in 1..=20 {
-        assert_eq!(picture::block_for(detail - 1), picture::block_for(detail) + 1, "Detail {detail}: not one cell finer than the Detail below");
     }
     for (name, spec) in [("circle", disc(40.0, Some((320, quarters(320, 8))), 16)), ("box", slab(40.0, Some((320, quarters(320, 8))))), ("arch", arch(Some((320, quarters(320, 8)))))] {
-        for detail in [20, 14, 6] {
-            let spec = Spec { canvas: Some(Canvas { detail, style: Style::Pixels, ..spec.canvas.unwrap() }), ..spec.clone() };
-            assert_eq!(wedges(&spec), 0, "{name} at Detail {detail}: wedges in Pixels");
-            assert!(colours(&spec).len() > 4, "{name} at Detail {detail}: the picture is not drawn");
+        for block in [1, 7, 15] {
+            let spec = Spec { canvas: Some(Canvas { block, style: Style::Pixels, ..spec.canvas.unwrap() }), ..spec.clone() };
+            assert_eq!(wedges(&spec), 0, "{name} in blocks of {block}: wedges in Pixels");
+            assert!(colours(&spec).len() > 4, "{name} in blocks of {block}: the picture is not drawn");
         }
     }
 }
 
-/// The user, 2026-11-24: "Separate Detail defaults per Style: Pixels
-/// starts at 20 (every cell its own pixel), Geometrize at 12 (about 290
-/// shapes). Switching Style sets Detail to that style's default." A Canvas
-/// starts in Pixels at 20; changed to Geometrize it is at 12, and back at
-/// 20; choosing the style it has keeps a Detail set by hand.
+/// A picture that is its own mirror image left to right, `w` pixels
+/// square: upright bands of red and blue, and a yellow disc on the middle
+/// line, nearer the top.
+fn mirrored_picture(w: usize) -> Vec<u8> {
+    let mut rgb = Vec::with_capacity(3 * w * w);
+    for y in 0..w {
+        for x in 0..w {
+            let dx = (x as f64 + 0.5 - w as f64 / 2.0).abs();
+            let c = if dx.hypot(y as f64 + 0.5 - 0.3 * w as f64) < 0.2 * w as f64 { [230, 200, 40] } else if (dx / 9.0) as usize % 2 == 0 { [200, 30, 40] } else { [40, 80, 200] };
+            rgb.extend(c);
+        }
+    }
+    rgb
+}
+
+/// Pixels' blocks are centred on the face: a picture that is its own
+/// mirror image is laid as a face that is its own, at every Block size,
+/// on a face of an odd and of an even width, where whole cells allow (a
+/// block of an even width on a face of an odd one cannot be centred, and
+/// its two part blocks differ by one cell). Counted from the face's low
+/// corner, as canvas106 did, a part block stood at one side only, and this
+/// fails.
 #[test]
-fn each_style_starts_at_its_own_detail() {
-    assert_eq!((Canvas::DEFAULT.style, Canvas::DEFAULT.detail, Canvas::usual().detail), (Style::Pixels, 20, 20));
-    assert_eq!(super::patches::shapes_for(Style::Geometrize.detail()), 291);
-    let geometrize = Canvas::DEFAULT.restyled(Style::Geometrize);
-    assert_eq!((geometrize.style, geometrize.detail), (Style::Geometrize, 12));
-    let pixels = Canvas { detail: 7, ..geometrize }.restyled(Style::Pixels);
-    assert_eq!((pixels.style, pixels.detail), (Style::Pixels, 20));
-    assert_eq!(Canvas { detail: 7, ..pixels }.restyled(Style::Pixels).detail, 7, "the same style chosen again lost the Detail set");
+fn pixels_blocks_are_centred_so_a_mirrored_picture_lays_a_mirrored_face() {
+    for n in [61, 62] {
+        let (lo, hi) = (1usize, n - 1);
+        for block in 1..=picture::MOST_BLOCK {
+            let b = block as usize;
+            let start = picture::block_start(lo, hi, b);
+            // (the cells of the face in the first block and in the last)
+            let first = (start + b as isize - lo as isize) as usize;
+            let last = (hi as isize - start) as usize % b;
+            let last = if last == 0 { b } else { last };
+            let even = b % 2 == 1 || (hi - lo) % 2 == 0;
+            assert!(first.min(b) == last || (!even && first.min(b).abs_diff(last) == 1), "{} across, blocks of {b}: part blocks of {first} and {last}", hi - lo);
+            if !even {
+                continue;
+            }
+            let (face, _) = square_face(n, mirrored_picture(320), Canvas { block, ..Canvas::DEFAULT });
+            for y in lo..hi {
+                for x in lo..hi {
+                    let (a, m) = (face.colours[face.tone[x + n * y] as usize], face.colours[face.tone[(lo + hi - 1 - x) + n * y] as usize]);
+                    // (the two means are added up in a different order: a byte apart at most)
+                    assert!((0..3).all(|k| a[k].abs_diff(m[k]) <= 1), "{} across, blocks of {b}: the cell {x} {y} is {a:?}, its mirror image {m:?}", hi - lo);
+                }
+            }
+        }
+    }
+}
+
+/// Detail is Geometrize's alone and starts at 12, and its count of shapes
+/// is in proportion to the face's area (the user, 2026-11-24: a face 34
+/// across at about 290 shapes "looks like a busy mosaic"): 291 at 12 on a
+/// face of 100 by 100, a quarter of that on one of 50 by 50 and four times
+/// it on one of 200 by 200, held to the fewest and the most a fit makes.
+#[test]
+fn detail_is_geometrizes_and_its_shapes_go_with_the_faces_area() {
+    use super::patches::{shapes_for, FEWEST};
+    assert_eq!((Canvas::DEFAULT.detail, Canvas::usual().detail), (12, 12));
+    assert_eq!((shapes_for(12, 100 * 100), shapes_for(12, 50 * 50), shapes_for(12, 200 * 200)), (291, 73, 1164));
+    assert_eq!((shapes_for(0, 34 * 34), shapes_for(20, 1000 * 1000)), (FEWEST, super::geometrize::MOST_SHAPES));
+    for cells in [900, 10_000, 40_000] {
+        for detail in 1..=super::patches::MOST_DETAIL {
+            assert!(shapes_for(detail, cells) >= shapes_for(detail - 1, cells), "{cells} cells: fewer shapes at Detail {detail}");
+        }
+    }
 }
 
 /// Which of geometrize's shape types `shape` is.
@@ -435,6 +486,7 @@ fn type_of(shape: &super::geometrize::Shape) -> u32 {
         Shape::Ellipse { .. } => g::ELLIPSE,
         Shape::RotatedEllipse { .. } => g::ROTATED_ELLIPSE,
         Shape::Circle { .. } => g::CIRCLE,
+        Shape::Bar { .. } => g::BAR,
     }
 }
 
@@ -449,10 +501,36 @@ fn each_shapes_choice_fits_only_its_kinds() {
         let kinds = fit.shapes.iter().fold(0, |m, (s, _)| m | type_of(s));
         assert!(!fit.shapes.is_empty() && kinds & !shapes.types() == 0, "{shapes:?}: kinds {kinds:b}, asked {:b}", shapes.types());
         if shapes == Shapes::RotatedRectanglesTriangles {
-            assert_eq!(kinds, shapes.types(), "{shapes:?}: not both kinds used");
+            // (60 shapes: the bars are not tried yet)
+            assert_eq!(kinds, shapes.types() & !super::geometrize::BAR, "{shapes:?}: not both kinds used");
         }
     }
     assert_eq!(source.fits.lock().unwrap().len(), SHAPES.len(), "a fit kept for each choice");
+}
+
+/// The default mix tries thin bars only once a fit has its first
+/// [`super::geometrize::BARS_FROM`] shapes, and then uses them on a
+/// picture of dark lines (the black cross of [`quarters`], and lines added
+/// across each quarter, two pixels wide), each no wider than a line.
+#[test]
+fn bars_join_the_default_mix_after_the_first_shapes() {
+    use super::geometrize::{Shape, BARS_FROM, BAR_WIDEST};
+    let w = 160;
+    let mut rgb = quarters(w, 2);
+    for y in 0..w {
+        for x in 0..w {
+            if (x + 2 * y) % 37 < 2 {
+                rgb[3 * (x + w * y)..3 * (x + w * y) + 3].copy_from_slice(&[10, 10, 10]);
+            }
+        }
+    }
+    let source = Source::new(Vec::new(), Image { w, h: w, rgb }, [100, 100], [100, 100], None);
+    let fit = super::patches::fitted(&source, BARS_FROM + 150, Shapes::RotatedRectanglesTriangles, Threads::available()).expect("a fit");
+    let bar = |s: &Shape| matches!(s, Shape::Bar { .. });
+    assert!(!fit.shapes[..BARS_FROM].iter().any(|(s, _)| bar(s)), "a bar among the first {BARS_FROM} shapes");
+    let bars: Vec<&Shape> = fit.shapes[BARS_FROM..].iter().map(|(s, _)| s).filter(|s| bar(s)).collect();
+    assert!(bars.len() >= 10, "only {} bars after the first {BARS_FROM} shapes", bars.len());
+    assert!(bars.iter().all(|s| matches!(s, Shape::Bar { width, .. } if (1..=BAR_WIDEST).contains(width))));
 }
 
 /// The Geometrize face of [`slab`] as the build lays it, beside the build:
@@ -609,9 +687,9 @@ fn faces_appear_and_disappear_as_a_form_is_resized() {
 #[test]
 fn a_face_is_the_same_on_any_thread_count() {
     for style in [Style::Geometrize, Style::Pixels] {
-        let (a, canvas) = pixels_face(61, 12, style);
+        let (a, canvas) = square_face(61, quarters(320, 8), Canvas { detail: 12, block: 3, style, ..Canvas::DEFAULT });
         let source = Source::new(Vec::new(), Image { w: 320, h: 320, rgb: quarters(320, 8) }, [61, 61], [61, 61], None);
-        let b = picture::paint(&source, &canvas, Canvas { detail: 12, style, ..Canvas::DEFAULT }, Threads::forced(4));
+        let b = picture::paint(&source, &canvas, Canvas { detail: 12, block: 3, style, ..Canvas::DEFAULT }, Threads::forced(4));
         assert_eq!((&a.tone, &a.colours, &a.cuts), (&b.tone, &b.colours, &b.cuts), "{style:?}");
         let spec = Spec { canvas: Some(Canvas { detail: 12, style, ..Canvas::DEFAULT }), ..slab(30.0, Some((320, quarters(320, 8)))) };
         let again = Spec { canvas: spec.canvas, ..slab(30.0, Some((320, quarters(320, 8)))) };

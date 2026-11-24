@@ -2,7 +2,8 @@
 //! Texture list when Canvas is chosen: the picture's prompt, its presets
 //! and seed, Generate and Cancel with the progress bar, the generator's
 //! state, a picture file dropped or pasted, the note of a face too small
-//! for all its picture's shapes, Detail and Transparency. In a file of its
+//! for all its picture's shapes, Block size (Pixels) or Detail
+//! (Geometrize), and Transparency. In a file of its
 //! own, as each form's controls are.
 
 use super::*;
@@ -10,8 +11,7 @@ use super::*;
 #[cfg(not(target_arch = "wasm32"))]
 use brickloft_core::canvas::picture::{Need, MOST_PROMPT, PRESETS};
 
-/// The Canvas's settings table, for Detail's and Transparency's labels,
-/// ranges and help.
+/// The Canvas's settings table, for its controls' labels, ranges and help.
 const C: &brickloft_core::canvas::CanvasTable = &brickloft_core::canvas::Canvas::TABLE;
 
 /// How wide the prompt's box is, in points: with its label and "?" a
@@ -46,9 +46,13 @@ pub(super) fn canvas(ui: &mut Ui, state: &mut State) {
     }
     let pictured = state.spec.picture.drawable().is_some() || state.spec.face_pictures.iter().any(|(_, p)| p.drawable().is_some());
     let Some(canvas) = state.spec.canvas.as_mut() else { return };
-    // (Detail changes the pieces, so the Canvas is built again as it moves; with no picture there is nothing for it to keep)
+    // (Block size and Detail change the pieces, so the Canvas is built again as they move; with no picture there is
+    // nothing for them to keep. Each style's own: Pixels' blocks, Geometrize's shapes)
     if pictured {
-        slider(ui, &mut canvas.detail, &C.detail);
+        match canvas.style {
+            brickloft_core::canvas::Style::Pixels => slider(ui, &mut canvas.block, &C.block),
+            brickloft_core::canvas::Style::Geometrize => slider(ui, &mut canvas.detail, &C.detail),
+        };
     }
     // (Transparency changes no brick, only the colour each is drawn and written in: nothing is built again, see `state::unbuilt`)
     slider(ui, &mut canvas.transparency, &C.transparency);
@@ -64,17 +68,14 @@ fn style(ui: &mut Ui, state: &mut State) {
         Style::Pixels => "Pixels",
         Style::Geometrize => "Geometrize",
     };
-    let mut chosen = canvas.style;
     helped(ui, C.style.help, |ui| {
         ComboBox::from_label(C.style.label).selected_text(named(canvas.style)).show_ui(ui, |ui| {
             for (style, _) in STYLES {
-                ui.selectable_value(&mut chosen, style, named(style));
+                ui.selectable_value(&mut canvas.style, style, named(style));
             }
         })
         .response
     });
-    // (a change of style starts its Detail where that style starts: see `Canvas::restyled`)
-    *canvas = canvas.restyled(chosen);
     if canvas.style == Style::Geometrize {
         helped(ui, C.shapes.help, |ui| {
             ComboBox::from_label(C.shapes.label).selected_text(canvas.shapes.label()).show_ui(ui, |ui| {

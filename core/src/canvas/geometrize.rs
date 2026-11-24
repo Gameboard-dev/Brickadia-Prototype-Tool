@@ -75,6 +75,15 @@
 //!   pixel's painted colour is worked out where it is compared, with the
 //!   same integer blend: the same score, without a copy of the canvas for
 //!   each worker at each step.
+//! - **Opaque shapes scored a row at a time** ([`Sums`]): the same colour
+//!   and score, in whole numbers, from sums along each row, a few dozen
+//!   steps a shape where the library's are a step a pixel. A Canvas's fit
+//!   of 291 shapes took 1.1 to 1.4 s, and takes 0.2 s (canvas109).
+//! - **Bars.** A shape of the Canvas's own beside the library's
+//!   ([`Shape::Bar`], [`BAR`]): a thin rotated rectangle placed by its two
+//!   ends, tried by the same search from [`BARS_FROM`] shapes on, so that
+//!   the picture's thin lines, which a fit's large shapes cover over, can
+//!   be drawn.
 //! - **Workers.** The library runs a thread for each worker. Here the
 //!   workers are shared out over `Threads` (`crate::par`); their number is
 //!   an option and not the count of cores, so the shapes are the same on
@@ -98,6 +107,35 @@ pub const CIRCLE: u32 = 32;
 /// The shape types offered, in the library's order (`allShapes`).
 pub const TYPES: [u32; 6] = [RECTANGLE, ROTATED_RECTANGLE, TRIANGLE, ELLIPSE, ROTATED_ELLIPSE, CIRCLE];
 
+/// A thin bar, the Canvas's own shape and not the library's (see
+/// [`Shape::Bar`]): a rotated rectangle from one end to the other, at most
+/// [`BAR_WIDEST`] pixels wide.
+pub const BAR: u32 = 64;
+
+/// Every shape type a fit may be asked for: the library's and the bar.
+pub const KINDS: [u32; 7] = [RECTANGLE, ROTATED_RECTANGLE, TRIANGLE, ELLIPSE, ROTATED_ELLIPSE, CIRCLE, BAR];
+
+/// The widest a bar is, in the fitted picture's pixels: a line a cell or
+/// two wide on a face 100 to 200 across, where a fit of 256 pixels has
+/// two or one to a cell.
+pub const BAR_WIDEST: i32 = 4;
+
+/// How many shapes a fit has before bars join the shapes it tries, where
+/// they are asked for. A bar lowers the score less than a shape that
+/// blocks in an area, so among a fit's first shapes it is a wasted try,
+/// and on a face with few shapes a stray line (measured on five pictures
+/// at 34 across, Detail 8, about 15 shapes: likeness 0.003 to 0.014 lower
+/// on four of them with bars from the first shape). Later, with the areas blocked in, the picture's
+/// lines are what is left to draw. A count of shapes, never of what is
+/// asked, so that a fit's first shapes are the same however many follow.
+pub const BARS_FROM: usize = 100;
+
+/// The types a fit tries for its shape after `made` shapes: `types`, with
+/// bars only from [`BARS_FROM`] on (or where they are all that is asked).
+fn types_at(types: u32, made: usize) -> u32 {
+    if made >= BARS_FROM || types & !BAR == 0 { types } else { types & !BAR }
+}
+
 /// The longest side of a picture fitted, in pixels.
 pub const MOST_SIDE: usize = 2048;
 /// The most pixels a picture fitted may have: a fit keeps two copies of it.
@@ -108,7 +146,7 @@ pub const MOST_SHAPES: usize = 5000;
 /// The library's `ImageRunnerOptions`, as far as they are translated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
-    /// the types of shape tried, or-ed ([`TYPES`])
+    /// the types of shape tried, or-ed ([`KINDS`])
     pub shape_types: u32,
     /// how opaque each shape is painted, 1 to 255
     pub alpha: u8,
@@ -128,8 +166,8 @@ impl Options {
 
     /// These options where each is in its range, and why not otherwise.
     pub fn checked(self) -> Result<Options, String> {
-        if self.shape_types & !TYPES.iter().fold(0, |m, t| m | t) != 0 || self.shape_types == 0 {
-            return Err(format!("shape types {:#x} are not a set of the six offered", self.shape_types));
+        if self.shape_types & !KINDS.iter().fold(0, |m, t| m | t) != 0 || self.shape_types == 0 {
+            return Err(format!("shape types {:#x} are not a set of the seven offered", self.shape_types));
         }
         if self.alpha == 0 {
             return Err("alpha 0 paints nothing".into());
@@ -198,6 +236,11 @@ pub enum Shape {
     Ellipse { x: i32, y: i32, rx: i32, ry: i32 },
     RotatedEllipse { x: i32, y: i32, rx: i32, ry: i32, angle: i32 },
     Circle { x: i32, y: i32, r: i32 },
+    /// A thin bar from `(x1, y1)` to `(x2, y2)`, `width` pixels wide (1 to
+    /// [`BAR_WIDEST`]), the Canvas's own (see [`BAR`]): the library's
+    /// rotated rectangle placed by its two ends, as a lead line or an
+    /// outline is drawn, and never wider than a line.
+    Bar { x1: i32, y1: i32, x2: i32, y2: i32, width: i32 },
 }
 
 /// Where shapes are placed: from `(x_min, y_min)` to below `(x_max, y_max)`.
@@ -260,6 +303,12 @@ impl Shape {
                 let (rx, ry) = (r.range(1, 32), r.range(1, 32));
                 Shape::RotatedEllipse { x, y, rx, ry, angle: r.range(0, 360) }
             }
+            BAR => {
+                // (its first end as any shape's corner is placed, its second as a triangle's, up to 32 pixels away)
+                let (x1, y1) = (r.range(b.x_min, b.x_max - 1), r.range(b.y_min, b.y_max - 1));
+                let (x2, y2) = (clamp(x1 + r.range(-32, 32), b.x_min, b.x_max), clamp(y1 + r.range(-32, 32), b.y_min, b.y_max));
+                Shape::Bar { x1, y1, x2, y2, width: r.range(1, BAR_WIDEST) }
+            }
             _ => {
                 let (x, y) = (r.range(b.x_min, b.x_max - 1), r.range(b.y_min, b.y_max - 1));
                 Shape::Circle { x, y, r: r.range(1, 32) }
@@ -269,7 +318,7 @@ impl Shape {
 
     /// A random shape of one of `types` (`randomShapeOf`, then `setup`).
     fn random(types: u32, b: Bounds, r: &mut Rng) -> Shape {
-        let offered: Vec<u32> = TYPES.iter().copied().filter(|t| types & t == *t).collect();
+        let offered: Vec<u32> = KINDS.iter().copied().filter(|t| types & t == *t).collect();
         let kind = offered[r.range(0, offered.len() as i32 - 1) as usize];
         Shape::setup(kind, b, r)
     }
@@ -332,6 +381,18 @@ impl Shape {
                     *radius = step(*radius, r, 16, 1, b.x_max - 1);
                 }
             }
+            // (an end moved as a rotated rectangle's corner is, or the width by a pixel)
+            Shape::Bar { x1, y1, x2, y2, width } => match r.range(0, 2) {
+                0 => {
+                    *x1 = step(*x1, r, 16, b.x_min, b.x_max);
+                    *y1 = step(*y1, r, 16, b.y_min, b.y_max);
+                }
+                1 => {
+                    *x2 = step(*x2, r, 16, b.x_min, b.x_max);
+                    *y2 = step(*y2, r, 16, b.y_min, b.y_max);
+                }
+                _ => *width = step(*width, r, 1, 1, BAR_WIDEST),
+            },
         }
     }
 
@@ -353,6 +414,15 @@ impl Shape {
                 vec![at(ox1, oy1), at(ox2, oy1), at(ox2, oy2), at(ox1, oy2)]
             }
             Shape::Triangle { x1, y1, x2, y2, x3, y3 } => vec![[x1 as f32, y1 as f32], [x2 as f32, y2 as f32], [x3 as f32, y3 as f32]],
+            Shape::Bar { x1, y1, x2, y2, width } => {
+                // (half the width either side of the line from end to end; a bar whose ends meet lies level)
+                let (dx, dy) = ((x2 - x1) as f32, (y2 - y1) as f32);
+                let length = dx.hypot(dy);
+                let (ux, uy) = if length > 0.0 { (dx / length, dy / length) } else { (1.0, 0.0) };
+                let (nx, ny) = (-uy * width as f32 / 2.0, ux * width as f32 / 2.0);
+                let (ax, ay, bx, by) = (x1 as f32, y1 as f32, x2 as f32, y2 as f32);
+                vec![[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]]
+            }
             Shape::RotatedEllipse { x, y, rx, ry, angle } => {
                 let rads = angle as f32 * (PI / 180.0);
                 let (co, si) = (rads.cos(), rads.sin());
@@ -535,6 +605,88 @@ fn difference_partial(target: &Bitmap, current: &Bitmap, score: f64, lines: &[Sc
     (total.max(0) as f64 / count).sqrt() / 255.0
 }
 
+/// Sums along each row of the picture and of the canvas's difference from
+/// it, so that an opaque shape is coloured and scored in a step a
+/// scanline, not a step a pixel ([`Sums::energy`]): exactly what
+/// [`compute_color`] and [`difference_partial`] give, in whole numbers.
+///
+/// Why. Opaque, a shape's colour is the mean of the picture under it, and
+/// its pixels' new difference from the picture is a sum of squares about
+/// that colour: both are sums of the picture over the shape, and the old
+/// difference a sum of the canvas's, so each is two lookups a scanline in
+/// a row's running sums. A fit spends nearly all its time scoring shapes
+/// (about 150 to 400 a worker a step), each over its pixels, up to a
+/// thousand of them; here each costs its rows, a few dozen. Each row's
+/// sums of the canvas are worked out again when a shape is painted over
+/// it. A shape not opaque blends with what is under it pixel by pixel, and
+/// is scored as the library does.
+struct Sums {
+    /// a row's entries: its pixels and one more
+    stride: usize,
+    /// the picture's red, green and blue, summed along each row: the entry
+    /// `x + stride y` is the sum of row `y`'s pixels from 0 to below `x`
+    t: Vec<[u32; 3]>,
+    /// the same of what [`squared`] adds for the picture's own pixel
+    /// against an opaque colour: r² + g² + b² + (a - 255)²
+    q: Vec<u64>,
+    /// the same of [`squared`] of the picture's pixel and the canvas's
+    e: Vec<u64>,
+}
+
+impl Sums {
+    fn of(target: &Bitmap, current: &Bitmap) -> Sums {
+        let stride = target.w + 1;
+        let mut s = Sums { stride, t: vec![[0; 3]; stride * target.h], q: vec![0; stride * target.h], e: vec![0; stride * target.h] };
+        for y in 0..target.h {
+            let row = stride * y;
+            for x in 0..target.w {
+                let p = target.pixel(x as i32, y as i32);
+                let (i, j) = (row + x, row + x + 1);
+                s.t[j] = std::array::from_fn(|k| s.t[i][k] + p[k] as u32);
+                s.q[j] = s.q[i] + (0..3).map(|k| (p[k] as u64).pow(2)).sum::<u64>() + (255 - p[3] as u64).pow(2);
+            }
+            s.repaint(target, current, y);
+        }
+        s
+    }
+
+    /// Row `y`'s sums of the canvas's difference, worked out again.
+    fn repaint(&mut self, target: &Bitmap, current: &Bitmap, y: usize) {
+        let row = self.stride * y;
+        for x in 0..target.w {
+            let (t, c) = (target.pixel(x as i32, y as i32), current.pixel(x as i32, y as i32));
+            self.e[row + x + 1] = self.e[row + x] + squared(t, c) as u64;
+        }
+    }
+
+    /// An opaque shape's colour over `lines` and the canvas's score with it
+    /// painted, from the score `score` now, for a picture of `pixels`
+    /// pixels: [`compute_color`] and then [`difference_partial`], term for
+    /// term. Opaque, `compute_color`'s sum is the picture's alone, times
+    /// 257; and a pixel's `squared` against the colour, summed, is the sum
+    /// of the picture's squares, less twice the colour times the picture's
+    /// sum, plus the colour's square for each pixel.
+    fn energy(&self, lines: &[Scanline], score: f64, pixels: usize) -> ([u8; 4], f64) {
+        let (mut n, mut sum, mut q, mut e) = (0i64, [0i64; 3], 0i64, 0i64);
+        for l in lines {
+            let row = self.stride * l.y as usize;
+            let (a, b) = (row + l.x1 as usize, row + l.x2 as usize + 1);
+            n += (l.x2 - l.x1 + 1) as i64;
+            for k in 0..3 {
+                sum[k] += (self.t[b][k] - self.t[a][k]) as i64;
+            }
+            q += (self.q[b] - self.q[a]) as i64;
+            e += (self.e[b] - self.e[a]) as i64;
+        }
+        let channel = |k: usize| (((sum[k] * 257 / n) as i32) >> 8).clamp(0, 255) as u8;
+        let colour = if n == 0 { [0; 4] } else { [channel(0), channel(1), channel(2), 255] };
+        let count = (pixels * 4) as f64;
+        let mut total = ((score * 255.0) * (score * 255.0) * count) as u64 as i64;
+        total += q - 2 * (0..3).map(|k| colour[k] as i64 * sum[k]).sum::<i64>() + n * (0..3).map(|k| (colour[k] as i64).pow(2)).sum::<i64>() - e;
+        (colour, (total.max(0) as f64 / count).sqrt() / 255.0)
+    }
+}
+
 /// A shape and the canvas's score with it painted (`State`).
 #[derive(Clone, Copy, Debug)]
 struct State {
@@ -549,25 +701,37 @@ struct Board<'a> {
     score: f64,
     bounds: Bounds,
     alpha: u8,
+    /// the rows' sums, where the shapes are opaque
+    sums: Option<&'a Sums>,
 }
 
 impl Board<'_> {
     /// The canvas's score with `shape` painted (`defaultEnergyFunction`).
     fn energy(&self, shape: &Shape, lines: &mut Vec<Scanline>) -> f64 {
         shape.scanlines(self.bounds, lines);
-        let colour = compute_color(self.target, self.current, lines, self.alpha);
-        difference_partial(self.target, self.current, self.score, lines, colour)
+        self.scored(lines).1
     }
 
-    /// One worker's shape: the best of `candidates + 1` random shapes,
-    /// hill-climbed (`bestHillClimbState`).
-    fn climb(&self, o: Options, r: &mut Rng) -> State {
+    /// The colour of a shape over `lines` and the canvas's score with it
+    /// painted: by the rows' sums where the shapes are opaque, the same as
+    /// pixel by pixel.
+    fn scored(&self, lines: &[Scanline]) -> ([u8; 4], f64) {
+        if let Some(sums) = self.sums {
+            return sums.energy(lines, self.score, self.target.w * self.target.h);
+        }
+        let colour = compute_color(self.target, self.current, lines, self.alpha);
+        (colour, difference_partial(self.target, self.current, self.score, lines, colour))
+    }
+
+    /// One worker's shape, of the types `types`: the best of
+    /// `candidates + 1` random shapes, hill-climbed (`bestHillClimbState`).
+    fn climb(&self, o: Options, types: u32, r: &mut Rng) -> State {
         let mut lines = Vec::new();
         // (`bestRandomState`: the first shape is made and scored, and replaced by the loop's first)
-        let first = Shape::random(o.shape_types, self.bounds, r);
+        let first = Shape::random(types, self.bounds, r);
         let mut best = State { shape: first, score: self.energy(&first, &mut lines) };
         for i in 0..=o.candidates {
-            let shape = Shape::random(o.shape_types, self.bounds, r);
+            let shape = Shape::random(types, self.bounds, r);
             let score = self.energy(&shape, &mut lines);
             if i == 0 || score < best.score {
                 best = State { shape, score };
@@ -630,6 +794,13 @@ impl Fitted {
     /// Between shapes it stops if its build is cancelled
     /// (`crate::progress::check`).
     pub fn of(target: &Bitmap, count: usize, options: Options, from: Option<&Fitted>, threads: Threads) -> Result<Fitted, String> {
+        Fitted::fit(target, count, options, from, threads, true)
+    }
+
+    /// [`Fitted::of`], opaque shapes scored by the rows' sums ([`Sums`])
+    /// where `by_rows`, and pixel by pixel otherwise, as the library does:
+    /// the same fit either way, which a test holds it to.
+    fn fit(target: &Bitmap, count: usize, options: Options, from: Option<&Fitted>, threads: Threads, by_rows: bool) -> Result<Fitted, String> {
         target.check()?;
         let o = options.checked()?;
         if count > MOST_SHAPES {
@@ -666,20 +837,22 @@ impl Fitted {
         let mut lines = Vec::new();
         // (a step that adds no shape still counts; a picture no shape improves stops after as many such steps as shapes asked)
         let mut idle = 0;
+        let mut sums = (by_rows && o.alpha == 255).then(|| Sums::of(target, &fitted.current));
+        let mut rows = Vec::new();
         while fitted.shapes.len() < count && idle < count {
             crate::progress::check();
             let step = fitted.steps;
             fitted.steps += 1;
-            let board = Board { target, current: &fitted.current, score: fitted.score, bounds, alpha: o.alpha };
+            let board = Board { target, current: &fitted.current, score: fitted.score, bounds, alpha: o.alpha, sums: sums.as_ref() };
+            let types = types_at(o.shape_types, fitted.shapes.len());
             let states = threads.map(o.workers as usize, 1, |k| {
                 let mut r = Rng { seed: mix(o.seed as u64, step.wrapping_mul(o.workers as u64) + k as u64), n: 0 };
-                board.climb(o, &mut r)
+                board.climb(o, types, &mut r)
             });
             // (`std::min_element`: the first of the lowest)
             let Some(best) = states.iter().copied().reduce(|a, b| if b.score < a.score { b } else { a }) else { break };
             best.shape.scanlines(bounds, &mut lines);
-            let colour = compute_color(target, &fitted.current, &lines, o.alpha);
-            let score = difference_partial(target, &fitted.current, fitted.score, &lines, colour);
+            let (colour, score) = board.scored(&lines);
             if score >= fitted.score {
                 idle += 1;
                 continue;
@@ -687,6 +860,15 @@ impl Fitted {
             for l in &lines {
                 for x in l.x1..=l.x2 {
                     fitted.current.set(x, l.y, blend(fitted.current.pixel(x, l.y), colour));
+                }
+            }
+            if let Some(sums) = sums.as_mut() {
+                rows.clear();
+                rows.extend(lines.iter().map(|l| l.y as usize));
+                rows.sort_unstable();
+                rows.dedup();
+                for &y in &rows {
+                    sums.repaint(target, &fitted.current, y);
                 }
             }
             fitted.score = score;
@@ -764,6 +946,26 @@ mod tests {
         assert_eq!((&cut.shapes, &cut.current), (&short.shapes, &short.current));
     }
 
+    /// Opaque shapes scored by the rows' sums make the same fit, shape for
+    /// shape and score for score, as scored pixel by pixel as the library
+    /// does, for every shape type and on random pictures with their own
+    /// alpha (so that the picture's alpha term counts); continued from a
+    /// shorter fit too, where the sums start from a painted canvas.
+    #[test]
+    fn opaque_shapes_scored_by_rows_fit_as_scored_by_pixels() {
+        for seed in 0..6u64 {
+            let (w, h) = (40 + (mix(seed, 1) % 50) as usize, 30 + (mix(seed, 2) % 50) as usize);
+            let p = if seed % 2 == 0 { picture(w, h) } else { Bitmap { w, h, rgba: (0..w * h * 4).map(|i| (mix(seed, 10 + i as u64 / 4) >> (8 * (i % 4))) as u8).collect() } };
+            let types = if seed < 3 { TYPES[seed as usize * 2] | TYPES[seed as usize * 2 + 1] } else if seed == 3 { BAR } else { KINDS.iter().fold(0, |m, t| m | t) };
+            let o = Options { seed: seed as u32, ..opaque(types) };
+            let rows = Fitted::fit(&p, 25, o, None, Threads::forced(3), true).unwrap();
+            let pixels = Fitted::fit(&p, 25, o, None, Threads::ONE, false).unwrap();
+            assert_eq!(rows, pixels, "seed {seed}");
+            let short = Fitted::fit(&p, 10, o, None, Threads::ONE, false).unwrap();
+            assert_eq!(Fitted::fit(&p, 25, o, Some(&short), Threads::ONE, true).unwrap(), pixels, "seed {seed}, continued");
+        }
+    }
+
     /// The library's behaviour: each shape lowers the score, which falls
     /// steeply at first and then slowly (the same picture fitted at 256
     /// pixels by geometrize-lib with these shapes falls the same way: a
@@ -773,7 +975,7 @@ mod tests {
     #[test]
     fn the_score_falls_with_every_shape_and_opaque_shapes_are_their_colour() {
         let p = picture(128, 96);
-        for types in TYPES {
+        for types in KINDS {
             let f = Fitted::of(&p, 60, opaque(types), None, Threads::available()).unwrap();
             let start = difference_full(&p, &Bitmap::filled(p.w, p.h, f.background));
             assert!(f.scores.windows(2).all(|w| w[1] < w[0]), "type {types}: {:?}", f.scores);
@@ -800,12 +1002,12 @@ mod tests {
             assert!(Fitted::of(&Bitmap { w, h, rgba: vec![0; len] }, 3, o, None, Threads::ONE).is_err(), "{w} by {h}, {len} bytes");
         }
         let p = picture(9, 7);
-        for bad in [Options { shape_types: 0, ..o }, Options { shape_types: 64, ..o }, Options { alpha: 0, ..o }, Options { candidates: 0, ..o }, Options { mutations: 5000, ..o }, Options { workers: 0, ..o }] {
+        for bad in [Options { shape_types: 0, ..o }, Options { shape_types: 128, ..o }, Options { alpha: 0, ..o }, Options { candidates: 0, ..o }, Options { mutations: 5000, ..o }, Options { workers: 0, ..o }] {
             assert!(Fitted::of(&p, 3, bad, None, Threads::ONE).is_err(), "{bad:?}");
         }
         assert!(Fitted::of(&p, MOST_SHAPES + 1, o, None, Threads::ONE).is_err());
         for (w, h) in [(1, 1), (1, 9), (9, 1), (2, 2), (3, 17), (31, 2)] {
-            for types in TYPES {
+            for types in KINDS {
                 let p = picture(w, h);
                 let f = Fitted::of(&p, 5, Options { shape_types: types, ..o }, None, Threads::ONE).unwrap();
                 assert!(f.shapes.len() <= 5);
@@ -825,7 +1027,7 @@ mod tests {
             let n = |k: u64, m: u64| mix(seed, k) % m;
             let (w, h) = (1 + n(1, 70) as usize, 1 + n(2, 70) as usize);
             let rgba: Vec<u8> = (0..w * h * 4).map(|i| if i % 4 == 3 { 255 } else { mix(seed, 100 + i as u64) as u8 }).collect();
-            let o = Options { shape_types: 1 + n(3, 63) as u32, alpha: 1 + n(4, 255) as u8, candidates: 1 + n(5, 30) as u32, mutations: 1 + n(6, 30) as u32, seed: n(7, 1 << 31) as u32, workers: 1 + n(8, 6) as u32 };
+            let o = Options { shape_types: 1 + n(3, 127) as u32, alpha: 1 + n(4, 255) as u8, candidates: 1 + n(5, 30) as u32, mutations: 1 + n(6, 30) as u32, seed: n(7, 1 << 31) as u32, workers: 1 + n(8, 6) as u32 };
             let p = Bitmap { w, h, rgba };
             let f = Fitted::of(&p, 1 + n(9, 25) as usize, o, None, Threads::forced(3)).unwrap();
             assert!(f.scores.windows(2).all(|s| s[1] < s[0]), "seed {seed}");
