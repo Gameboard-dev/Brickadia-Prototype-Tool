@@ -30,8 +30,8 @@ fn changes_no_brick(state: &mut State, key: &str, to: impl FnOnce(&Spec) -> Spec
 }
 
 #[test]
-fn a_stained_windows_period_and_colours_recolour_its_bricks_over_mcp() {
-    use brickloft_core::glass::{Glass, Pattern, Period};
+fn a_stained_windows_colours_recolour_its_bricks_over_mcp() {
+    use brickloft_core::glass::{Glass, Pattern};
     let mut state = State::new();
     // (the form the editor starts with built, as the window's first frame builds it: owed its bricks, it was built at the first change)
     state.refresh(|| 0.0);
@@ -39,9 +39,9 @@ fn a_stained_windows_period_and_colours_recolour_its_bricks_over_mcp() {
     let settings: serde_json::Map<String, Value> = brickloft_core::report::spec_text(&window).lines().filter_map(|line| line.split_once(" = ")).map(|(k, v)| (k.to_string(), Value::String(v.to_string()))).collect();
     apply(&mut state, "add_form", &json!({ "settings": settings }), || 0.0).unwrap();
     assert!(state.built.tints.is_some(), "its hues were not kept");
-    let glass = |spec: &Spec, period: Period, colours: i32| Spec { glass: Some(Glass { period, colours, ..spec.glass.unwrap() }), ..spec.clone() };
-    changes_no_brick(&mut state, "glass", |s| glass(s, Period::Fourteenth, 6), true, true);
-    changes_no_brick(&mut state, "glass", |s| glass(s, Period::Mixed, 3), true, true);
+    let glass = |spec: &Spec, colours: i32| Spec { glass: Some(Glass { colours, ..spec.glass.unwrap() }), ..spec.clone() };
+    changes_no_brick(&mut state, "glass", |s| glass(s, 3), true, true);
+    changes_no_brick(&mut state, "glass", |s| glass(s, 5), true, true);
     changes_no_brick(&mut state, "glass", |s| Spec { glass: Some(Glass { transparency: 9, ..s.glass.unwrap() }), ..s.clone() }, true, true);
 }
 

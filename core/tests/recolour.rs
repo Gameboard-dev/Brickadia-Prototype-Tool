@@ -6,7 +6,7 @@
 //! no hues and is built again.
 
 use brickloft_core::curves::ArchType;
-use brickloft_core::glass::{Glass, Kind, Pattern, Period, Subject, PERIODS};
+use brickloft_core::glass::{Glass, Kind, Pattern, Subject};
 use brickloft_core::spec::{build, Built, Form, Spec};
 use brickloft_core::DVec3;
 
@@ -39,25 +39,23 @@ fn a_change_of_colour_alone_recolours_the_bricks_as_a_build_would_colour_them() 
     let subjects = [(Subject::Geometric, Pattern::Random), (Subject::Geometric, Pattern::Striped), (Subject::Floral, Pattern::Random), (Subject::Grisaille, Pattern::Random), (Subject::Rose, Pattern::Random), (Subject::Cathedral, Pattern::Random)];
     for (name, base) in forms() {
         for (subject, pattern) in subjects {
-            let at = |period: Period, colours: i32| Spec { glass: Some(Glass { kind: Kind::Stained, subject, pattern, period, colours, ..Glass::DEFAULT }), ..base.clone() };
-            let from = at(Period::Mixed, 6);
+            let at = |colours: i32| Spec { glass: Some(Glass { kind: Kind::Stained, subject, pattern, colours, ..Glass::DEFAULT }), ..base.clone() };
+            let from = at(6);
             let first = build(&from).unwrap();
             // (a cathedral's picture, where the form has room for one: a dome, a greenhouse and a ring have none, and are coloured pieces)
             let cathedral = subject == Subject::Cathedral && !matches!(name, "dome" | "greenhouse" | "ring");
             assert_eq!(first.tints.is_none(), cathedral, "{name} {subject:?}: hues kept");
             if cathedral {
-                assert!(first.recoloured(&from, &at(Period::Thirteenth, 6)).is_none(), "{name}: a cathedral is built again");
+                assert!(first.recoloured(&from, &at(4)).is_none(), "{name}: a cathedral is built again");
                 continue;
             }
             let mut changed = false;
-            for (period, _) in PERIODS {
-                for colours in [2, 4, 8] {
-                    let to = at(period, colours);
-                    let recoloured = first.recoloured(&from, &to).unwrap_or_else(|| panic!("{name} {subject:?} {period:?} {colours}: not recoloured"));
-                    assert_eq!(recoloured.bricks, first.bricks, "{name} {subject:?}: the same bricks in the same order");
-                    assert_eq!(listed(&recoloured), listed(&build(&to).unwrap()), "{name} {subject:?} {period:?} {colours}: as a build colours them");
-                    changed |= recoloured.shades != first.shades;
-                }
+            for colours in [2, 4, 8] {
+                let to = at(colours);
+                let recoloured = first.recoloured(&from, &to).unwrap_or_else(|| panic!("{name} {subject:?} {colours}: not recoloured"));
+                assert_eq!(recoloured.bricks, first.bricks, "{name} {subject:?}: the same bricks in the same order");
+                assert_eq!(listed(&recoloured), listed(&build(&to).unwrap()), "{name} {subject:?} {colours}: as a build colours them");
+                changed |= recoloured.shades != first.shades;
             }
             // (coloured pieces take other colours; a picture of Grisaille or the Rose keeps its own)
             assert!(changed || subject != Subject::Geometric, "{name} {subject:?}: recoloured");

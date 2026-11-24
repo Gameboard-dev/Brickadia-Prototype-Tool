@@ -1034,30 +1034,13 @@ pub(super) fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, fl
                 let r = polar(p).0;
                 (outer - r).min(if filled { f64::INFINITY } else { r - inner }) - rim <= 0.0
             };
-            // rings a piece and a lead apart from the boss (or the ring's inner rim) to the rim, and in each as many spokes as a round window's
-            let (from, to) = if filled { (glass.piece as f64 / 2.0, outer - rim) } else { (inner + rim, outer - rim) };
+            // Coloured pieces as every other window has them: a grid of quarries centred on the window and
+            // coloured as their own mirror image across its middle. They were rings and spokes in two colours
+            // in turn, a rose window's layout, which the user had removed (2026-11-24: the "rose that doesn't
+            // look like a rose" in Geometric; the Cathedral subject draws a real rose window).
             let pitch = (glass.piece + glass.lead) as f64;
-            let count = ((to - from) / pitch).round().max(1.0) as usize;
-            let edges: Vec<f64> = (0..=count).map(|k| from + (to - from) * k as f64 / count as f64).collect();
-            let mut spokes = Vec::with_capacity(count);
-            let mut n = 4u64;
-            for k in 0..count {
-                while std::f64::consts::TAU * edges[k + 1] / (2 * n) as f64 >= 0.75 * pitch && n < 1024 {
-                    n *= 2;
-                }
-                spokes.push(n);
-            }
-            let key = |p: DVec3| {
-                let (r, angle) = polar(p);
-                if r < from {
-                    return 0;
-                }
-                let band = edges.partition_point(|e| *e <= r).clamp(1, count);
-                let n = spokes[band - 1];
-                (band as u64) << 32 | ((angle / std::f64::consts::TAU * n as f64).floor() as u64).min(n - 1)
-            };
-            // (each ring in two colours in turn round it: see `Glass::ring_colour`)
-            stained_roles(glass, (spec.picture.drawable(), threads), flat, subject, stripes_of(spec), stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, hue::Hue::Ring)
+            let key = |p: DVec3| quarry(p, centre.x, centre.y - outer, pitch);
+            stained_roles(glass, (spec.picture.drawable(), threads), flat, subject, stripes_of(spec), stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, |k| hue::Hue::Piece(mirrored(k)))
         }
     };
     windowed(spec, axis, flat, &wall, &roles)

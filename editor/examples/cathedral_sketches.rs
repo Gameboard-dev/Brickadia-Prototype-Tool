@@ -25,7 +25,7 @@ use brickloft_core::curves::ArchType;
 use brickloft_core::glass::cathedral::Window;
 use brickloft_core::glass::front;
 use brickloft_core::glass::stained::{Picture, Subject};
-use brickloft_core::glass::{face_picture, Glass, Kind, Period};
+use brickloft_core::glass::{face_picture, Glass, Kind};
 use brickloft_core::par::Threads;
 use brickloft_core::spec::{build_with, Form, Legs, Spec};
 use brickloft_core::DVec3;
@@ -180,7 +180,7 @@ fn bricks(spec: &Spec, side: usize) -> (Vec<[u8; 3]>, front::Front) {
 
 /// The Cathedral's glass, as the editor's panel starts it, of `seed`.
 fn glass(seed: u64, window: Window) -> Glass {
-    Glass { kind: Kind::Stained, subject: Subject::Cathedral, period: Period::Thirteenth, piece: 8, lead: 1, seed, window, ..Glass::DEFAULT }
+    Glass { kind: Kind::Stained, subject: Subject::Cathedral, piece: 8, lead: 1, seed, window, ..Glass::DEFAULT }
 }
 
 /// Two tiles side by side, a gutter of 8 between.

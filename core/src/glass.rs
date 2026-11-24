@@ -80,7 +80,6 @@ use crate::shapes::{least_unshared, CellBrick, CUBE};
 use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
 pub use cathedral::{Window, WINDOWS};
-pub use palette::{Period, PERIODS};
 pub use stained::{Direction, Family, Kind, Pattern, Subject, DIRECTIONS, FAMILIES, KINDS, PATTERNS, PICTURE_FROM, SUBJECTS};
 
 mod settings;
@@ -191,30 +190,19 @@ impl Glass {
         if self.stained() { stained::LEAST_PIECE } else { LEAST_PANE }
     }
 
-    /// The colour of a random coloured piece whose place is `key`, in the
-    /// glass's period (see [`palette::piece_colour`]).
+    /// The colour of a random coloured piece whose place is `key` (see
+    /// [`stained::piece_colour`]).
     pub fn piece_colour(&self, key: u64) -> u8 {
-        palette::piece_colour(self.period, self.seed, key, self.colours)
+        stained::piece_colour(self.seed, key, self.colours)
     }
 
-    /// The colour of a piece of a round window's rings whose place is
-    /// `key` (its ring in the high half, its piece round the ring in the
-    /// low): Mixed, each ring's two colours in turn round it, the rings in
-    /// colours counted on from one the seed chooses, so that no two next to
-    /// each other are alike while there are three colours or more; in a
-    /// period, each ring's two drawn in its shares (see [`forms::circle`]).
-    pub fn ring_colour(&self, key: u64) -> u8 {
-        let key = (key >> 32) << 1 | (key & 1);
-        if self.period == Period::Mixed { 1 + ((stained::mix(self.seed, 0x705e) + key) % self.colours as u64) as u8 } else { self.piece_colour(key) }
-    }
-
-    /// The glass with the settings that only colour it, Period, Colours
-    /// and Transparency, as glass starts: two glazings alike but for those
+    /// The glass with the settings that only colour it, Colours and
+    /// Transparency, as glass starts: two glazings alike but for those
     /// are the same bricks in the same places, coloured otherwise (see
     /// [`hue`]). Transparency changes no colour number either: it is the
     /// alpha the editor colours the panes in.
     pub fn uncoloured(self) -> Glass {
-        Glass { period: Glass::DEFAULT.period, colours: Glass::DEFAULT.colours, transparency: Glass::DEFAULT.transparency, ..self }
+        Glass { colours: Glass::DEFAULT.colours, transparency: Glass::DEFAULT.transparency, ..self }
     }
 }
 

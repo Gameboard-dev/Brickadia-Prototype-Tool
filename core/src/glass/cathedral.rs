@@ -30,7 +30,7 @@
 //!    copy so that the whole is exactly symmetric. Pieces in one symmetry
 //!    orbit share a colour group (two in turn round a ring where the
 //!    design alternates), so the colours are symmetric too and the
-//!    period's shares are kept by `palette::colour_groups`; groups across
+//!    rose's shares are kept by `palette::colour_groups`; groups across
 //!    a stone or a lead from each other are kept apart. Every opening is a
 //!    rounded or pointed shape (the user, 2026-11-23: "The whole pattern
 //!    should use rounded forms even in the middle"): a light nests a
@@ -651,8 +651,8 @@ mod role {
 /// heads and emerald and gold figures. A lancet's ground is deep blue in
 /// each, its mosaic and border the accents (ruby, gold, pale), as in the
 /// reference of a window of recursive tracery. Each is a family to prefer
-/// and its colour in it; the period's shares for a rose have the last
-/// word (`palette::rose_shares`), so a later century pales them. By role:
+/// and its colour in it; the rose's shares have the last word
+/// (`palette::ROSE`). By role:
 /// boss, medallion, ground, light, head, oculus, spandrel, roundel, lobe,
 /// field, lancet, mosaic, cusp, border (0 for none).
 const SCHEMES: [[u8; role::COUNT]; 3] = [

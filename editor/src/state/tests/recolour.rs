@@ -1,12 +1,12 @@
-//! Tests of the changes that leave every brick where it is: the Period
-//! and Colours of stained glass, which recolour the bricks in hand (see
+//! Tests of the changes that leave every brick where it is: the Colours
+//! and Transparency of stained glass, which recolour the bricks in hand (see
 //! `State::recolour`), and a landscape's Climate, Frozen pond and
 //! Passable and a plant's leaves walked through, which no brick depends
 //! on (see `as_fitted`). None fits a brick or starts a build, and one
 //! Ctrl + Z takes it back the same way.
 
 use super::*;
-use brickloft_core::glass::{Glass, Kind, Pattern, Period, Subject};
+use brickloft_core::glass::{Glass, Kind, Pattern, Subject};
 
 /// What the game's file is given of the workspace, brick by brick: its
 /// brick, place, colour, material and what it stops.
@@ -92,21 +92,17 @@ pub(crate) fn stained_window(pattern: Pattern) -> Spec {
 
 /// The user, 2026-11-23: "When the edit is a colour change only it
 /// should not require refitting the bricks or rerunning the algorithm,
-/// only recolouring the existing bricks." A stained window's Period and
-/// Colours, random pieces and stripes, recolour the bricks it has.
+/// only recolouring the existing bricks." A stained window's Colours and
+/// Transparency, random pieces and stripes, recolour the bricks it has.
 #[test]
-fn a_stained_windows_period_and_colours_recolour_its_bricks() {
+fn a_stained_windows_colours_recolour_its_bricks() {
     for pattern in [Pattern::Random, Pattern::Striped] {
         let mut state = State::new();
         state.load_spec(stained_window(pattern));
         state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::palette("stained glass"), ..Paint::default() };
         state.refresh(|| 0.0);
         assert!(state.built.tints.is_some(), "{pattern:?}: its hues were not kept");
-        let set = |state: &mut State, period: Period, colours: i32| state.spec.glass = Some(Glass { period, colours, ..state.spec.glass.unwrap() });
-        // (stripes go by the count and not the period: the period changes no colour of theirs, and nothing is seen or written otherwise)
-        let striped = pattern == Pattern::Striped;
-        changes_no_brick(&mut state, |s| set(s, Period::Thirteenth, 6), !striped, !striped, &format!("{pattern:?} Period"));
-        changes_no_brick(&mut state, |s| set(s, Period::Mixed, 4), true, true, &format!("{pattern:?} Colours"));
+        changes_no_brick(&mut state, |s| s.spec.glass = Some(Glass { colours: 4, ..s.spec.glass.unwrap() }), true, true, &format!("{pattern:?} Colours"));
         changes_no_brick(&mut state, |s| s.spec.glass = Some(Glass { transparency: 8, ..s.spec.glass.unwrap() }), true, true, &format!("{pattern:?} Transparency"));
     }
 }
@@ -150,7 +146,7 @@ fn a_windows_transparency_sets_every_pane_and_builds_nothing() {
     }
 }
 
-/// A Period on a stained window joined to a pillar standing through its
+/// A change of Colours on a stained window joined to a pillar standing through its
 /// middle, which cuts its glass:the window's bricks are recoloured, the join of the two is kept
 /// (it goes by the bricks), and the window is drawn in its new colours,
 /// its cut bricks among them, as a join made afresh draws it. Its drawing
@@ -170,7 +166,7 @@ fn a_stained_window_joined_to_a_pillar_keeps_the_join_and_is_drawn_in_its_new_co
     let before = state.painted();
     let parts = state.joins.borrow().as_ref().unwrap().1.clone();
     assert!(parts[0].pieces.iter().any(|p| p.loose) && state.painted_of(&|_| true).1[0].is_some(), "the window was not cut, or not drawn on its join's thread");
-    state.spec.glass = Some(Glass { period: Period::Thirteenth, ..state.spec.glass.unwrap() });
+    state.spec.glass = Some(Glass { colours: 3, ..state.spec.glass.unwrap() });
     state.build_ms = 1000.0;
     state.refresh_behind(|| 0.0);
     assert!(!state.fitting() && state.built_as_asked());
