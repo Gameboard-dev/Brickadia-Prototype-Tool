@@ -79,7 +79,13 @@ const WERE: [(&str, usize, usize, u64); 21] = [
     ("arch span 240", 166, 27136, 3159173389442004261),
     ("revolve bell", 1778, 35908, 3658290117218525125),
     ("spline band", 97, 2220, 17955497838716974551),
-    ("cube with a texture", 519, 14920, 7946111306454582181),
+    // Taken anew on 2026-11-24 (fixes102): its bricks are bevelled, and the
+    // bevel is now cut into all six faces of a box, not the top alone (the
+    // user: "the 'bevelled' setting only applies to the top face of a
+    // cube"), each brick's slopes and corners its own bricks. Another
+    // shape and more bricks on purpose. It was 519 bricks, 14920 cells,
+    // 7946111306454582181.
+    ("cube with a texture", 1931, 14704, 13801855976516840036),
     ("oak six times", 325266, 10936626, 1452968049520532701),
     // A landscape of blades until 2026-11-22, when the ground became plates
     // under tufts of grass, one style (the user): the blades' microbrick soil
