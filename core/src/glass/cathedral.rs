@@ -1092,7 +1092,7 @@ pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Draw
     let first = plan(&design, nominal, s);
     let k = radius / first.radius;
     let plan = first.scaled(k);
-    let hit = |at: DVec2| -> Hit {
+    let raw = |at: DVec2| -> Hit {
         if let Some(t) = &tracery {
             let x = at.x - place.centre;
             return t.hit(DVec2::new(x.abs(), at.y - place.bottom), (x > 0.0) as u32);
@@ -1101,6 +1101,29 @@ pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Draw
         let p = DVec2::new((at.x - place.centre) / place.half, (at.y - place.bottom) / place.half);
         let d = (p - DVec2::new(0.0, cy)) * place.half;
         if d.length() < radius { rose_hit(&plan, d, piece) } else { field_hit(plan.radius, d, piece) }
+    };
+    // A rose alone in a round window whose every ring and medallion repeats a whole number of times a quarter turn
+    // round is the same turned a quarter and mirrored across either diagonal. Its stone and lead are taken at
+    // the one place of each eight so related, the eighth between straight across and 45 degrees up: so each
+    // quarter of the window is exactly the next turned, cell for cell, where a place and its turned image
+    // computed apart differ in the last digits and a line through the middles of cells rounds either way (the
+    // user, 2026-11-24: "The shapes around the centre are not symmetrical"). Only where the middle lies alike
+    // on the lattice both ways (both on a lattice line, or both in a cell's middle), so that a place's eight
+    // images are places of the lattice too. Each place's colour group and piece stay its own: a ring's colours
+    // in turn need not turn with it.
+    let middle = DVec2::new(place.centre, place.bottom + cy * place.half);
+    let quarters = tracery.is_none() && canvas.outline == Outline::Round && plan.rings.iter().all(|r| r.count % 4 == 0) && plan.medallion.is_none_or(|m| m.1 % 4 == 0);
+    let on_lattice = |v: f64| (2.0 * v).fract() == 0.0;
+    let turned = (quarters && on_lattice(middle.x) && on_lattice(middle.y) && middle.x.fract() == middle.y.fract()).then_some(middle);
+    let hit = |at: DVec2| -> Hit {
+        let own = raw(at);
+        let Some(c) = turned else { return own };
+        let e = at - c;
+        let (a, b) = (e.x.abs(), e.y.abs());
+        let image = raw(c + DVec2::new(a.max(b), a.min(b)));
+        // (the image's own group and piece where the two disagree on glass by a last digit)
+        let base = if (own.open < 0.0) == (image.open < 0.0) { own } else { image };
+        Hit { open: image.open, lead: image.lead, ..base }
     };
     let mut drawn = Drawn::new(w, h, 0);
     let mut codes: Vec<u32> = Vec::new();

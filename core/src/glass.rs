@@ -1070,13 +1070,17 @@ struct Laid {
     /// [`hue::Hue::Fixed`], as a plain form's is
     hue: Vec<u32>,
     hues: hue::Hues,
+    /// Bricks laid as they are, each with its part, from the box's low
+    /// corner: a stretched ramp of a lead's smooth layer (see
+    /// `snap::Snapped`), whose cells are empty in `shape`.
+    extra: Vec<(crate::shapes::CellBrick, u8)>,
 }
 
 impl Laid {
     /// `None` for a box of more than `most` cells ([`Spec::most_cells`]).
     fn new(min: [i32; 3], n: [usize; 3], most: i64) -> Option<Laid> {
         let cells = n[0].checked_mul(n[1])?.checked_mul(n[2])?;
-        (cells as i64 <= most).then(|| Laid { min, n, shape: vec![0; cells], part: vec![FRAME; cells], sampled: Vec::new(), tone: Vec::new(), tints: Vec::new(), made: Vec::new(), inside: 0, wrong: 0, hue: Vec::new(), hues: hue::Hues::default() })
+        (cells as i64 <= most).then(|| Laid { min, n, shape: vec![0; cells], part: vec![FRAME; cells], sampled: Vec::new(), tone: Vec::new(), tints: Vec::new(), made: Vec::new(), inside: 0, wrong: 0, hue: Vec::new(), hues: hue::Hues::default(), extra: Vec::new() })
     }
 
     fn index(&self, at: [usize; 3]) -> usize {
@@ -1152,6 +1156,13 @@ impl Laid {
                 }
                 bricks.push(brick);
             }
+        }
+        for (brick, part) in std::mem::take(&mut self.extra) {
+            shades.push(part);
+            if tinted {
+                tints.push(None);
+            }
+            bricks.push(brick);
         }
         // (a picture's glass, a tone at a time: see `lay_tones`)
         let toned: Vec<bool> = if tinted { self.tone.iter().zip(&self.part).map(|(&t, &p)| t != forms::NO_TONE && p == TINTED).collect() } else { Vec::new() };
@@ -1411,6 +1422,8 @@ fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
 pub mod cathedral;
 pub mod cut;
 pub mod front;
+pub mod jags;
+mod snap;
 pub mod tracery;
 mod flower;
 pub mod grisaille;
