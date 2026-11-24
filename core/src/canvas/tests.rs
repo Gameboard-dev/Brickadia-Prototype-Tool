@@ -395,7 +395,11 @@ fn pixels_are_square_blocks_coarser_at_lower_detail_with_no_wedge() {
             assert!(colours * 4 < last.1, "{colours} colours at Detail 0, {} at 20", last.1);
         }
     }
-    assert_eq!(picture::block_for(20), 1);
+    // (the user, 2026-11-24: "block = 21 - Detail", one step per Detail: 1 at 20, 2 at 19, 21 at 0)
+    assert_eq!((picture::block_for(20), picture::block_for(19), picture::block_for(0)), (1, 2, 21));
+    for detail in 1..=20 {
+        assert_eq!(picture::block_for(detail - 1), picture::block_for(detail) + 1, "Detail {detail}: not one cell finer than the Detail below");
+    }
     for (name, spec) in [("circle", disc(40.0, Some((320, quarters(320, 8))), 16)), ("box", slab(40.0, Some((320, quarters(320, 8))))), ("arch", arch(Some((320, quarters(320, 8)))))] {
         for detail in [20, 14, 6] {
             let spec = Spec { canvas: Some(Canvas { detail, style: Style::Pixels, ..spec.canvas.unwrap() }), ..spec.clone() };
@@ -403,6 +407,22 @@ fn pixels_are_square_blocks_coarser_at_lower_detail_with_no_wedge() {
             assert!(colours(&spec).len() > 4, "{name} at Detail {detail}: the picture is not drawn");
         }
     }
+}
+
+/// The user, 2026-11-24: "Separate Detail defaults per Style: Pixels
+/// starts at 20 (every cell its own pixel), Geometrize at 12 (about 290
+/// shapes). Switching Style sets Detail to that style's default." A Canvas
+/// starts in Pixels at 20; changed to Geometrize it is at 12, and back at
+/// 20; choosing the style it has keeps a Detail set by hand.
+#[test]
+fn each_style_starts_at_its_own_detail() {
+    assert_eq!((Canvas::DEFAULT.style, Canvas::DEFAULT.detail, Canvas::usual().detail), (Style::Pixels, 20, 20));
+    assert_eq!(super::patches::shapes_for(Style::Geometrize.detail()), 291);
+    let geometrize = Canvas::DEFAULT.restyled(Style::Geometrize);
+    assert_eq!((geometrize.style, geometrize.detail), (Style::Geometrize, 12));
+    let pixels = Canvas { detail: 7, ..geometrize }.restyled(Style::Pixels);
+    assert_eq!((pixels.style, pixels.detail), (Style::Pixels, 20));
+    assert_eq!(Canvas { detail: 7, ..pixels }.restyled(Style::Pixels).detail, 7, "the same style chosen again lost the Detail set");
 }
 
 /// Which of geometrize's shape types `shape` is.

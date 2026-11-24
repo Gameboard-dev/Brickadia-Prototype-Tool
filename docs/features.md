@@ -1237,22 +1237,35 @@ so it is a texture of its own rather than a kind of glass: the user,
 different place". It is offered on the four forms that can have a flat
 face, the Arch, Cube, Circle and Spline, and on no other.
 
-| The form | Where the picture goes |
+Every flat face of the form gets a canvas of its own, as long as it is
+large enough to show a picture. The user asked for this on 2026-11-24:
+"each face gets a canvas, assuming it is beyond the minimum length,
+width, and height".
+
+| The form | The faces with a canvas |
 |---|---|
-| a cube | its largest face, through its shortest length; a box thick enough to be hollow has the picture on each of its six faces |
-| a filled arch | the arch's face, inside its band |
-| a circle | the circle's face, inside its rim |
-| a spline's filled outline | the outline's face, the spline lying flat in one plane |
+| a cube | the faces across its shortest length always; each of its other faces whose opening, inside a frame 3 microbricks wide, is at least 8 microbricks each way, so a box 14 or more each way has a canvas on all six |
+| a filled arch | the arch's front and back, inside its band |
+| a circle | the circle's front and back, inside its rim |
+| a spline's filled outline | the outline's two faces, the spline lying flat in one plane |
 
 Choosing Canvas on an arch, a circle or a spline ticks **Fill**, since
 an unfilled one has no face, and raises **Depth** to 3; on a cube it
 raises **Thickness** to 3. Both go back when another texture is chosen.
-A frame a microbrick wide runs round each face, 3 microbricks deep at
-the least, as a window's is. The picture is one pane, a single layer
-of microbricks at the middle of the depth (of an even depth, the layer
-nearer the front), whatever the depth: where an edge in the picture
-slopes, its cells are cut on the slant as two ramps side by side in
-that layer, one colour each, so the face is flush (see below).
+A frame runs round each face: a microbrick wide on an arch, a circle or
+a spline, and 3 on a box, where each face's frame is the edge of the
+faces beside it. The picture is a single
+layer of microbricks, the pane, set 2 microbricks in from the face, so
+that the frame stands 2 microbricks proud of it at the sides: the user
+asked that "the canvas remains 2-4 microbricks indented into the face
+with borders at the sides" however deep the form is made. A form 6 or
+more microbricks deep has a pane 2 in from each of its two faces, each
+drawn the right way round from its own side; at a depth of 4 the two
+panes are 1 in. A form 3 or 5 deep has one pane, at the middle of the
+depth, seen from both sides; it reads the right way round from the
+front, the right or the top. Where an edge in the picture is cut on the slant (in
+the Geometrize style, below), both halves of the cut are in the pane's
+one layer, so the face stays flush.
 
 The picture comes from the generator on this computer, from what you
 type in **Prompt** (see [generator.md](generator.md)), or from a PNG or
@@ -1262,32 +1275,80 @@ the face is one off-white colour, as a primed canvas is. Taking the
 Canvas off keeps the picture with the form, and choosing Canvas again
 brings it back.
 
-The picture becomes bricks cell by cell. It covers the face from its
-middle, keeping its proportions, and each microbrick of the face takes
-the mean colour of the part of the picture it covers, so the face has as
-many colours as the picture. Where a straight upright or level edge of
-the picture falls part way across a microbrick, the microbrick takes the
-colour covering more of it, so the edge stays a straight line of two
-colours with no line of their mix. Nothing is cut out of the picture: use a
-picture of what the face should show alone, flat and seen from in
-front. Neighbouring cells of near colours are joined into larger bricks
-of one colour, and where an edge of the picture runs at a slope (and only
-there: an upright or level edge is never cut), a run
-of cells along it is cut on the slant as two ramps in the same layer,
-one colour each side, instead of a staircase of cubes. How the cells, pieces and ramps
-are made is in [algorithm.md](algorithm.md), section 7.14, "The Canvas: a face drawn from a picture".
+The picture covers each face from its middle, keeping its proportions,
+so whatever reaches past the face's proportions is cut off at two
+sides. Nothing is cut out of the picture: use a picture of what the face
+should show alone, flat and seen from in front. **Style** then chooses
+how the picture becomes bricks.
+
+- **Pixels**, the style a Canvas starts in, lays the picture in square
+  blocks of microbricks, counted from the face's lower left corner. Each
+  block is one colour, the mean of the part of the picture it covers, so
+  it is the colour that part shows from a few steps away. **Detail** sets
+  the block size: at 20 every microbrick is a block of its own, at 19 the
+  blocks are 2 microbricks wide, and each step down makes them one
+  microbrick wider, up to 21 at Detail 0. Blocks of one colour are joined
+  into larger bricks, and nothing is cut on the slant, so a Pixels face
+  is plain cubes and rectangles. The user asked for this as the
+  fallback: "trivial pixelation at decreasing resolutions".
+- **Geometrize** redraws the picture as a few hundred flat-colour shapes
+  first, the way the geometrize program does, and then lays those shapes
+  on the face. Each colour of the redrawn picture becomes a patch of
+  microbricks. Where two patches meet on a slant, the microbricks along
+  the edge are cut corner to corner, one colour on each side of the cut,
+  as a wedge in a single microbrick or as a pair of stretched ramps along
+  a run of them; the rest of each patch is filled with rectangles of its
+  own colour, and no rectangle crosses into another patch. The user
+  asked for this on 2026-11-24, saying that "stylizing instead of simply
+  blurring the bitmap would result in a more interesting cuts of larger
+  rectangle/triangle patches". **Detail** sets how many shapes the
+  picture is redrawn with: 20 at Detail 0 and a quarter more each step,
+  about 290 at 12, 710 at 16 and 1,730 at 20. More shapes follow the
+  picture more closely, take longer to find and give smaller patches.
+  **Shapes** chooses which shapes are used.
+
+How each style is made is in [algorithm.md](algorithm.md), section 7.14,
+"The Canvas: a face drawn from a picture".
 
 | Setting | What it does |
 |---|---|
 | **Prompt**, **Preset**, **Seed**, **Generate** | what the picture shows, a list of ready prompts, which of the generator's pictures, and the button that asks for one, with a bar while it is drawn and **Cancel** to stop it |
-| **Detail** | 0 to 20, 16 at first: how finely the picture's colours are kept. At 20 every microbrick keeps its own colour; each step down joins neighbouring cells whose colours are a little further apart into one piece of their mean colour. Lower Detail gives fewer, larger bricks. Shown once there is a picture. |
+| **Style** | Pixels (at first) or Geometrize, as above. Changing it also sets **Detail** to where that style starts: 20 for Pixels and 12 for Geometrize. |
+| **Shapes** | shown for Geometrize only: the shapes the picture is redrawn with. Rotated rectangles and triangles (at first), triangles, rectangles, rotated rectangles, ellipses, rotated ellipses, circles, or all six. Triangles and rotated rectangles follow slanted edges; rectangles alone lose them; ellipses and circles give rounded blobs. |
+| **Detail** | 0 to 20: in Pixels the block size (20 at first, every microbrick its own colour), in Geometrize the number of shapes (12 at first, about 290). Shown once there is a picture. |
+| **One picture per face** | off at first. On, each face can have a picture of its own (see below). |
 | **Transparency** | 0 to 10, 0 at first: how see-through the picture is. At 0 its bricks are plain bricks in the picture's colours; from 1 to 10 they are the game's glass, from barely see-through to wholly clear. The frame stays solid. |
+
+Each style starts at its own **Detail** because one value suits only one
+of them. Detail 20 in Pixels is the picture at full resolution and costs
+nothing to make, but in Geometrize it is 1,730 shapes, which take many
+seconds to find; Detail 12 in Geometrize is about 290 shapes, enough for
+a picture's main parts in a second or two, but in Pixels it is blocks 9
+microbricks wide.
 
 The user asked that "the transparency of the canvas can then be adjusted
 from opaque to fully transparent". A change of **Transparency** changes
 no brick, only the colour each brick is drawn and written in, so nothing
 is built again, and one Ctrl + Z puts it back the same way. A change of
-**Detail** changes the pieces, so the Canvas is built again.
+**Style**, **Shapes** or **Detail** changes the bricks, so the Canvas is
+built again. The shapes Geometrize finds for a picture are kept with it,
+so going down in Detail uses the first of them again and is quick, and
+going up continues the search where it stopped.
+
+**One picture per face** gives each face its own picture, as the user
+asked on 2026-11-24 ("a mode which lets you assign a different canvas
+image per face"). Ticked, the panel lists the faces the form has now,
+each with its size and whether it shows its own picture or the form's.
+Click a face to choose it; **Generate**, a dropped or pasted file and
+MCP then give the picture to that face. A face given no picture of its
+own shows the form's, and **Show the form's picture on the front face**
+(or whichever face is chosen) takes a face's own picture away. The list
+is drawn afresh as the form changes, so a face that grows too small for
+a canvas leaves it at once and one that grows large enough appears. A
+face's own picture is kept while its face is gone, listed under "Kept
+for faces with no room now", and comes back with the face. Unticked,
+every face shows the form's picture again; the faces' own pictures are
+kept for when it is ticked.
 
 A large face keeps more of a picture than a small one, since each cell
 covers less of it. A picture with fine lines needs a larger face than a

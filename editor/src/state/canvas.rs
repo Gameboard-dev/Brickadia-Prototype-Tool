@@ -159,6 +159,8 @@ impl State {
     }
 
     /// What a picture given to `face` (or the form, `None`) is said to be.
+    /// (Said only where a file is read, which a browser page cannot do.)
+    #[cfg(not(target_arch = "wasm32"))]
     fn picture_of_words(face: Option<Face>) -> String {
         face.map_or_else(|| "the Canvas's picture".to_string(), |f| format!("the picture of the Canvas's {} face", f.name()))
     }

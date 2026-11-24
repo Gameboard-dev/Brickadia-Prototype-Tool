@@ -6922,14 +6922,64 @@ was stained glass's Pictorial family until 2026-11-23, when the user
 moved it ("It is an image to bricks converter, so it belongs in a
 different place"). A Canvas is laid out as the glass above is
 (`canvas::glazed`): the form is treated as a stained-glass window with a
-frame a microbrick wide and no border, and the colour of each cell of its
-face comes from the picture instead of from a stained-glass design. The
-glass layout already finds every flat face these forms have, keeps the
-form 3 microbricks deep so that the face has a layer in front of it,
-cuts a slanted edge into ramps across those layers (see Ramps, below)
-and joins each colour's cells into the fewest bricks. Laying plain bricks
-some other way would repeat all of that code. With no picture yet the
-face is one off-white colour (`canvas::BLANK`).
+frame and no border, and the colour of each cell of its face comes from
+the picture instead of from a stained-glass design. The glass layout
+already finds every flat face these forms have, keeps the form at least
+3 microbricks deep, cuts an edge on the slant inside one layer of cells
+and joins each colour's cells into the fewest bricks. Laying plain
+bricks some other way would repeat all of that code. With no picture yet
+the face is one off-white colour (`canvas::BLANK`).
+
+**Which faces have a canvas.** Every flat face large enough to show a
+picture has one of its own
+([core/src/canvas/faces.rs](../core/src/canvas/faces.rs)), as the user
+asked on 2026-11-24: "each face gets a canvas, assuming it is beyond the
+minimum length, width, and height". An arch, a circle or a spline has
+two faces, its front and its back. A box has six, and the sides across
+each of its axes have a canvas where their opening, inside a rim 3
+microbricks wide (`faces::SKIN`), is at least 8 microbricks each way
+(`faces::LEAST_FACE`), so a box 14 or more each way has a canvas on
+every side. Below 8 a picture shows as a few blots. The sides across a
+box's shortest length always have one, as the single window through a
+box had before. A face is named by the side it looks out of (front,
+back, left, right, top or bottom), which stays the same as the form is
+resized, so the panel and MCP can list the faces the form has at any
+moment and a face's own picture can wait for the face to come back.
+
+**How deep the picture lies.** The user asked that "the canvas remains
+2-4 microbricks indented into the face with borders at the sides" at any
+depth. Each picture is a pane, one layer of cells, set `faces::INSET`, 2
+cells, in from its face, so the frame stands 2 microbricks proud of it.
+A form too thin for two such panes has one, which then serves both
+faces. `faces::panes` gives the layer of the front pane and of the back
+one, counted from the front, for a depth of `len` cells:
+
+```rust
+pub fn panes(len: i32) -> (i32, i32) {
+    (INSET.min((len - 1) / 2).max(0), (len - 1 - INSET).max(len / 2).min(len - 1).max(0))
+}
+```
+
+Read plainly: each pane is 2 in from its own face where the depth has
+room, and otherwise as near the middle as keeps the front pane before
+the back one. A depth of 3 gives layers (1, 1), one pane at the middle;
+4 gives (1, 2); 5 gives (2, 2), again one; 6 gives (2, 3); and 40 gives
+(2, 37). A single pane is seen from both sides and is named by the face
+it reads the right way round from (`Face::seen`: the front, the right or
+the top), so a thin slab lying on the ground reads right from above. A
+face seen from the back, the left or the bottom has its picture laid
+mirrored (`Face::mirrored`), so it too reads the right way round from
+outside.
+
+**One picture per face.** The Canvas's **One picture per face** setting
+(`Canvas::per_face`) lets each face have a picture of its own: "a mode
+which lets you assign a different canvas image per face" (the user,
+2026-11-24). The pictures are kept on the form as a list of faces and
+pictures (`Spec::face_pictures`), saved as one `face_picture` line each.
+`faces::picture_of` gives the picture a face is drawn from: its own,
+where the setting is on and the face has one, and the form's otherwise.
+A face's picture stays in the list while the face is too small for a
+canvas, so it comes back with the face.
 
 **Transparency.** The Canvas's Transparency, 0 to 10, plays no part in
 building: the bricks are the same at every value (the core test
@@ -6941,20 +6991,6 @@ the same steps of clearness as the glass textures (`glass::alpha_clear`).
 A change of Transparency therefore recolours the bricks already built and
 builds nothing.
 
-**The method.** The picture is a
-bitmap, and the method treats the bitmap as what it already is: a grid of
-small squares of colour. The face is a grid of cells, a cell a
-microbrick, so the conversion lays one grid over the other and gives each
-cell the colour of the part of the picture it covers. Three earlier
-attempts traced outlines through the picture, as the lead lines of a
-stained-glass window are drawn, and their lines stayed jagged and lost
-shapes; the user's direction on 2026-11-23
-was to take the bitmap as the most faithful drawing there is and to merge
-only what is alike. The code is in
-[core/src/canvas/pixels.rs](../core/src/canvas/pixels.rs),
-[core/src/canvas/slants.rs](../core/src/canvas/slants.rs) and
-[core/src/canvas/picture.rs](../core/src/canvas/picture.rs).
-
 **Placing the picture.** The picture covers the face from its middle,
 keeping its proportions, so it fills the face and whatever reaches past
 the face's proportions is cut off at two sides (`picture::place`).
@@ -6962,123 +6998,201 @@ Nothing in the picture is looked for or cut out of it: a photograph of a
 window that shows the wall round it builds the wall too. The generator is
 asked for the subject alone, flat and seen from in front, in the face's
 own shape ([generator.md](generator.md)), and that is where a clean
-picture comes from.
+picture comes from. A picture is kept at most 640 pixels along its
+longer side (`picture::KEPT`), shrunk once when it is read, so a face
+200 across has about three pixels a cell.
 
-**A cell's colour.** Each cell takes the mean of the pixels it covers,
-each pixel weighted by how much of it the cell covers, and the mean is
-taken in linear light, the light the pixel stands for, not of its sRGB
-bytes (`pixels::area_mean`). The difference shows on an edge: a cell
-half black and half white is the grey of half the light, byte 188,
-where the mean of the bytes, 128, is much darker than the two look from
-a few steps away. A picture is kept at most 640 pixels along its longer
-side (`picture::KEPT`), shrunk once when it is read, in linear light
-too, so a face 200 across has about three pixels a cell and one over
-640 across repeats pixels.
-
-**A straight edge along the grid.** Where a straight upright or level
-edge between two flat colours falls part way across a cell, the mean is
-a line of a third colour, purple between red and blue, along the edge.
-Such a cell takes the colour of the side that covers more of it instead
-(`pixels::straight_edge`): the pixels it covers are cut at one pixel
-boundary across and one up at the most, each part is flat (every pixel
-within 0.03 of the part's mean), and parts at least 0.06 apart are two
-sides. Where the two sides cover the cell equally, as an edge down the
-middle of a face an odd number of cells across does, the side nearer the
-picture's middle is taken, so that a picture the same both sides of its
-middle is laid the same both sides; of two as near, the first across,
-then down. A cell crossed by grain, a gradient or more than one edge,
-as fine stripes are, keeps the mean, which is then the faithful colour.
-
-**Pieces.** Neighbouring cells whose colours are close are joined into one
-piece of one colour, the mean of its cells (`pixels::regions`). Closeness
-is measured in Oklab, a colour space in which a step of a given size
-looks about as large in every colour, unlike sRGB, where a dark blue and
-a black are near and two greens far apart
-(<https://bottosson.github.io/posts/oklab/>). The **Detail** setting, 0
-to 20, sets how far apart two colours may be and still join:
+**Two styles.** The Canvas's **Style** chooses how the picture becomes
+bricks (`canvas::Style`). Pixels, the style a Canvas starts in, lays the
+picture in square blocks. Geometrize first redraws the picture as
+flat-colour shapes and then lays the shapes. The user set the order on
+2026-11-24: "Can we ensure that the Geometrize stylization is opt-in,
+that the algorithm type (e.g., circles/trapezoids) can be chosen from a
+dropdown when Geometrize is selected, and that the fallback is just
+trivial pixelation at decreasing resolutions". **Detail**, 0 to 20, means
+the block size in Pixels and the number of shapes in Geometrize, and the
+two need different starting values. Detail 20 in Pixels is every cell
+its own colour, which costs nothing to make; in Geometrize it is 1,730
+shapes, many seconds of search. Detail 12 in Geometrize is about 290
+shapes, enough for a picture's main parts; in Pixels it is blocks 9
+cells wide. Each style therefore starts at its own Detail
+([core/src/canvas/settings.rs](../core/src/canvas/settings.rs)), and the
+panel sets Detail to it when Style is changed (`Canvas::restyled`):
 
 ```rust
-pub fn joined_within(detail: i32) -> f32 {
-    0.01 * (MOST_DETAIL - detail.clamp(0, MOST_DETAIL)) as f32
+pub const fn detail(self) -> i32 {
+    match self {
+        Style::Pixels => super::pixels::MOST_DETAIL,
+        Style::Geometrize => 12,
+    }
 }
 ```
 
-At 20 nothing joins and every cell keeps its own colour; at the usual 16
-colours under 0.04 apart join, about twice the least difference the eye
-tells apart side by side, which takes in a photograph's grain and a
-generated picture's soft shading. Joins are made in order of closeness,
-the closest pair of neighbouring pieces first (the order Kruskal's
-algorithm joins the points of a graph in), so the result does not depend
-on which corner of the face a scan starts from. A join is kept only while
-every cell of the piece stays within that distance of the piece's mean
-colour. The check uses the lowest and highest value of each of the
-piece's three Oklab numbers, so it never has to visit every cell again.
-A long, smooth change of colour is then cut into several pieces, and no
-cell ends up far from the colour it is shown in. The pieces of one colour are laid as the
-fewest rectangles that cover them exactly, a colour at a time, so a flat
-patch of sky is a few large bricks.
+**Pixels.** The face is cut into square blocks of $`b`$ cells a side,
+counted from the face's lower left corner, where Detail $`d`$ gives
 
-**Ramps.** Where an edge of the picture runs at a slope, cells along it
-step like a staircase. A run of cells `n` by 1 or 1 by `n` (`n` up to 8)
-is cut corner to corner instead, one colour each side of the cut, as two
-stretched ramps that share the run's box, one each side of its diagonal,
-in the face's one layer of cells (`slants::slants`, laid by
-`glass::forms::Tinted::cut`). The picture is that one layer, the pane, at
-any depth, so the face is flush: pixel80 laid the second ramp in the
-layer in front, and the user saw "single ramps, often in a line, with
-gaps" and the bricks that should fill them "placed 'behind' them"
-(2026-11-24). Two bricks share a box here as the two rings of a crease
-do (7.6): their solids meet only along the cut. A
-run is cut only where the picture shows the cut. Each cell of the run is
-sampled 5 by 5 on the picture, and a run passes when both sides are each
-one colour (their samples on the whole within 0.035 of it), the two
-colours are at least 0.06 apart, no cell has more than a fifth of its
-samples on the wrong side, the cut is wrong on at most three quarters of
-the samples the cubes are wrong on, and the cut does not cross the
-picture's edge. The last rule stops a row of saw-teeth along a curve,
-where each short cut on its own would pass the other tests. A ramp is
-only for a slope: a run is not cut where a straight line across or up it,
-between two of its columns or rows of samples, puts at most two samples
-a cell, and no more than the cut, on the wrong side. That is an edge
-along the grid falling mid-cell, and cut on the slant it was a column of
-small ramps, a saw-tooth strip, along every upright lead line of a
-picture (`slants::ALONG_GRID`). Runs are taken best first, no two sharing
-a cell; a slope no run fits keeps its staircase of cubes. At 200 across,
-the rose of `single-rose-large.png` has 16 per cent of its cells cut
-(20 before the rule) and the art nouveau ornament 2 per cent (8.6, most
-of them saw-teeth).
+```math
+b = 21 - d
+```
+
+so Detail 20 is blocks of one cell, 19 of two, and each step down adds a
+cell, up to 21 at Detail 0 (`picture::block_for`). The user chose one
+step per Detail on 2026-11-24, in place of a ladder that doubled the
+block every four steps; on that ladder neighbouring Details often gave
+the same block size, so a step of the slider changed nothing. Each block
+takes the mean of the pixels it covers, each pixel weighted by how much
+of it the block covers, and the mean is taken in linear light, the light
+the pixel stands for, not of its sRGB bytes (`pixels::area_mean`). The
+difference shows on an edge: a block half black and half white is the
+grey of half the light, byte 188, where the mean of the bytes, 128, is
+much darker than the two look from a few steps away. A block at the
+face's edge, partly outside it, takes the mean of its whole square, so
+that it is the colour it would be on a face that held all of it. Blocks
+of one colour are one tone, and the layout joins each tone's cells into
+the fewest rectangles. Nothing is cut on the slant: a Pixels face is
+cubes and rectangles only (`picture::pixelated`, and the test
+`pixels_are_square_blocks_coarser_at_lower_detail_with_no_wedge`).
+
+**Geometrize: the fit.** The picture is first redrawn as flat-colour
+shapes by a Rust translation of geometrize-lib, Sam Twidale's library
+after Michael Fogleman's Primitive
+([core/src/canvas/geometrize.rs](../core/src/canvas/geometrize.rs), MIT;
+see [THIRD-PARTY.md](../THIRD-PARTY.md)). The user asked for it with
+geometrize.co.uk as the reference, saying that "stylizing instead of
+simply blurring the bitmap would result in a more interesting cuts of
+larger rectangle/triangle patches". The fit starts from a canvas of the
+picture's mean colour and adds one shape at a time. For each shape,
+each of 8 workers draws 51 random shapes, keeps the one that brings the
+canvas nearest the picture, and changes it at random (moves a corner,
+turns it, resizes it), keeping a change that brings the canvas nearer,
+until 100 changes in a row have failed. This is hill climbing: it finds
+a good shape, not the best one. The best shape of the 8 workers is
+painted in the mean colour of the picture under it, if it brings the
+canvas nearer the picture. Nearness is the root
+mean square difference between the canvas and the picture over every
+pixel. The shapes are opaque, so every place of the redrawn picture is
+exactly one shape's colour. Detail $`d`$ asks for
+
+```math
+n = 20 \cdot 1.25^{d}
+```
+
+shapes, rounded (`patches::shapes_for`): 20 at Detail 0, 291 at 12, 711
+at 16 and 1,730 at 20, each step a quarter more. The picture is fitted
+at 256 pixels on its longer side (`patches::FIT_LONG`), enough for a
+face 128 across at two pixels a cell, and at the sizes the library's
+random shapes are made for (up to 32 pixels across, moved up to 16 at a
+change). Each worker's random numbers come from its own stream, seeded
+from the seed, the shape's number and the worker's, so the shapes are
+the same on any number of threads (`a_fit_is_the_same_on_any_threads_continued_or_cut_short`).
+The fit is kept with the picture: a lower Detail takes its first shapes,
+which are what a fit of that many would have found, and a higher one
+continues it.
+
+The **Shapes** setting chooses which of the library's six area shapes
+are tried: rectangles along the grid, rotated rectangles, triangles,
+ellipses, rotated ellipses and circles, alone, all six, or rotated
+rectangles with triangles, the default. canvas101 compared them on
+three pictures at Detail 12, by the structural similarity (SSIM, Wang
+and others, 2004; it measures how alike two pictures are in brightness,
+contrast and structure, 1 for the same) of a face 200 across against
+its picture: triangles alone 0.608, rotated rectangles with triangles
+0.601, rotated ellipses 0.589, rotated rectangles 0.572, ellipses
+0.536, circles 0.517 and rectangles along the grid 0.470. The default
+scores next to triangles alone and is the user's "rectangle/triangle
+patches". The library's lines and curves are left out, since they cover
+no area to make a patch of.
+
+**Geometrize: patches on the cells.** The redrawn picture is then laid
+on the face's cells by the user's method (2026-11-24): "apply a uniform
+fine-grid to the 'patches' of colours which are various organic shapes,
+and then find the concave/convex corners in fitting right-angled
+triangles and then filling the rest in with rectangles with the colour
+being the same as in that patch, a rectangle never crossing outside its
+own colour patch so it splits when the colour changes"
+([core/src/canvas/patches.rs](../core/src/canvas/patches.rs),
+`patches::lay`). It goes in five steps.
+
+1. A patch is a colour. Shapes of one colour are one patch, so no cut is
+   laid between two shapes of one flat colour, which would show as
+   ramps across a flat field.
+2. Each shape is taken as exact geometry, the area its pixels cover, and
+   not as a raster (`patches::Region`): a polygon is the hull of its
+   corner pixels' squares, and an ellipse is an ellipse. An edge that is
+   one pixel off level or upright over two or more pixels is made the
+   single step its pixels show, since as a line it would slant half a
+   pixel across a straight edge of the picture, a slope the fit never
+   chose. Regions are half-open, their low edges in and their high
+   edges out, so a point on the edge two shapes share belongs to the
+   same one of them whichever is painted last.
+3. Each cell is sampled 6 by 6 times (`patches::SAMPLES`) and belongs to
+   the patch that covers most of its samples; of two that cover as many,
+   the one whose colour the fit first painted later.
+4. Each side of each cell is given the patch at its middle. A side whose
+   patch is neither of its two cells' is crossing a sliver, a patch
+   thinner than half a cell there, which a cut would lay as a lone wedge
+   of it in a field of another. Such a side takes whichever of the two
+   cells' patches is the nearer colour to the sliver's, so the sliver's
+   place looks most like it; of two as near, the one whose colour the
+   fit first painted later. The rule does not depend on which cell is below or to
+   the left. Taking the lower or left cell's patch, as an earlier version
+   did, laid a picture and its mirror image as different faces, so a
+   symmetric picture came out lopsided
+   (`a_mirrored_picture_lays_a_mirrored_face`).
+5. The cells are cut on the slant by the rule the Cathedral's lead is
+   laid by (`snap::patches`, see the module notes of
+   [core/src/snap.rs](../core/src/snap.rs)). A cell whose lower and left
+   sides are one patch's and whose upper and right sides are another's
+   (or the same turned) is cut on its diagonal, a wedge of each colour.
+   Where one patch's edge runs along a row or a column at one slope, the
+   cells of the run are one stretched ramp of each patch, the two halves
+   of the run's box, instead of a staircase of wedges. A cut is made
+   only where the cell's own patch is one of its two. The rest of each
+   patch is joined into rectangles of its own colour, a colour at a
+   time, so no rectangle crosses into another patch
+   (`no_rectangle_crosses_a_patch`), and a sloped brick lies only where
+   two patches meet (`triangles_lie_only_on_patch_boundaries`).
+
+A sample that falls off the redrawn picture, as at the edge of a face
+whose proportions differ from the picture's, takes the nearest sample on
+it, so the picture's edge is drawn outwards; the shapes' outlines run on
+past the picture where its pixels stop, and laid as they are they cut
+the face's border row on the slant. Both halves of every cut are in the
+pane's one layer, so the face is flush: an earlier version laid the
+second ramp in the layer in front, and the user saw "single ramps,
+often in a line, with gaps" (2026-11-24).
 
 **A face smaller than its picture needs.** A picture with fine lines
 needs more cells than a bold one to keep its shapes. The likeness of a
 face's cells to the picture is measured by structural similarity (SSIM,
-Wang and others, 2004), the mean over every 8 by 8 window of how alike
-two pictures are in mean, contrast and structure, which falls when edges
-step and small shapes vanish (`picture::likeness`). The least size
-across whose likeness reaches 0.45 (`picture::FAITHFUL`, chosen by
-looking at the eight test pictures at a range of sizes) is found by a
-binary search: the range between 20 microbricks and the size at which a
-cell is one pixel of the picture is halved again and again, keeping the
-half where the likeness crosses 0.45 (`picture::least_across`). A smaller face is built all the same, at
-its own coarser resolution, with the same method; the panel and MCP then
-say from what size it keeps all its shapes and which Radius gives that
-(`canvas::picture_notice`). The size is kept for each picture and
+above), the mean over every 8 by 8 window of how alike two pictures are
+in mean, contrast and structure, which falls when edges step and small
+shapes vanish (`picture::likeness`). The least size across whose
+likeness reaches 0.45 (`picture::FAITHFUL`, chosen by looking at the
+eight test pictures at a range of sizes) is found by a binary search:
+the range between 20 microbricks and the size at which a cell is one
+pixel of the picture is halved again and again, keeping the half where
+the likeness crosses 0.45 (`picture::least_across`). A smaller face is
+built all the same, at its own coarser resolution; the panel and MCP
+then say from what size it keeps all its shapes and which Radius gives
+that (`canvas::picture_notice`). The size is kept for each picture and
 proportion, so moving Detail never measures it again, and it is found on
 a thread of its own, so it never holds up a build.
 
-**Speed.** The ramp search was nine tenths of a build: every run length,
-both ways, at every cell, 25 samples a cell. Three changes made it fast.
-The search is shared over the processor's cores, each taking the rows
-where runs start; which side of the cut each sample lies on is worked
-out once for each run length and corner, rather than at every place; and
-a run stops growing at the first cell with no edge in it. The runs found are put in one order before any is chosen, so
-the bricks are the same on any number of threads; `picture_sheet --bricks`
-fingerprints every brick of 64 faces and showed none changed. The
-binary search for the least size measures the sizes of its next three
-steps at once, on separate cores, and then takes them in turn, as one
-step at a time would. A
-face 100 across now builds in about 0.06 to 0.2 s and one 200 across
-in 0.2 to 0.7 s on a 16-thread desktop, against 0.4 to 2.7 s and 1 to
-3.6 s before (brickloft-notes/pixel84).
+**Speed.** A Pixels face reads each block's part of the picture once,
+so it is made in a few hundredths of a second at any Detail. A
+Geometrize face spends nearly all its time in the fit. Each shape takes
+8 hill climbs of up to a few hundred tries each, every try scored over
+the pixels the shape covers, so the time grows with the number of
+shapes. The 8 climbs of a step run at once on separate cores, and a try
+is scored where each pixel is compared, without copying the canvas for
+it. Measured on `single-rose-large.png` on a 16-thread desktop
+(brickloft-notes/canvas101), a face 100 across took 1.0 s at Detail 8
+(119 shapes), 1.5 s at 12 (291) and 2.6 s at 16 (711), and one 200
+across 1.6, 3.0 and 6.5 s; the converter before it took 1.3 and 4.9 s.
+The fit is made once for a picture and kept with it, so a lower Detail
+afterwards is its first shapes again and costs only the laying, and the
+size check and a change of Transparency never fit again.
 
 #### What it costs
 

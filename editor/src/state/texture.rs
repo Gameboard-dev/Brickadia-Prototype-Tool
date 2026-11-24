@@ -92,7 +92,7 @@ impl State {
                     _ => s.thick = s.thick.max(4.0),
                 }
             }
-            // A Canvas, as it starts out: Detail 16 and opaque, its picture
+            // A Canvas, as it starts out: Pixels at Detail 20, opaque, its picture
             // the one the form had when it was last a Canvas, if any (see
             // `brickloft_core::spec::Spec::picture`). It is laid on a flat
             // face, so an arch, a circle or a spline is filled, as a ring

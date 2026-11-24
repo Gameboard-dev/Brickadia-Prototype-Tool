@@ -28,6 +28,9 @@
 //! it, and prints the least size across for a ladder of thresholds: the
 //! pictures the threshold `picture::FAITHFUL` was chosen from.
 //!
+//! `--montage OUT COLUMNS WIDTH SHEETS` lays sheets written by the other
+//! modes side by side in one picture (see `montage`).
+//!
 //! The pictures are only read, never written anywhere.
 
 use brickloft_core::curves::ArchType;
@@ -536,6 +539,30 @@ fn grid(out: &str, details: &[i32], pictures: &[String]) {
     std::fs::write(format!("{out}/grid-metrics.txt"), &metrics).unwrap();
 }
 
+/// `--montage OUT COLUMNS WIDTH PICTURE...`: the pictures (sheets the
+/// other modes wrote) side by side in rows of COLUMNS, each scaled to
+/// WIDTH pixels across at the first one's proportions, its folder and name
+/// under it, written to OUT: many sheets in one picture, to look over a
+/// whole run at once.
+fn montage(out: &str, columns: usize, width: usize, pictures: &[String]) {
+    let load = |path: &String| {
+        let image = brickloft_editor::image_file::decode(&std::fs::read(path).unwrap()).unwrap();
+        Canvas { w: image.w, h: image.h, px: image.rgb.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect() }
+    };
+    let first = load(&pictures[0]);
+    let height = width * first.h / first.w.max(1);
+    let (cell_w, cell_h) = (width + 8, height + LINE + 8);
+    let rows = pictures.len().div_ceil(columns.max(1));
+    let mut sheet = Canvas::new(columns * cell_w, rows * cell_h);
+    for (k, path) in pictures.iter().enumerate() {
+        let (x, y) = (k % columns * cell_w, k / columns * cell_h);
+        sheet.put(&fitted(&load(path), width, height), x, y);
+        let folder = std::path::Path::new(path).parent().and_then(|p| p.file_name()).map_or(String::new(), |f| f.to_string_lossy().to_string());
+        sheet.write(&format!("{folder}/{}", name_of(path)), x + 4, y + height + 4);
+    }
+    save(out, sheet.w, sheet.h, &sheet.px);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--likeness") {
@@ -547,6 +574,9 @@ fn main() {
     }
     if args.first().map(String::as_str) == Some("--load") {
         return load(&args[1]);
+    }
+    if args.first().map(String::as_str) == Some("--montage") {
+        return montage(&args[1], args[2].parse().expect("--montage OUT COLUMNS WIDTH PICTURES"), args[3].parse().expect("a tile width in pixels"), &args[4..]);
     }
     if args.first().map(String::as_str) == Some("--grid") {
         let details: Vec<i32> = args[2].split(',').map(|d| d.parse().unwrap()).collect();

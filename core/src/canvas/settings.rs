@@ -22,6 +22,22 @@ pub enum Style {
 /// The save words of the styles.
 pub const STYLES: [(Style, &str); 2] = [(Style::Pixels, "pixels"), (Style::Geometrize, "geometrize")];
 
+impl Style {
+    /// The Detail a Canvas of this style starts at, and is set to when its
+    /// Style is changed to this one (the user, 2026-11-24: "Separate Detail
+    /// defaults per Style"). Pixels at 20, every cell its own pixel, which
+    /// costs nothing to make; Geometrize at 12, about 290 shapes, which
+    /// canvas101's bake-off found to keep a picture's parts and is made in
+    /// a second or two, where 20's 1730 shapes take many times longer. One
+    /// Detail for both would leave one of them at a poor start.
+    pub const fn detail(self) -> i32 {
+        match self {
+            Style::Pixels => super::pixels::MOST_DETAIL,
+            Style::Geometrize => 12,
+        }
+    }
+}
+
 /// The shapes a Geometrize fit is made of: each of geometrize-lib's area
 /// shapes alone, and the two mixes measured in brickloft-notes/canvas101's
 /// bake-off. The library's lines and polylines are left out: they have no
@@ -85,24 +101,24 @@ impl Shapes {
 
 settings! {
     /// How a picture is laid on a form's flat faces. Not given, a setting is
-    /// as a Canvas starts: Pixels at Detail 16, and opaque.
+    /// as a Canvas starts: Pixels at Detail 20, and opaque.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Canvas, table CanvasTable, new is "for a canvas the editor starts" {
         /// How finely the picture is laid. The user asked for a Detail
         /// slider (2026-11-23), higher meaning finer. In Pixels, the size of
-        /// the blocks ([`super::picture::block_for`]): a cell each at 20,
-        /// doubling every four steps down, 2 at 16 and 32 at 0. In
-        /// Geometrize, how many shapes the picture is fitted with
+        /// the blocks ([`super::picture::block_for`]): 21 - Detail cells
+        /// across, one at 20 and 21 at 0, a cell wider each step down (the
+        /// user, 2026-11-24, in place of a ladder that doubled every four
+        /// steps and so had many steps of one size). In Geometrize, how
+        /// many shapes the picture is fitted with
         /// ([`super::patches::shapes_for`]): 20 at 0 and a quarter more each
-        /// step, 711 at 16 and 1730 at 20. Each step is the same share
-        /// finer either way, as the eye judges detail. The default, 16, is
-        /// the Canvas's as it was (every cell its own colour at 20), and
-        /// two-cell blocks keep a picture's shapes at the sizes a Canvas is
-        /// built.
-        detail: whole(0, super::pixels::MOST_DETAIL) = 16 => {
+        /// step, 290 at 12 and 1730 at 20. Each style starts at its own
+        /// Detail ([`Style::detail`]); not given, it is Pixels', 20, the
+        /// default style's.
+        detail: whole(0, super::pixels::MOST_DETAIL) = Style::Pixels.detail() => {
             label: "Detail",
-            help: "How finely the picture is laid, 0 to 20. Pixels: the size of the square blocks, each one colour; at 20 every microbrick is its own colour, and each four steps down the blocks are twice as wide (2 at 16, 32 at 0). Geometrize: how many flat-colour shapes the picture is made of, 20 at 0 and a quarter more each step (about 290 at 12, 710 at 16, 1700 at 20); more shapes follow the picture more closely and take longer to make the first time.",
-            mcp: "how finely the picture is laid: for `pixels`, the blocks are 2^((20 - detail) / 4) microbricks square, rounded (1 at 20, 2 at 16, 4 at 12, 32 at 0); for `geometrize`, the picture is fitted with 20 * 1.25^detail flat-colour shapes (about 290 at 12, 711 at 16, 1730 at 20)",
+            help: "How finely the picture is laid, 0 to 20. Pixels: the size of the square blocks, each one colour: at 20 every microbrick is its own colour, at 19 the blocks are 2 microbricks wide, and each step down adds one (21 at 0). Geometrize: how many flat-colour shapes the picture is made of, 20 at 0 and a quarter more each step (about 290 at 12, 710 at 16, 1700 at 20); more shapes follow the picture more closely and take longer to make the first time. Changing Style sets Detail to where that style starts: 20 for Pixels, 12 for Geometrize.",
+            mcp: "how finely the picture is laid: for `pixels`, the blocks are 21 - detail microbricks square (1 at 20, 2 at 19, 21 at 0); for `geometrize`, the picture is fitted with 20 * 1.25^detail flat-colour shapes (about 290 at 12, 711 at 16, 1730 at 20). Each style has its own start, 20 for `pixels` and 12 for `geometrize`, which the panel sets when Style is changed; send it with the style",
         }
         /// How see-through the picture is: 0 opaque, the picture's bricks
         /// plain bricks of its colours, and 1 to 10 the game's steps of glass
@@ -143,5 +159,20 @@ settings! {
             help: "Which shapes Geometrize redraws the picture with: rotated rectangles and triangles (the default, crisp and close to the picture), one kind alone, or all six. Ellipses and circles read as soft blobs; rectangles alone lose slanted edges.",
             mcp: "read for `geometrize` only: the shapes the picture is fitted with, `rotated_rectangles_triangles`, `triangles`, `rectangles`, `rotated_rectangles`, `ellipses`, `rotated_ellipses`, `circles` or `all`",
         }
+    }
+}
+
+impl Canvas {
+    /// The same Canvas in `style`, at that style's own Detail
+    /// ([`Style::detail`]) where the style is another: a Detail suited to
+    /// one style is a poor start for the other (20 in Geometrize is 1730
+    /// shapes and slow to make; 12 in Pixels is blocks 9 wide). Kept as it
+    /// is where the style is the same, so that choosing the style already
+    /// chosen loses no Detail set.
+    pub fn restyled(self, style: Style) -> Canvas {
+        if style == self.style {
+            return self;
+        }
+        Canvas { style, detail: style.detail(), ..self }
     }
 }

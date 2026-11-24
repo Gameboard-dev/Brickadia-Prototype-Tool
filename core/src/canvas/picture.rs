@@ -56,9 +56,9 @@ pub const MOST_CROPPED: f64 = 0.2;
 
 /// The most pixels a picture is kept at along its longer side, in a save:
 /// at 640 a face of 200 cells has three pixels a cell, finer than its
-/// cells, which [`super::slants`] reads to tell where in a cell an edge
-/// runs. A generated picture of 1024 is shrunk to it, and a photograph of
-/// 3000.
+/// cells, and Geometrize's fit, at [`super::patches::FIT_LONG`], has more
+/// than it needs. A generated picture of 1024 is shrunk to it, and a
+/// photograph of 3000.
 pub const KEPT: usize = 640;
 
 /// The longest prompt, in characters (as the generator takes).
@@ -310,12 +310,13 @@ pub fn paint(source: &Source, canvas: &Canvas, how: super::Canvas, threads: Thre
 }
 
 /// How many cells across each block of a Pixels face is at Detail
-/// `detail`: one at the top ([`pixels::MOST_DETAIL`]), twice as many each
-/// four steps down, rounded (1, 1, 1, 2, 2, 2, 3, 3, 4 ... 32 at 0), so
-/// that each step is the same share coarser, as the shapes of Geometrize
-/// are the same share fewer ([`patches::shapes_for`]).
+/// `detail`: 21 - Detail, one at the top ([`pixels::MOST_DETAIL`]) and a
+/// cell more each step down, 21 at 0 (the user, 2026-11-24: "one step per
+/// Detail"). It replaced a ladder that doubled every four steps, rounded
+/// (1, 1, 1, 2, 2, 2, 3, 3, 4 ... 32 at 0), where neighbouring Details
+/// often gave the same blocks and so a slider step did nothing.
 pub fn block_for(detail: i32) -> usize {
-    2f64.powf((pixels::MOST_DETAIL - detail.clamp(0, pixels::MOST_DETAIL)) as f64 / 4.0).round() as usize
+    (pixels::MOST_DETAIL + 1 - detail.clamp(0, pixels::MOST_DETAIL)) as usize
 }
 
 /// The face `canvas` laid in Pixels: square blocks `block` cells across,

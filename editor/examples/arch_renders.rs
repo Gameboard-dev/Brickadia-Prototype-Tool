@@ -35,6 +35,12 @@
 //! and shot from -Y and from +Y (`canvas-{form}-marker-{front,back}.png`),
 //! and where each quarter's colour lies in the shot is printed, so that a
 //! picture mirrored or upside down is found by numbers, not by eye.
+//!
+//!   cargo run --release -p brickloft-editor --example arch_renders -- EXE OUT_DIR RENDERER cube PICTURE...
+//!
+//! A box 40 each way with a canvas on every face, each face its own
+//! picture, in Pixels and in Geometrize, and the panel in one picture a
+//! face (see `cube`).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -121,6 +127,7 @@ fn main() {
     match args.get(4).map(String::as_str) {
         Some("top") => top(port, dir, args.get(5).map_or("now", String::as_str)),
         Some("canvas") => canvas(port, dir, args.get(5).expect("a picture file for the Canvas")),
+        Some("cube") => cube(port, dir, &args[5..]),
         _ => lower(port, dir),
     }
     call(port, "quit", serde_json::json!({}));
@@ -273,9 +280,9 @@ fn canvas(port: u16, dir: &str, picture: &str) {
     let forms = [
         // (the least side, 3, as the radius's double, the others stretched from it: a stretch is not taken below a
         // twentieth, so 81 with a stretch of 3 / 81 would be built 4 deep)
-        ("cube", serde_json::json!({"form": "cube", "points": [[0.5, 0.5, 40.5]], "radius": 1.5, "stretch": [27, 1, 27], "fill": true, "canvas": [16, 0]})),
-        ("arch", serde_json::json!({"form": "arch round", "points": [[-40.5, 0.5, 0.5], [40.5, 0.5, 0.5]], "thick": 4, "depth": 3, "fill": true, "legs": "0,0,0,none", "canvas": [16, 0]})),
-        ("circle", serde_json::json!({"form": "circle", "points": [[0.5, 0.5, 40.5]], "radius": 40, "depth": 3, "fill": true, "plane": 1, "canvas": [16, 0]})),
+        ("cube", serde_json::json!({"form": "cube", "points": [[0.5, 0.5, 40.5]], "radius": 1.5, "stretch": [27, 1, 27], "fill": true, "canvas": [20, 0]})),
+        ("arch", serde_json::json!({"form": "arch round", "points": [[-40.5, 0.5, 0.5], [40.5, 0.5, 0.5]], "thick": 4, "depth": 3, "fill": true, "legs": "0,0,0,none", "canvas": [20, 0]})),
+        ("circle", serde_json::json!({"form": "circle", "points": [[0.5, 0.5, 40.5]], "radius": 40, "depth": 3, "fill": true, "plane": 1, "canvas": [20, 0]})),
     ];
     for (name, settings) in forms {
         let form = only(port, settings);
@@ -300,20 +307,60 @@ fn canvas(port: u16, dir: &str, picture: &str) {
         println!("{name}: {} bricks, box from {lo} to {hi}, picture {}", told["bricks"], told["canvas_picture"]);
         look(-1.0);
         for step in [0, 5, 10] {
-            call(port, "update_form", serde_json::json!({"index": 0, "settings": {"canvas": [16, step]}}));
+            call(port, "update_form", serde_json::json!({"index": 0, "settings": {"canvas": [20, step]}}));
             settle(port);
             shoot_with(port, &format!("{dir}/canvas-{name}-t{step}.png"), false);
         }
         // (close up and low, from in front and left of the face, looking along it at a third of its width in)
-        call(port, "update_form", serde_json::json!({"index": 0, "settings": {"canvas": [16, 0]}}));
+        call(port, "update_form", serde_json::json!({"index": 0, "settings": {"canvas": [20, 0]}}));
         let target = [lo[0].as_f64().unwrap() + 0.3 * size, mid[1], mid[2] + 0.15 * size];
         call(port, "move_camera", serde_json::json!({"path": [{"position": [target[0] - 0.22 * size, mid[1] - 0.07 * size, target[2] + 0.02 * size], "look_at": target}]}));
         settle(port);
         shoot_with(port, &format!("{dir}/canvas-{name}-low.png"), false);
     }
     // (the panel with the Canvas controls, on the circle at Transparency 5)
-    call(port, "update_form", serde_json::json!({"index": 0, "settings": {"canvas": [16, 5]}}));
+    call(port, "update_form", serde_json::json!({"index": 0, "settings": {"canvas": [20, 5]}}));
     call(port, "set_view", serde_json::json!({"dots": true}));
     settle(port);
     shoot(port, &format!("{dir}/canvas-panel.png"));
+}
+
+/// A box 40 each way, a canvas on every face and each face its own picture
+/// (the user, 2026-11-24: "each face gets a canvas"; "a different canvas
+/// image per face"), from PICTURES in the order front, back, left, right,
+/// top, bottom, used again from the first where there are fewer. Shot from
+/// in front, left and above, and from behind, right and below, in Pixels
+/// at Detail 20 and in Geometrize at 12:
+/// `OUT_DIR/cube-{pixels,geometrize}-{near,far}.png`; then the panel in
+/// one picture a face, the top face picked, `OUT_DIR/cube-panel.png`.
+fn cube(port: u16, dir: &str, pictures: &[String]) {
+    assert!(!pictures.is_empty(), "cube: give at least one picture");
+    call(port, "set_view", serde_json::json!({"rulers": false, "rings": false, "arrows": false, "dots": false}));
+    // (raised off the ground, so that the camera below it is above the floor)
+    let form = only(port, serde_json::json!({"form": "cube", "points": [[0.5, 0.5, 60.5]], "radius": 20, "canvas": [20, 0, 1]}));
+    let (lo, hi) = (&form["box_in_world"]["low"], &form["box_in_world"]["high"]);
+    let mid: Vec<f64> = (0..3).map(|k| (lo[k].as_f64().unwrap() + hi[k].as_f64().unwrap()) / 2.0).collect();
+    let size = (0..3).map(|k| hi[k].as_f64().unwrap() - lo[k].as_f64().unwrap()).fold(0.0, f64::max);
+    let faces: Vec<String> = form["canvas_picture"]["faces"].as_array().expect("the faces with a canvas").iter().map(|f| f["face"].as_str().unwrap().to_string()).collect();
+    println!("box from {lo} to {hi}: faces {faces:?}");
+    for (k, face) in faces.iter().enumerate() {
+        call(port, "open_canvas_image", serde_json::json!({"path": pictures[k % pictures.len()], "face": face}));
+    }
+    for (style, line) in [("pixels", serde_json::json!([20, 0, 1, "pixels"])), ("geometrize", serde_json::json!([12, 0, 1, "geometrize"]))] {
+        call(port, "update_form", serde_json::json!({"index": 0, "settings": {"canvas": line}}));
+        settle(port);
+        let told = &said(port, "get_workspace")["forms"][0];
+        println!("{style}: {} bricks; faces {}", told["bricks"], told["canvas_picture"]["faces"].as_array().unwrap().iter().map(|f| format!("{} {} shows {}", f["face"], f["size"], f["shows"])).collect::<Vec<_>>().join(", "));
+        for (side, from) in [("near", [-1.0, -1.0, 1.0]), ("far", [1.0, 1.0, -1.0])] {
+            let at: Vec<f64> = (0..3).map(|k| mid[k] + from[k] * [1.3, 1.6, 1.1][k] * size).collect();
+            call(port, "move_camera", serde_json::json!({"path": [{"position": at, "look_at": mid}]}));
+            settle(port);
+            shoot_with(port, &format!("{dir}/cube-{style}-{side}.png"), false);
+        }
+    }
+    // (the panel: the face list, each face's size and whose picture it shows, the top face picked)
+    call(port, "open_canvas_image", serde_json::json!({"path": pictures[0], "face": "top"}));
+    call(port, "move_camera", serde_json::json!({"path": [{"position": [mid[0] - 1.3 * size, mid[1] - 1.6 * size, mid[2] + 1.1 * size], "look_at": mid}]}));
+    settle(port);
+    shoot(port, &format!("{dir}/cube-panel.png"));
 }

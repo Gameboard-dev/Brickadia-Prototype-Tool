@@ -25,17 +25,19 @@
 //! stained glass's Pictorial family drew, is the Canvas made see-through.
 //!
 //! It is laid by the same layout glass has for a flat face ([`glazed`]):
-//! the box's sides, the filled arch's and the circle's face and a filled
-//! spline's outline, each inside a frame a microbrick wide, through the
-//! form's depth held to three, as a window's is. The picture is one pane,
-//! a single slice at the middle of the depth, ramps and all, so the face is
-//! flush whatever the depth. That layout already finds every flat face
-//! these forms have, cuts the picture's ramps, and joins each colour's cells into
-//! the fewest bricks, so a second layout for plain brick would be the same
-//! code again. The picture is converted by [`picture::paint`]: each cell the
-//! area mean of the picture in linear light ([`pixels`]), neighbouring
-//! cells of near colours joined by Detail, and ramps where the picture
-//! shows a slope ([`slants`]).
+//! the box's sides, the filled arch's and the circle's faces and a filled
+//! spline's outline, each inside a frame, through the form's depth held to
+//! three, as a window's is. Each face with room has a canvas of its own
+//! ([`faces`]), a pane a single slice deep set [`faces::INSET`] in from the
+//! face, cuts and all, so the face is flush whatever the depth. That layout
+//! already finds every flat face these forms have, cuts the picture on the
+//! slant, and joins each colour's cells into the fewest bricks, so a second
+//! layout for plain brick would be the same code again. The picture is
+//! converted by [`picture::paint`] in the Canvas's [`Style`]: Pixels, square
+//! blocks each the area mean of the picture in linear light ([`pixels`]),
+//! their size set by Detail; or Geometrize, the picture fitted with
+//! flat-colour shapes ([`geometrize`]) and its patches laid on the cells and
+//! cut on the slant by the Cathedral's rule ([`patches`]).
 
 use crate::spec::{Form, Spec};
 

@@ -648,6 +648,8 @@ fn the_panel_lists_the_faces_live_each_with_its_own_picture() {
     assert!(state.spec.picture.source.is_none() && state.spec.face_pictures.iter().any(|(f, _)| *f == Face::Left));
     let given = panel_words(&context, &mut state);
     assert!(given.lines().any(|l| l.starts_with("Left (") && l.ends_with("its own picture")), "{given}");
+    // (a face's own picture is a picture: the panel does not say there is none)
+    assert!(all.contains("No picture yet") && !given.contains("No picture yet"), "{given}");
     // (made thin: the faces round it go, the left face's picture kept and said so; deep again, they come back)
     let thin = |state: &mut State, z: f64| {
         state.spec.stretch = brickloft_core::DVec3::new(1.0, 1.0, z / 30.0);

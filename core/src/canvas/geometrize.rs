@@ -706,6 +706,16 @@ impl Fitted {
     pub fn options(&self) -> Options {
         self.options
     }
+
+    /// A fit of a `w` by `h` picture that is `shapes` on `background` as
+    /// given, not searched for: for a test that needs a layout it knows,
+    /// such as a mirrored one, which a search never makes exactly. Its
+    /// canvas is the background alone (no test reads it).
+    #[cfg(test)]
+    pub(crate) fn drawn(w: usize, h: usize, background: [u8; 4], shapes: Vec<(Shape, [u8; 4])>) -> Fitted {
+        let options = Options { shape_types: TYPES.iter().fold(0, |m, t| m | t), alpha: 255, candidates: 1, mutations: 1, seed: 0, workers: 1 };
+        Fitted { w, h, background, scores: vec![0.0; shapes.len()], shapes, options, steps: u64::MAX, current: Bitmap::filled(w, h, background), score: 0.0 }
+    }
 }
 
 /// The scanlines of `shape` in a picture `w` by `h` (the bounds a fit uses).

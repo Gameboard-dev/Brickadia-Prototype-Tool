@@ -380,12 +380,22 @@ pub fn lay(fit: &Fitted, canvas: &Canvas, place: impl Fn([f64; 2]) -> [f64; 2]) 
         .collect();
     // (each side's patch, by its middle, held to the patches of the cells either side of it: a patch that holds
     // neither is a sliver thinner than half a cell there, which a cut would lay as a lone wedge of it in a field of
-    // another, the "ramps in a flat series" the user would not have; the side takes the first cell's patch, below
-    // it or to its left)
+    // another, the "ramps in a flat series" the user would not have. The side then takes whichever of the two cells'
+    // patches is the nearer colour to the sliver's, so that the sliver's place looks most like it; of two as near,
+    // the one whose colour the fit first painted later (the higher patch number, as a cell's tie is broken). Neither
+    // depends on which cell is below or to the left: taking the
+    // first cell's, as canvas103 did, gave a picture and its mirror image different faces, a symmetric picture an
+    // asymmetric face (`a_mirrored_picture_lays_a_mirrored_face`).)
+    let apart = |p: u32, q: u32| {
+        let (a, b) = (colour_of(p as usize), colour_of(q as usize));
+        (0..3).map(|k| (a[k] as i32 - b[k] as i32).pow(2)).sum::<i32>()
+    };
     let held = |id: u32, cells: [Option<usize>; 2]| {
-        let mut either = cells.into_iter().flatten().map(|c| cell[c]);
-        let first = either.next();
-        if first == Some(id) || either.next() == Some(id) { id } else { first.unwrap_or(id) }
+        let near = cells.map(|c| c.map(|c| cell[c]));
+        if near.contains(&Some(id)) {
+            return id;
+        }
+        near.into_iter().flatten().min_by_key(|&p| (apart(p, id), std::cmp::Reverse(p))).unwrap_or(id)
     };
     let along_u: Vec<u32> = (0..=h).flat_map(|j| (0..w).map(move |k| (k, j))).map(|(k, j)| held(half[2 * j * (2 * w + 1) + 2 * k + 1], [j.checked_sub(1).map(|b| k + w * b), (j < h).then_some(k + w * j)])).collect();
     let along_v: Vec<u32> = (0..=w).flat_map(|i| (0..h).map(move |k| (i, k))).map(|(i, k)| held(half[(2 * k + 1) * (2 * w + 1) + 2 * i], [i.checked_sub(1).map(|l| l + w * k), (i < w).then_some(i + w * k)])).collect();
@@ -438,5 +448,51 @@ mod tests {
                 assert!(near.iter().any(|h| *h) && near.iter().any(|h| !*h), "{s:?}: the pixel at {x} {y} differs away from the edge");
             }
         }
+    }
+
+    /// A picture that is its own mirror image lays a face that is its own
+    /// mirror image: each cell the colour of the cell opposite, each cut
+    /// the mirror of a cut opposite. The picture: a blue wedge in each top
+    /// corner of a red field, and along each wedge's slant a green band
+    /// about a third of a cell wide, the slivers whose sides go to a
+    /// neighbouring cell's patch. A fit searched for is never exactly
+    /// symmetric, so the shapes are given. Pixels are 5 to a cell, so that
+    /// none of a cell's [`SAMPLES`] falls on a pixel's edge, where the
+    /// half-open regions would part it one way. With the side of a sliver
+    /// given to the cell below or to the left, as canvas103 did, this fails.
+    #[test]
+    fn a_mirrored_picture_lays_a_mirrored_face() {
+        let (w, h, per) = (16usize, 12usize, 5.0);
+        let (pw, ph) = (w * per as usize, h * per as usize);
+        let (blue, green) = ([40, 60, 200, 255], [60, 190, 70, 255]);
+        let mirror = |x: i32| pw as i32 - 1 - x;
+        let mut shapes = Vec::new();
+        for flip in [false, true] {
+            let x = |x: i32| if flip { mirror(x) } else { x };
+            shapes.push((Shape::Triangle { x1: x(0), y1: 0, x2: x(36), y2: 0, x3: x(0), y3: 50 }, blue));
+            shapes.push((Shape::Triangle { x1: x(37), y1: 0, x2: x(0), y2: 51, x3: x(0), y3: 51 }, green));
+        }
+        let fit = Fitted::drawn(pw, ph, [200, 40, 40, 255], shapes);
+        let canvas = Canvas { w, h, inside: vec![true; w * h], outline: crate::glass::stained::Outline::Square, size: h as i32, orders: 1 };
+        // (cells across and up from the low corner; the picture's y runs down)
+        let face = lay(&fit, &canvas, |p| [p[0] * per, (h as f64 - p[1]) * per]);
+        let colour = |x: usize, y: usize| face.colours[face.tone[x + w * y] as usize];
+        assert!(face.colours.len() >= 3 && !face.cuts.is_empty(), "the picture is not drawn: {:?}, {} cuts", face.colours, face.cuts.len());
+        for y in 0..h {
+            for x in 0..w / 2 {
+                assert_eq!(colour(x, y), colour(w - 1 - x, y), "the cells {x} {y} and {} {y} differ", w - 1 - x);
+            }
+        }
+        // (a cut mirrored: its box from the other side, its right angle's corner left for right, 0 for 1 and 2 for 3;
+        // named the one way of its two, a side's triangle at a corner being the other's at the opposite corner)
+        let named = |c: &Cut| {
+            let sides = c.sides.map(|t| face.colours[t as usize]);
+            (c.low, c.ext, c.corner, sides).min((c.low, c.ext, c.corner ^ 3, [sides[1], sides[0]]))
+        };
+        let mut cuts: Vec<_> = face.cuts.iter().map(named).collect();
+        let mut mirrored: Vec<_> = face.cuts.iter().map(|c| Cut { low: [w - c.low[0] - c.ext[0], c.low[1]], corner: c.corner ^ 1, ..*c }).map(|c| named(&c)).collect();
+        cuts.sort();
+        mirrored.sort();
+        assert_eq!(cuts, mirrored, "the cuts are not their own mirror image");
     }
 }

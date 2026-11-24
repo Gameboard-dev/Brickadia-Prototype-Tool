@@ -64,14 +64,17 @@ fn style(ui: &mut Ui, state: &mut State) {
         Style::Pixels => "Pixels",
         Style::Geometrize => "Geometrize",
     };
+    let mut chosen = canvas.style;
     helped(ui, C.style.help, |ui| {
         ComboBox::from_label(C.style.label).selected_text(named(canvas.style)).show_ui(ui, |ui| {
             for (style, _) in STYLES {
-                ui.selectable_value(&mut canvas.style, style, named(style));
+                ui.selectable_value(&mut chosen, style, named(style));
             }
         })
         .response
     });
+    // (a change of style starts its Detail where that style starts: see `Canvas::restyled`)
+    *canvas = canvas.restyled(chosen);
     if canvas.style == Style::Geometrize {
         helped(ui, C.shapes.help, |ui| {
             ComboBox::from_label(C.shapes.label).selected_text(canvas.shapes.label()).show_ui(ui, |ui| {
@@ -219,7 +222,11 @@ fn generated(ui: &mut Ui, state: &mut State) {
             }
             _ => {}
         }
-        if state.spec.picture.drawable().is_none() && !running {
+        // (with one picture a face, a face's own picture is a picture too: the line said "No picture yet" over a box
+        // whose six faces each had one, canvas106's per-face panel)
+        let per_face = state.spec.canvas.is_some_and(|c| c.per_face);
+        let pictured = state.spec.picture.drawable().is_some() || (per_face && state.spec.face_pictures.iter().any(|(_, p)| p.drawable().is_some()));
+        if !pictured && !running {
             ui.label("No picture yet: the Canvas is blank until one is generated or a file is dropped on it.");
         }
     }

@@ -880,14 +880,20 @@ and purlins 2:
 ```
 
 `canvas` lays a picture on a form's flat faces in bricks, a cell a
-microbrick, each cell the mean colour of the picture it covers (see
-[features.md](features.md#canvas)): a cube's largest face through its
-shortest length, or each face of a box thick enough to be hollow; a
-filled arch; a circle; or a spline's filled outline lying flat in one
+microbrick (see [features.md](features.md#canvas)): each face of a box
+whose opening inside its frame is at least 8 microbricks each way, and
+always the faces across its shortest length; the two faces of a filled
+arch, of a circle, or of a spline's filled outline lying flat in one
 plane. Any other form, a sphere among them, takes no notice of it.
-`none`, the default, lays no picture. The picture is laid in a frame a
-microbrick wide, through the form's depth held to 3 microbricks, and a
-Canvas takes the place of `glass`, `mosaic`, `stones` and `hedge`. A ring (a circle
+`none`, the default, lays no picture. Each face's picture lies 2
+microbricks in from the face inside a frame, through the form's depth
+held to 3 microbricks, and a Canvas takes the place of `glass`, `mosaic`,
+`stones` and `hedge`. Its `style` is `pixels`, square blocks each the
+picture's mean colour over it, or `geometrize`, the picture redrawn as
+flat-colour shapes (of the kinds `shapes` names) and laid as patches cut
+on the slant; `detail` sets the block size or the number of shapes, and
+is best sent with the style, at 20 for `pixels` and 12 for `geometrize`
+unless a coarser or finer face is wanted. A ring (a circle
 not filled) has its `fill` set to true; an unfilled arch or spline, a
 round tube or a hedge has its `canvas` set to `none`, the picture kept
 with the form; the workspace says which, and what to set, as
@@ -896,15 +902,25 @@ with the form; the workspace says which, and what to set, as
 <!-- rows of canvas -->
 | Value | Meaning |
 |---|---|
-| `detail` | 0 to 20 (16 if not given): how finely the picture's colours are kept: at 20 every cell keeps its own colour (the mean of the picture it covers), and each step down joins neighbouring cells whose colours are a hundredth further apart (in Oklab, a measure of how different two colours look) into one piece of their mean colour, up to 0.2 apart at 0. |
+| `detail` | 0 to 20 (20 if not given): how finely the picture is laid: for `pixels`, the blocks are 21 - detail microbricks square (1 at 20, 2 at 19, 21 at 0); for `geometrize`, the picture is fitted with 20 * 1.25^detail flat-colour shapes (about 290 at 12, 711 at 16, 1730 at 20). Each style has its own start, 20 for `pixels` and 12 for `geometrize`, which the panel sets when Style is changed; send it with the style. |
 | `transparency` | 0 to 10 (0 if not given): how see-through the picture is: 0 opaque (plain bricks in the picture's colours), 1 to 10 the game's glass from barely see-through to wholly clear; the frame stays opaque, and changing Transparency builds nothing. |
+| `per_face` | 1 or 0 (0 if not given): whether each flat face has its own picture (see get_workspace's canvas_picture faces, and open_canvas_image's and generate_canvas_picture's face); a face given none shows the form's picture. |
+| `style` | `pixels` if not given: `pixels`, square blocks each the picture's mean colour over it (Detail sets their size), or `geometrize`, the picture fitted with flat-colour shapes (see shapes) laid as patches cut on the slant. |
+| `shapes` | `rotated_rectangles_triangles` if not given: read for `geometrize` only: the shapes the picture is fitted with, `rotated_rectangles_triangles`, `triangles`, `rectangles`, `rotated_rectangles`, `ellipses`, `rotated_ellipses`, `circles` or `all`. |
 <!-- end of rows -->
 
 The picture is given by `generate_canvas_picture`, from a prompt, or by
 `open_canvas_image`, from a PNG or JPG file, and is saved with the form.
-With none yet the face is one off-white colour. For the form being
-edited, `canvas_picture` in `get_workspace` tells its `detail` and
-`transparency`, its `prompt` and `seed`, its `picture` (its pixels, the
+With none yet the face is one off-white colour. With `per_face` set to
+1, each face can be given a picture of its own: both tools take a `face`
+(`front`, `back`, `left`, `right`, `top` or `bottom`), and a face given
+none shows the form's picture. For the form being
+edited, `canvas_picture` in `get_workspace` tells its `style`, `shapes`,
+`detail`, `transparency` and `per_face`; its `faces`, each face that has
+a canvas now with its `size`, whose picture it `shows` (`its own` or
+`the form's`) and its own `picture`; the `picked_face` a picture goes
+to; `kept_for_faces_gone`, the faces whose own pictures are kept while
+the form is too small for them; its `prompt` and `seed`, its `picture` (its pixels, the
 face it was made for, and for a generated one the prompt and seed it was
 made from), what a generated picture `needs` at the face's size
 (`nothing`, `extend` or `simpler`), `keeps_all_shapes_from`, the size
@@ -919,16 +935,20 @@ on screen and in the file written for the game; changing it builds
 nothing.
 
 For example, this call adds a circle of radius 40 standing upright,
-facing Y, as a Canvas half see-through:
+facing Y, as a Canvas half see-through, in Pixels at Detail 20:
 
 ```json
 {
   "name": "add_form",
   "arguments": {
-    "settings": { "form": "circle", "points": [[0.5, 0.5, 40.5]], "radius": 40, "depth": 3, "fill": true, "plane": 1, "canvas": [16, 5] }
+    "settings": { "form": "circle", "points": [[0.5, 0.5, 40.5]], "radius": 40, "depth": 3, "fill": true, "plane": 1, "canvas": [20, 5] }
   }
 }
 ```
+
+The same circle in Geometrize at its own Detail, 12, opaque, with both
+faces given one picture, is `"canvas": "12,0,0,geometrize,rotated_rectangles_triangles"`
+(the values in the order of the rows above).
 
 A pattern shows its colours only in the mode `pattern`. A form added with
 a pattern and no `colour` comes in that pattern's own colours, as it does
