@@ -966,6 +966,7 @@ fn a_canvas_is_added_given_a_picture_and_told_back() {
     assert_eq!(clear["forms"][0]["canvas_picture"]["transparency"].as_i64(), Some(10));
     let sorted = |b: &[brickloft_core::shapes::CellBrick]| { let mut v: Vec<_> = b.iter().map(|b| (b.min, b.ext, b.mask)).collect(); v.sort(); v };
     assert_eq!(sorted(&built.bricks), sorted(&state.built.bricks), "a change of Transparency moved a brick");
+    assert!(std::sync::Arc::ptr_eq(&built, &state.built), "a change of Transparency built the Canvas again");
     let ring = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 20.5]], "radius": 20, "thick": 4, "depth": 3, "fill": false, "plane": 1, "canvas": [16, 0] } }), || 0.0).unwrap());
     let told = &ring["forms"][0];
     assert!(told["canvas_set_because"].as_str().is_some_and(|why| why.contains("Fill is ticked")) && told["settings"]["fill"].as_str() == Some("true"), "{told}");

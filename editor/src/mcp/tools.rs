@@ -776,6 +776,10 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 return Err("path is a .png, .jpg or .jpeg file".into());
             }
             let said = state.open_picture(path)?;
+            // (built before the answer, as every change is: answered unbuilt, it told the bricks the Canvas had before the picture, and the next
+            // change, even one of Transparency alone, which builds nothing, was the first to lay the picture, so a recolour moved bricks)
+            state.scene += 1;
+            state.refresh(now_ms);
             return Ok(format!("{said}. {}", workspace(state)));
         }
         "cancel_job" => {
