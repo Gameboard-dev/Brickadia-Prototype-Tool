@@ -111,8 +111,9 @@ fn falls_off(laid: &Ground, flat: &Ground) -> bool {
 /// How much wider than its base Randomize lays the river out, and how much
 /// further its ponds reach, for `seed` on a landscape of `cells` cells (see
 /// [`Sizes`]): River width and the square root of Pond size as fractions,
-/// as many times again as the landscape is larger across than the lawn a
-/// landscape starts at (`crate::grass::grown_by`), and each press about
+/// the river as many times again as the landscape is larger across than
+/// the lawn a landscape starts at (`crate::grass::grown_by`) and the ponds
+/// by the square root of that, and each press about
 /// them by two thirds to half again, both by the same, so that one press's river and ponds
 /// are seen to differ from another's (the user, 2026-11-22: "Randomize
 /// draws widths from a perceptible spread"; not the depths, which are the
@@ -123,7 +124,12 @@ pub fn drawn(grass: &crate::grass::Grass, seed: u64, cells: f64) -> (f64, f64) {
     let grown = crate::grass::grown_by(cells);
     // (one draw for both: a river drawn wider than its ponds were drawn small was as wide as they, and its water was taken for a pond's, see `narrow_water`)
     let spread = Numbers::new(seed, 0x51DE5).between(0.67, 1.5);
-    (grass.clamped().river as f64 / 100.0 * grown * spread, (grass.pond as f64 / 100.0).sqrt() * grown * spread)
+    // (The ponds by the square root of how much larger across: as many times larger, the fall's pool on a landscape 1000 by 800 was
+    // some 300 across and its meres 260, and with the level ground round them, water and its flats were most of the landscape and the
+    // hills a rim round them (terrain88's sketches, seed 2; review, 2026-11-24: "cap or scale down pond sizes on large landscapes so water
+    // is a feature, not most of the map"). Still larger on a larger landscape, as the user asked (2026-11-22), and as they were up to the
+    // lawn a landscape starts at.)
+    (grass.clamped().river as f64 / 100.0 * grown * spread, (grass.pond as f64 / 100.0).sqrt() * grown.sqrt() * spread)
 }
 
 
@@ -278,6 +284,22 @@ fn along(way: &[DVec2], s: f64) -> (DVec2, DVec2) {
     (last + heading * (s - gone).max(0.0), heading)
 }
 
+/// The reach of the flattening that brings the terrain round a pond `reach`
+/// across down to the lawn's level, where the terrain stands up to `rise`
+/// over it: a flattening is level to half its reach and eases back over the
+/// other half (`crate::tree::lay::ground_on`), so level a little past the
+/// pond's water, which is within about three fifths of its reach, and
+/// easing back over at least 1.6 times as far as the terrain rises, so no
+/// steeper than about one in one at the easing's steepest (a cosine's,
+/// `pi / 2` times its mean slope). The larger
+/// of the two and not their sum: with both, the level ground round a pond
+/// stood as far out past it as the hills were high, a plain round every
+/// pond, and on a landscape 1000 by 800 the ponds' plains were most of it
+/// (terrain88's sketches).
+fn level_round(reach: f64, rise: f64) -> f64 {
+    2.0 * (0.65 * reach + 3.0).max(1.6 * rise)
+}
+
 /// How long the line `way` is.
 fn length(way: &[DVec2]) -> f64 {
     way.windows(2).map(|w| w[0].distance(w[1])).sum()
@@ -366,7 +388,7 @@ fn laid_out(patch: &Patch, lie: &Lie, water: f64, bank: f64, sizes: Sizes, seed:
     // (The fall's pool in the lowland, the terrain under it and a little round it brought down to the lawn's level: in full to half the flattening's reach, past the pool's rim, and easing back to the terrain over the other half, as steeply as about one in one where the terrain is high. The table stands on the terrain as it is, which rises behind it where the fall was set well (see `under`), and the fall comes down its face to the pool.)
     let pool_high = lie.most(patch, pool, 0.6 * lower);
     if pool_high >= 1.0 {
-        valley.push(Touch { at: pool, range: 1.25 * lower + 2.0 * pool_high + 6.0, amount: 0.0, sharp: false, flatten: true });
+        valley.push(Touch { at: pool, range: level_round(lower, pool_high), amount: 0.0, sharp: false, flatten: true });
     }
     let mut touches = vec![
         Touch { at: table_at, range: table, amount: tall, sharp: true, flatten: false },
@@ -426,7 +448,8 @@ fn laid_out(patch: &Patch, lie: &Lie, water: f64, bank: f64, sizes: Sizes, seed:
         let (p, _) = along(&way, s);
         let rise = lie.most(patch, p, 1.5 * reach);
         if rise >= 1.0 {
-            let range = (2.5 * reach + 2.5 * rise).min((u / 5.0).max(2.5 * reach));
+            // (level a little past the bed, and easing back over at least the rise again and a quarter: the larger of the two and not their sum, which levelled a floor as wide as the hills were high to each side of the river, 90 cells on a landscape 1000 by 800)
+            let range = (2.0 * (1.1 * reach + 2.0).max(1.25 * rise)).min((u / 5.0).max(2.2 * reach + 4.0));
             valley.push(Touch { at: p, range, amount: 0.0, sharp: false, flatten: true });
             s += (range / 4.0).max(apart);
         } else {
@@ -471,7 +494,7 @@ fn laid_out(patch: &Patch, lie: &Lie, water: f64, bank: f64, sizes: Sizes, seed:
             let Some(at) = place(&mut rest, &taken, range, &|p| { let rise = lie.most(patch, p, 0.6 * range); (rise <= 0.3 * lie.top + 2.0).then_some(-rise) }) else { continue };
             let rise = lie.most(patch, at, 0.6 * range);
             if rise >= 1.0 {
-                valley.push(Touch { at, range: 1.25 * range + 2.0 * rise, amount: 0.0, sharp: false, flatten: true });
+                valley.push(Touch { at, range: level_round(range, rise), amount: 0.0, sharp: false, flatten: true });
             }
             hollows.push(Touch { at, range, amount: -(water + rest.between(7.0, 11.0)), sharp: false, flatten: false });
             taken.push((at, range));

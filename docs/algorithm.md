@@ -3772,18 +3772,27 @@ At a place $`q`$, measured from the middle in breadths $`b`$:
   weighted by the one before) mixed in by a slow noise over about two
   fifths of the landscape, for crests and the valleys between them;
 - the result ranked over the places inside the outline: the lowest
-  eighth is lowland at the lawn's level, rising gently into the hills,
-  and the highest stands at the terrain's height, so every seed has the
-  relief asked for;
-- the whole filled from the outline inwards (priority flood), so that it
-  holds no water: a hollow in it would be a raised pond, and noise has
-  hundreds.
+  eighth is lowland, sloping gently from the lawn's level up to 6% of the
+  terrain's height where the hills begin, and the highest stands at the
+  terrain's height, so every seed has the relief asked for;
+- every hollow half filled and drained by a valley cut through its rim
+  (Lindsay's hybrid of breaching and filling, 2016), so that it holds no
+  water: a hollow in it would be a raised pond, and noise has hundreds.
+  The flood from the outline inwards (priority flood) gives each place
+  the level it would be filled to and its way out; the hollows are raised
+  by half of how far they are under their rim, and from each lowest place
+  the way out is cut down so that it falls all along, its sides brought
+  down half as far. Filled to the rim, as until 2026-11-24, every hollow
+  was a level floor, and a broad one the size of a hill.
 
 The terrain's height is **Terrain height** (100% at the start) times
 $`0.32\,b^{0.85}`$: 26 on the lawn a landscape starts at (216 by 144),
 57 at 500 by 400 and 103 at 1000 by 800. Slower than the breadth, so a
-small landscape's relief is gentler and the bank at its edge leaves its
-hills most of their height. It is worked out on a grid a cell apart up
+large landscape's relief is gentler for its size and the bank at its
+edge leaves its hills most of their height. Under the lawn a landscape
+starts at ($`b`$ 176) it is gentler in proportion to the lawn, 26 times
+$`(b/176)^{1.5}`$: about 20 at 180 by 120 and 6 on a lawn 80 by 60, whose
+bank and ponds had no room under hills a sixth of its breadth high. It is worked out on a grid a cell apart up
 to a breadth of 200 and a two-hundredth of the breadth apart past that,
 and read between the grid's places by Catmull-Rom splines. Noise at
 every cell of a landscape 1000 by 800 was 0.3 s of processor time for
@@ -3797,9 +3806,9 @@ the terrain, in order:
 | What | How |
 |---|---|
 | The terrain | as above |
-| Valleys | the terrain brought down to the lawn's level, flattening in full to half their range and easing back over the other half: under the fall's lower pond ($`1.25`$ times its range and twice the terrain's height about it), along the river's way (two and a half river ranges and two and a half times the terrain's height, at most $`u/5`$), and under each mere; a tarn's shelf, brought to the terrain's height where it is |
+| Valleys | the terrain brought down to the lawn's level, flattening in full to half their range and easing back over the other half: under the fall's lower pond and each mere, twice the larger of 0.65 of the pond's range and 3 more, and 1.6 times the terrain's height about it (so level just past the water, and no steeper than about one in one easing back); along the river's way, twice the larger of 1.1 river ranges and 2 more, and 1.25 times the terrain's height, at most $`u/5`$; a tarn's shelf, brought to the terrain's height where it is. The larger of the two and not their sum, as until 2026-11-24: then the level ground round each pond reached as far past it as the hills were high, and on a landscape 1000 by 800 the ponds and their plains were most of it |
 | The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high, on the terrain as it is; a hollow on it by its rim; a hollow $`0.17u`$ in range under that rim |
-| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a tarn, a hollow on a shelf high in the hills on the highest fairly level place tried, whose stream runs down the valleys to lower water, and a mere, a hollow in the lowest place tried. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the meres by $`q`$, and a tarn's hollow by $`q`$ up to 1.6 |
+| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a tarn, a hollow on a shelf high in the hills on the highest fairly level place tried, whose stream runs down the valleys to lower water, and a mere, a hollow in the lowest place tried. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the meres by $`q`$, and a tarn's hollow by $`q`$ up to 1.6. On a landscape larger across than the one a landscape starts at, $`q`$ grows by the square root of how many times larger (the river's width by the whole of it), so that water is a feature of a large landscape and not most of it |
 | A river | a level bed laid last, by touches that flatten with a sharp edge, $`1 + 3.5r`$ in range (no wider than the room about its head) every half that along its way from the lower pond to past the outline, $`r`$ being **River width** (1 at 100%): at its head a sill whose soil is at the lawn's water, which keeps the pond apart at its level; then a bed 3.5 under the water; and from half a reach inside the outline, on down a sloped edge's bank until it is under the water, a sill a cell higher, the lip its water drains over (see *A pond open to the edge*) |
 
 The river's way is the cheapest over the terrain from the lower pond's

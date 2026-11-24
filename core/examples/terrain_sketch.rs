@@ -49,7 +49,7 @@ fn main() {
         let (lo, hi) = ground.cells();
         let (w, h) = ((hi[0] - lo[0]) as usize, (hi[1] - lo[1]) as usize);
         // (the height as the bricks show it: the soil's top, or the water's over it)
-        let mut top = vec![f64::NAN; w * h];
+        let (mut top, mut exact) = (vec![f64::NAN; w * h], vec![0.0; w * h]);
         let (mut wet, mut rock, mut least, mut most) = (vec![false; w * h], vec![false; w * h], f64::MAX, f64::MIN);
         for j in 0..h {
             for i in 0..w {
@@ -58,6 +58,7 @@ fn main() {
                 top[c] = place.water.map_or(place.top, |level| level.max(place.top)) as f64;
                 wet[c] = place.water.is_some();
                 rock[c] = place.cliff == 2;
+                exact[c] = place.height;
                 (least, most) = (least.min(top[c]), most.max(top[c]));
             }
         }
@@ -82,7 +83,30 @@ fn main() {
         }).collect();
         write_png(&name("shade"), w, h, &shade);
         let water = wet.iter().filter(|w| **w).count();
-        println!("{tag} {long}x{wide} seed {seed}: heights {least} to {most}, {water} cells of water, {} touches, fall {:?}", spec.pulls.len(), made.fall);
+        // (How much of it is level, a dry cell with its eight neighbours at its own height, and under water, as shares of the
+        // landscape; and its mean height in five rings from its middle out to its edge, as shares of its highest, which a bowl,
+        // high ground round a low middle, shows as rising outward: the two weak points of terrain88's sketches.)
+        let (mut level, mut covered, mut rings, mut plantable) = (0usize, 0usize, [(0.0f64, 0usize); 5], 0usize);
+        for j in 1..h.saturating_sub(1) {
+            for i in 1..w.saturating_sub(1) {
+                let c = j * w + i;
+                if top[c].is_nan() {
+                    continue;
+                }
+                covered += 1;
+                // (by the ground's own height, before it is cut into whole cells: on a gentle slope most cells' tops are their neighbours')
+                let round = [(0, 1), (2, 1), (1, 0), (1, 2), (0, 0), (2, 0), (0, 2), (2, 2)].map(|(a, b): (usize, usize)| exact[(j + b - 1) * w + i + a - 1]);
+                level += (!wet[c] && round.iter().all(|r| (r - exact[c]).abs() < 0.02)) as usize;
+                // (and where a plant may stand by its slope and skin, as `land::planting` asks: dry, no cliff, rising no more than 0.45 a cell)
+                let (x, y) = (lo[0] + i as i32, lo[1] + j as i32);
+                plantable += (!wet[c] && !rock[c] && ground.at(x, y).is_some_and(|p| p.cliff == 0 && !p.stream) && ground.slope(x, y).is_some_and(|s| s.length() <= 0.45)) as usize;
+                let r = ((i as f64 + 0.5 - w as f64 / 2.0).abs() / (long / 2.0)).max((j as f64 + 0.5 - h as f64 / 2.0).abs() / (wide / 2.0));
+                let ring = &mut rings[((r * 5.0) as usize).min(4)];
+                *ring = (ring.0 + (top[c] - least) / (most - least).max(1.0), ring.1 + 1);
+            }
+        }
+        let rings: Vec<String> = rings.iter().map(|(sum, n)| format!("{:.2}", sum / (*n).max(1) as f64)).collect();
+        println!("{tag} {long}x{wide} seed {seed}: heights {least} to {most}, {water} cells of water ({:.0}%), {:.0}% level, {:.0}% plantable, rings {}, {} touches, fall {:?}", 100.0 * water as f64 / covered.max(1) as f64, 100.0 * level as f64 / covered.max(1) as f64, 100.0 * plantable as f64 / covered.max(1) as f64, rings.join(" "), spec.pulls.len(), made.fall);
         }
     }
 }

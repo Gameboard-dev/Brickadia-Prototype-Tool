@@ -35,14 +35,14 @@
 //!   sharp crests and the valleys between them; a slow noise mixes it in
 //!   over part of the landscape and leaves the rest rolling.
 //! - **Lowlands.** The heights are ranked over the landscape (inside its
-//!   outline): the lowest eighth is level ground at the lawn's level, rising
-//!   gently into the hills, which is where Randomize's rivers and ponds sit;
-//!   the highest stands at the terrain's height. Ranked, and not scaled by
-//!   what the noise can reach, so every seed has the relief asked for.
-//! - **No hollows.** The terrain is filled from the outline inwards
-//!   (priority flood, as `Waters` floods: Barnes, Lehman and Mulla 2014,
-//!   <https://arxiv.org/abs/1511.04463>), so that water on it runs off at
-//!   the edge from anywhere. A hollow in it would be a raised pond
+//!   outline): the lowest eighth is lowland, sloping gently down to the
+//!   lawn's level and rising into the hills, which is where Randomize's
+//!   rivers and ponds sit; the highest stands at the terrain's height.
+//!   Ranked, and not scaled by what the noise can reach, so every seed has
+//!   the relief asked for.
+//! - **No hollows.** Each hollow is half filled and drained by a valley cut
+//!   through its rim (see [`breached`]), so that water on the terrain runs
+//!   off at the edge from anywhere. A hollow in it would be a raised pond
 //!   (`Waters`), and noise has hundreds: a landscape of puddles and streams
 //!   that nobody laid. The ponds are the touches Randomize digs.
 //!
@@ -89,8 +89,22 @@ pub struct Terrain {
 /// small lawn's hills were as high as the bank let them be anywhere, and a
 /// dome; held to one height, the large landscape's were the bumps on flat
 /// ground the user did not want.
+///
+/// Under the lawn a landscape starts at, gentler in proportion to its
+/// size: the height as that lawn's times the breadth's share of its
+/// breadth to the power 1.5, so the hills stand lower for the lawn's size
+/// the smaller the lawn (about 6 on a lawn 80 by 60, a twelfth of its
+/// breadth; 20 at 180 by 120). The power alone made a small lawn steeper
+/// for its size, 12 at 80 by 60, a sixth of its breadth: its bank and its
+/// ponds had no room, its river's water stood outside its outline (seed
+/// 4) and its ponds at one level (seed 1); in plain proportion, 10, they
+/// still did. Not none, which would leave a small lawn the flat ground of
+/// before (terrain88's open question, answered 2026-11-24: "small lawns
+/// get gentler terrain, proportionate, not none"); a lawn under about 20
+/// across, whose terrain would stand under a cell, has none.
 pub fn usual_height(breadth: f64) -> f64 {
-    0.32 * breadth.max(1.0).powf(0.85)
+    let base = super::SIZE_BASE;
+    if breadth >= base { 0.32 * breadth.powf(0.85) } else { 0.32 * base.powf(0.85) * (breadth.max(1.0) / base).powf(1.5) }
 }
 
 /// Sixteen directions, evenly round, for the gradients at the lattice's
@@ -186,20 +200,33 @@ impl Terrain {
     }
 }
 
-/// The share of the landscape that is lowland: ground at the lawn's level,
-/// level or nearly so, where the rivers and ponds go. A fifth: the rest is
-/// hills, the user's want ("It's mostly flat" was the fault).
+/// The share of the landscape that is lowland: low ground, sloping gently
+/// down to the lawn's level, where the rivers and ponds go. An eighth: the
+/// rest is hills, the user's want ("It's mostly flat" was the fault).
 const LOWLAND: f64 = 0.12;
 
+/// How high the lowlands rise at their top, where the hills begin, as a
+/// share of the terrain's height: a gentle slope down to the lawn's level at
+/// their lowest, a cell in twenty or so on a landscape 1000 by 800. Level,
+/// the lowlands were a dead-flat floor an eighth of the landscape wide,
+/// which with the fills (see [`breached`]) and the ponds' level ground was
+/// the flat the user did not want (review of terrain88's sketches,
+/// 2026-11-24: "keep lowland as gentle slopes, not a dead-flat floor").
+const LOWLAND_RISE: f64 = 0.06;
+
 /// How a terrain's ranked number `t` (0 at the top of the lowlands, 1 at
-/// its highest ground) becomes a share of its height: nothing under 0,
-/// rising from it along a parabola over the first [`ONSET`] so that the
-/// lowlands run into the hills with no crease, and on along a curve a
-/// little steeper than a line, so that the valleys are broad and the crests
-/// narrower.
-fn ramp(t: f64) -> f64 {
-    let eased = if t <= 0.0 { 0.0 } else if t < ONSET { t * t / (2.0 * ONSET) } else { t - ONSET / 2.0 };
-    (eased / (1.0 - ONSET / 2.0)).powf(1.3)
+/// its highest ground; `least`, negative, at its lowest) becomes a share of
+/// its height: under 0 the lowlands, rising evenly from nothing at `least`
+/// to [`LOWLAND_RISE`]; over it the hills, rising along a parabola over the
+/// first [`ONSET`] so that the lowlands run into the hills with no crease,
+/// and on along a curve a little steeper than a line, so that the valleys
+/// are broad and the crests narrower.
+fn ramp(t: f64, least: f64) -> f64 {
+    if t <= 0.0 {
+        return LOWLAND_RISE * (1.0 - t / least.min(-1e-9)).clamp(0.0, 1.0);
+    }
+    let eased = if t < ONSET { t * t / (2.0 * ONSET) } else { t - ONSET / 2.0 };
+    LOWLAND_RISE + (1.0 - LOWLAND_RISE) * (eased / (1.0 - ONSET / 2.0)).powf(1.3)
 }
 const ONSET: f64 = 0.15;
 
@@ -248,44 +275,92 @@ impl Basis {
         let mut ranked: Vec<f64> = raw.iter().zip(&inside).filter(|(_, inside)| **inside).map(|(v, _)| *v).collect();
         ranked.sort_by(f64::total_cmp);
         let rank = |share: f64| ranked.get(((ranked.len() as f64 - 1.0) * share) as usize).copied();
-        let (low, top) = match (rank(LOWLAND), rank(0.995)) {
-            (Some(low), Some(top)) if top > low => (low, top),
-            _ => (0.0, 1.0),
+        let (least, low, top) = match (ranked.first(), rank(LOWLAND), rank(0.995)) {
+            (Some(least), Some(low), Some(top)) if top > low => (*least, low, top),
+            _ => (-1.0, 0.0, 1.0),
         };
         // (and nothing outside the outline, where the landscape's edge comes down to its floor: the flood's way out there is at the lawn's level, and a lowland near the edge is not filled to the height of the hills beyond it, which made it a flat as high as they)
-        let mut high: Vec<f64> = raw.iter().zip(&inside).map(|(v, inside)| if *inside { terrain.height * ramp((v - low) / (top - low)) } else { 0.0 }).collect();
-        filled(&mut high, &inside, n);
+        let mut high: Vec<f64> = raw.iter().zip(&inside).map(|(v, inside)| if *inside { terrain.height * ramp((v - low) / (top - low), (least - low) / (top - low)) } else { 0.0 }).collect();
+        breached(&mut high, &inside, n);
         Basis { lo, step, n, high }
     }
 }
 
-/// Raise every hollow of `high` (a grid `n` across) to its rim: priority
-/// flood from the places outside the outline (`inside` false) inwards, each
-/// place no lower than the place it was reached from, and a thousandth of a
-/// cell higher still, so that water on a filled hollow runs out of it by
-/// the way it was filled (Barnes, Lehman and Mulla's +epsilon variant).
-fn filled(high: &mut [f64], inside: &[bool], n: [usize; 2]) {
+/// How much of a hollow's depth [`breached`] fills, the rest being cut
+/// through its rim: half, so that neither the fill's level floor nor the
+/// cut's trench is more than half as deep as the hollow was.
+const FILL_SHARE: f64 = 0.5;
+
+/// Take every hollow out of `high` (a grid `n` across), so that water on
+/// it runs off at the outline from anywhere: each is filled part of the
+/// way, by [`FILL_SHARE`] of how far it is under its rim, keeping its
+/// shape, and the rest is breached, a channel cut down through the rim
+/// from its lowest place along the way the flood found out of it.
+///
+/// Filling alone, raising every hollow to its rim (priority flood, Barnes,
+/// Lehman and Mulla 2014, <https://arxiv.org/abs/1511.04463>), made each a
+/// level floor, and the noise's hollows are many and some broad: a broad
+/// low middle, filled, was a flat the size of a hill (terrain88's sketches,
+/// 1000 by 800 seed 1). Breaching alone cuts as deep as the hollow, a slot
+/// through the hills. Part filled and part breached is the hybrid of
+/// Lindsay, "Efficient hybrid breaching-filling sink removal methods for
+/// flow path enforcement in digital elevation models" (Hydrological
+/// Processes 30, 2016, <https://doi.org/10.1002/hyp.10648>): a hollow
+/// stays a hollow in shape, half as deep, and drains by a valley half as
+/// deep as it was, eased into the ground beside it so that it is a valley
+/// and not a crack.
+///
+/// The flood (from the places outside the outline, `inside` false, inwards,
+/// lowest first) gives every place the level it would be filled to and the
+/// place it was reached from, which is its way out. The hollows' places
+/// are raised by their share; then from each place lower than every place
+/// round it (a pit), its way out is cut down to just under it as far as it
+/// is higher, so that the way falls all along it. A cut place's neighbours
+/// come down half as far, never under it. Cutting lowers places and makes
+/// no pit: each cut place is higher than the place it drains to, and a
+/// neighbour brought down stays higher than the cut place beside it.
+fn breached(high: &mut [f64], inside: &[bool], n: [usize; 2]) {
     use std::{cmp::Reverse, collections::BinaryHeap};
+    const NEAR: [(i64, i64); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
     let key = |h: f64| (h * 4096.0).round() as i64;
+    let near = |c: usize| {
+        let (i, j) = ((c % n[0]) as i64, (c / n[0]) as i64);
+        NEAR.iter().map(move |(di, dj)| (i + di, j + dj)).filter(|(a, b)| *a >= 0 && *b >= 0 && *a < n[0] as i64 && *b < n[1] as i64).map(|(a, b)| b as usize * n[0] + a as usize)
+    };
+    let (mut level, mut from) = (high.to_vec(), vec![usize::MAX; high.len()]);
     let mut done = vec![false; high.len()];
     let mut heap = BinaryHeap::new();
     for c in (0..high.len()).filter(|c| !inside[*c]) {
         done[c] = true;
-        heap.push(Reverse((key(high[c]), c)));
+        heap.push(Reverse((key(high[c]), key(high[c]), c)));
     }
-    while let Some(Reverse((_, c))) = heap.pop() {
-        let (i, j) = ((c % n[0]) as i64, (c / n[0]) as i64);
-        for (di, dj) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
-            let (a, b) = (i + di, j + dj);
-            if a < 0 || b < 0 || a >= n[0] as i64 || b >= n[1] as i64 {
-                continue;
-            }
-            let m = b as usize * n[0] + a as usize;
+    // (lowest level first, and of a hollow's places, all at its rim's level, the lowest ground first: so the flood goes into a hollow along
+    // its floor, and the way out it gives the hollow's lowest place, the breach's course, keeps to the floor and leaves by the low point of
+    // the rim. Ties left to the places' order, the flood went through a hollow row by row, and the breach ran along its side, a crack)
+    while let Some(Reverse((_, _, c))) = heap.pop() {
+        for m in near(c) {
             if !done[m] {
-                done[m] = true;
-                high[m] = high[m].max(high[c] + 0.001);
-                heap.push(Reverse((key(high[m]), m)));
+                (done[m], from[m]) = (true, c);
+                level[m] = level[m].max(level[c]);
+                heap.push(Reverse((key(level[m]), key(high[m]), m)));
             }
+        }
+    }
+    for c in 0..high.len() {
+        high[c] += FILL_SHARE * (level[c] - high[c]);
+    }
+    let pits: Vec<usize> = (0..high.len()).filter(|&c| inside[c] && near(c).all(|m| high[m] >= high[c])).collect();
+    for pit in pits {
+        let (mut below, mut c) = (high[pit], from[pit]);
+        while c != usize::MAX && inside[c] && high[c] >= below - 0.001 {
+            let cut = high[c] - (below - 0.001);
+            high[c] = below - 0.001;
+            for m in near(c) {
+                if inside[m] && m != from[c] {
+                    high[m] = (high[m] - 0.5 * cut).max(high[m].min(high[c] + 0.002));
+                }
+            }
+            (below, c) = (high[c], from[c]);
         }
     }
 }
@@ -323,26 +398,34 @@ mod tests {
 
     /// The terrain is a pure function of its numbers, of the order each
     /// ranks in and not of the noise's own reach: every seed reaches its
-    /// height, a fifth of it is lowland, and none of it holds water.
+    /// height, about an eighth of it is lowland, sloping gently and not
+    /// level, none of it holds water, and none of it is a level floor.
     #[test]
     fn a_terrain_has_its_height_lowlands_and_no_hollow() {
         for seed in 1..=4u32 {
             let terrain = Terrain { at: DVec2::ZERO, breadth: 300.0, height: 40.0, seed };
             let far = |p: DVec2| 150.0 - p.x.abs().max(p.y.abs());
             let basis = Basis::new(&terrain, DVec2::splat(-150.0), DVec2::splat(150.0), &far, Threads::available());
-            let inside: Vec<f64> = (0..basis.high.len()).filter(|c| far(basis.lo + DVec2::new((c % basis.n[0]) as f64, (c / basis.n[0]) as f64) * basis.step) >= 0.0).map(|c| basis.high[c]).collect();
-            let low = inside.iter().filter(|h| **h < 0.5).count() as f64 / inside.len() as f64;
-            let top = inside.iter().copied().fold(0.0, f64::max);
-            assert!((0.1..0.3).contains(&low) && (36.0..48.0).contains(&top), "seed {seed}: {low:.2} lowland, highest {top:.1}");
-            // (no place inside lower than all eight of its neighbours)
             let n = basis.n;
+            let is_inside = |c: usize| far(basis.lo + DVec2::new((c % n[0]) as f64, (c / n[0]) as f64) * basis.step) >= 0.0;
+            let inside: Vec<f64> = (0..basis.high.len()).filter(|c| is_inside(*c)).map(|c| basis.high[c]).collect();
+            // (lowland: under the height its top rises to, with a cell to spare)
+            let low = inside.iter().filter(|h| **h < LOWLAND_RISE * 40.0 + 1.0).count() as f64 / inside.len() as f64;
+            let level = inside.iter().filter(|h| **h < 0.5).count() as f64 / inside.len() as f64;
+            let top = inside.iter().copied().fold(0.0, f64::max);
+            assert!((0.08..0.3).contains(&low) && level < 0.04 && (36.0..48.0).contains(&top), "seed {seed}: {low:.2} lowland, {level:.2} of it at the lawn's level, highest {top:.1}");
+            // (no place inside lower than all eight of its neighbours, and few with all eight within a fiftieth of a cell of it, a level floor)
+            let mut flat = 0;
             for j in 1..n[1] - 1 {
                 for i in 1..n[0] - 1 {
                     let h = basis.high[j * n[0] + i];
-                    let lowest = [(-1i64, 0i64), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)].iter().map(|(a, b)| basis.high[(j as i64 + b) as usize * n[0] + (i as i64 + a) as usize]).fold(f64::MAX, f64::min);
-                    assert!(h >= lowest || far(basis.lo + DVec2::new(i as f64, j as f64) * basis.step) < 0.0, "seed {seed}: a hollow at {i}, {j}");
+                    let round = [(-1i64, 0i64), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)].map(|(a, b)| basis.high[(j as i64 + b) as usize * n[0] + (i as i64 + a) as usize]);
+                    let lowest = round.iter().copied().fold(f64::MAX, f64::min);
+                    assert!(h >= lowest || !is_inside(j * n[0] + i), "seed {seed}: a hollow at {i}, {j}");
+                    flat += (is_inside(j * n[0] + i) && round.iter().all(|r| (r - h).abs() < 0.02)) as usize;
                 }
             }
+            assert!((flat as f64) < 0.02 * inside.len() as f64, "seed {seed}: {flat} of {} places level", inside.len());
             // (and read between its places, it runs through them)
             let p = basis.lo + DVec2::new(40.0, 50.0) * basis.step;
             assert!((basis.at(p) - basis.high[50 * n[0] + 40]).abs() < 1e-9);

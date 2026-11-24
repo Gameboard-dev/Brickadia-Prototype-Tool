@@ -1785,7 +1785,9 @@ brush:
   exactly). **Terrain height** (0% to 400%, 100% at the start) sets how
   high the terrain stands: at 100% its highest ground is about 26
   microbricks on the lawn a landscape starts at, 57 at 500 by 400 and
-  103 at 1000 by 800, and 0% is level ground. Its breadth goes by the
+  103 at 1000 by 800, gentler still for its size on a smaller lawn (about
+  6 on one 80 by 60), and 0% is level ground. Its lowlands slope gently and its
+  hollows drain by valleys, so no part of it is a level floor. Its breadth goes by the
   landscape's size, so a larger landscape has larger hills and no slider
   caps them; **Roughness** breaks their flanks into terraces, **Cliffs**
   makes their steep sides soil and rock, and **Edge slope** brings them
@@ -1836,8 +1838,11 @@ brush:
   from them.
 - **River width** (50% to 690%) and **Pond size** (50% to 1200%) make the rivers and
   streams wider and the ponds larger, 100% being the sizes they always
-  had on the lawn a landscape starts at; on a larger landscape the base
-  grows with it, as many times as it is larger across, and each press of
+  had on the lawn a landscape starts at; on a larger landscape the river's
+  base grows with it, as many times as it is larger across, and the ponds'
+  by the square root of that (a landscape 1000 by 800, about five times
+  larger across, has ponds about two and a quarter times as wide), so that
+  water is a feature of a large landscape and not most of it; each press of
   Randomize draws its river and ponds two thirds to half again as wide
   about them. The edge's wobble and the river's winding grow with the
   landscape's size too. A river is 150% wide at the least, a stream

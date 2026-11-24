@@ -848,6 +848,35 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
         let (x, y) = (p.x.floor() as i32, p.y.floor() as i32);
         at(p).is_some_and(|place| place.covered && place.water.is_none() && place.cliff == 0 && !place.stream) && ground.slope(x, y).is_some_and(|slope| slope.length() <= 0.45) && patch.holds(p, 3.0) && falls.iter().all(|fall| fall.distance(p) > 10.0)
     };
+    // (The cells a plant may stand on, and a place on one of them drawn from `numbers`: where a bush, a flower or a jungle's understorey
+    // that goes anywhere is tried. Tried anywhere in the ground's box, on a landscape of hills (terrain88) most tries fell where nothing
+    // may stand, on a slope, in water or on the bank, and the tries ran out first: four jungles had no tree fern. Not a tree that starts a
+    // grove, which is tried anywhere still: tried only where one stands, a jungle's trees doubled and their crowns left its understorey no
+    // room. The falls' ten cells are stamped once, so that this asks a cell, and not every fall, for each cell of a lawn 1000 by 800.)
+    let standing: Vec<[i32; 2]> = {
+        let (w, h) = ((hi[0] - lo[0]) as usize, (hi[1] - lo[1]) as usize);
+        let mut by_fall = vec![false; w * h];
+        for fall in &falls {
+            let (fx, fy) = (fall.x.floor() as i32, fall.y.floor() as i32);
+            for (dx, dy) in (-10..=10).flat_map(|dx| (-10..=10).map(move |dy| (dx, dy))).filter(|(dx, dy)| dx * dx + dy * dy <= 100) {
+                let (x, y) = (fx + dx, fy + dy);
+                if x >= lo[0] && y >= lo[1] && x < hi[0] && y < hi[1] {
+                    by_fall[(y - lo[1]) as usize * w + (x - lo[0]) as usize] = true;
+                }
+            }
+        }
+        (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| [x, y])).filter(|&[x, y]| {
+            let p = DVec2::new(x as f64 + 0.5, y as f64 + 0.5);
+            !by_fall[(y - lo[1]) as usize * w + (x - lo[0]) as usize] && at(p).is_some_and(|place| place.covered && place.water.is_none() && place.cliff == 0 && !place.stream) && ground.slope(x, y).is_some_and(|slope| slope.length() <= 0.45) && patch.holds(p, 3.0)
+        }).collect()
+    };
+    let anywhere = |numbers: &mut Numbers| match standing.len() {
+        0 => DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64)),
+        n => {
+            let [x, y] = standing[((numbers.next() * n as f64) as usize).min(n - 1)];
+            DVec2::new(x as f64 + numbers.next(), y as f64 + 0.5)
+        }
+    };
     // and whether nothing of a plant standing at a place reaches over water: within `reach` of it, its trunk's or its leaves' at the ground (see `foot_reach`)
     // (The user, 2026-11-22: "flowers and trees keep spawning over the rivers". Only the cell of a plant's foot was asked to be dry, so a flower or a bush a cell from a river's edge spread its leaves over the water, and an oak's or a willow's trunk, 6 or 7 cells round on a large tree, stood in it.)
     let off_water = |p: DVec2, reach: f64| {
@@ -914,7 +943,12 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
             // (seven tries in ten beside a tree already there, a little more than the two crowns apart: trees stand in groves, not spread evenly)
             let beside = (!trees.is_empty() && numbers.next() < 0.7).then(|| (numbers.next() * trees.len() as f64) as usize % trees.len());
             let p = match beside.map(|b| trees[b]) {
-                Some((tree, q)) => q + DVec2::from_angle(numbers.between(0.0, TAU)) * tree.spread * numbers.between(1.7, 2.2),
+                // (the first of six ways round from the one drawn where a tree may stand: one way alone was a slope or water most times on a landscape of hills, and the groves did not grow)
+                Some((tree, q)) => {
+                    let (way, far) = (numbers.between(0.0, TAU), tree.spread * numbers.between(1.7, 2.2));
+                    let round = |k: usize| q + DVec2::from_angle(way + TAU * k as f64 / 6.0) * far;
+                    (0..6).map(round).find(|p| stands(*p)).unwrap_or_else(|| round(0))
+                }
                 None => DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64)),
             };
             // (its age, a generation younger than the tree it is set beside: see `Age`)
@@ -1023,17 +1057,17 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
     let clearing = |numbers: &mut Numbers, trees: &[(Planted, DVec2)], spread: f64, out: (f64, f64)| {
         if jungle {
             if !trees.is_empty() && numbers.next() < 0.6 {
-                let Some((tree, q)) = anchor(numbers, trees) else { return DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64)) };
+                let Some((tree, q)) = anchor(numbers, trees) else { return anywhere(numbers) };
                 let foot = canopy(&tree).map_or(2.0, |c| c.0);
                 return q + DVec2::from_angle(numbers.between(0.0, TAU)) * (foot + spread + numbers.between(0.0, 1.1) * tree.spread);
             }
-            return DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64));
+            return anywhere(numbers);
         }
         if !trees.is_empty() && numbers.next() < 0.8 {
-            let Some((tree, q)) = anchor(numbers, trees) else { return DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64)) };
+            let Some((tree, q)) = anchor(numbers, trees) else { return anywhere(numbers) };
             q + DVec2::from_angle(numbers.between(0.0, TAU)) * (tree.spread * numbers.between(out.0, out.1) + spread)
         } else {
-            DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64))
+            anywhere(numbers)
         }
     };
     // the kind of the plant of a group nearest a place, if one is within 14 cells of it: a drift begun there carries it on
@@ -1115,6 +1149,8 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
                 break;
             }
             let middle = clearing(&mut numbers, &trees, 4.0, (0.0, 0.0));
+            // (each kind first, until one of it stands: a kind tried once, where the place drawn was a slope or water, was gone from the
+            // jungle, and on a landscape of hills (terrain88) most places drawn are; four jungles had no tree fern)
             let missing = flora.under.get(n).copied();
             let kind = missing.or_else(|| near(&under, middle)).unwrap_or_else(|| grove(middle, 45.0, flora.under, numbers.next()));
             let members = match kind {
