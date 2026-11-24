@@ -262,6 +262,17 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             &[[44, 84, 58], [228, 234, 224]],
             &[[132, 96, 54], [238, 228, 204]],
         ],
+        // A Canvas: the frame, then the face where the picture gives a
+        // brick no colour of its own (each brick of a picture is its own
+        // colour: see `state::picture_colours`), a primed canvas's
+        // off-white, `brickloft_core::canvas::BLANK`. A dark walnut frame,
+        // then black, gilt and white ones.
+        "canvas" => &[
+            &[[70, 50, 36], brickloft_core::canvas::BLANK],
+            &[[28, 28, 30], brickloft_core::canvas::BLANK],
+            &[[176, 140, 64], brickloft_core::canvas::BLANK],
+            &[[236, 236, 232], brickloft_core::canvas::BLANK],
+        ],
         // Stained glass: the lead, then the eight colours of glass in the
         // order of `brickloft_core::glass::stained`'s numbers (a blue, a
         // red, a green, a gold, a pale glass, a violet, a deep blue and a

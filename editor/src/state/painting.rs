@@ -30,6 +30,10 @@ pub struct Painter {
     /// `brickloft_core::spec::Built::seams`): a painter is handed a brick
     /// and not its index. Few bricks have any, and none for other paints.
     seams: Vec<(([i32; 3], [i32; 3], u8), Vec<i32>)>,
+    /// for a window drawn from a picture, each brick of its glass's own colour
+    /// (see `brickloft_core::spec::Built::colours`), by its place, size and
+    /// shape as `seams` are; empty for every other form
+    tints: Vec<(([i32; 3], [i32; 3], u8), [u8; 3])>,
     /// for a glazed form, the alpha its panes are coloured in ([`pane_alpha`])
     panes: Option<u8>,
 }
@@ -51,7 +55,9 @@ impl Painter {
             }
             seams.sort_unstable_by_key(|s| s.0);
         }
-        Painter { paint: paint.clone(), patterned, bounds: (!patterned).then(|| bounds.unwrap_or(([0; 3], [1; 3]))), along, place, water, seams, panes: pane_alpha(spec) }
+        let mut tints: Vec<(([i32; 3], [i32; 3], u8), [u8; 3])> = if patterned { built.bricks.iter().zip(&built.colours).filter_map(|(b, t)| t.map(|t| ((b.min, b.ext, b.mask), t))).collect() } else { Vec::new() };
+        tints.sort_unstable_by_key(|t| t.0);
+        Painter { paint: paint.clone(), patterned, bounds: (!patterned).then(|| bounds.unwrap_or(([0; 3], [1; 3]))), along, place, water, seams, panes: pane_alpha(spec), tints }
     }
 
     /// Where `brick` was joined from ramps that run on: see [`Painter::seams`].
@@ -70,7 +76,8 @@ impl Painter {
         // (a glazed form's panes in its Transparency's alpha: see `glazed`)
         let mut put = |piece: CellBrick, colour| put(piece, glazed(self.panes, Some(shade), colour));
         if self.patterned {
-            return put(*brick, self.paint.shade(shade));
+            let tint = self.tints.binary_search_by_key(&(brick.min, brick.ext, brick.mask), |t| t.0).ok().map(|n| self.tints[n].1);
+            return put(*brick, tinted(self.paint.shade(shade), tint));
         }
         let ((lo, hi), (axis, back)) = (self.bounds.unwrap_or(([0; 3], [1; 3])), self.along);
         if matches!(self.paint.mode, crate::paint::Mode::Blend | crate::paint::Mode::Stripes) {
@@ -239,7 +246,7 @@ pub(super) fn colour_of(form: Shown, from: Option<usize>, brick: &CellBrick) -> 
     // (a plant's blend or stripes run up it, from its foot, however it has been turned)
     let (axis, back) = grows_along(spec).unwrap_or((paint.axis.min(2), false));
     let colour = match from {
-        Some(n) if patterned => paint.shade(built.shades[n]),
+        Some(n) if patterned => tinted(paint.shade(built.shades[n]), built.colours.get(n).copied().flatten()),
         Some(n) => paint.colour_along(&built.bricks[n], lo, hi, axis, back),
         None => paint.colour_along(brick, lo, hi, axis, back),
     };
@@ -247,10 +254,15 @@ pub(super) fn colour_of(form: Shown, from: Option<usize>, brick: &CellBrick) -> 
 }
 
 /// The alpha a glazed form's panes are coloured in, by its glass's
-/// Transparency (see `brickloft_core::glass::Glass::transparency`); `None`
-/// for a form with no glass.
+/// Transparency (see `brickloft_core::glass::Glass::transparency`), or a
+/// Canvas's picture by the Canvas's (opaque at 0: see
+/// `brickloft_core::canvas::alpha`); `None` for a form with neither. The
+/// Canvas first, as the build lays it in place of any glass.
 pub(super) fn pane_alpha(spec: &Spec) -> Option<u8> {
-    spec.glass.map(|glass| brickloft_core::glass::alpha_clear(glass.transparency))
+    match spec.canvas.filter(|_| brickloft_core::canvas::laid(spec)) {
+        Some(canvas) => Some(brickloft_core::canvas::alpha(canvas.transparency)),
+        None => spec.glass.map(|glass| brickloft_core::glass::alpha_clear(glass.transparency)),
+    }
 }
 
 /// `colour`, for a brick of part `shade` of a form whose panes are in
@@ -463,4 +475,16 @@ impl State {
         (all, drawings)
     }
 
+}
+
+/// A brick's colour by its shade (`colour`), in its own colour `tint`
+/// where it has one (glass drawn from a picture: see
+/// `brickloft_core::glass::TINTED`), the shade's colour then giving only
+/// how clear it is.
+fn tinted(colour: Option<crate::paint::Rgba>, tint: Option<[u8; 3]>) -> Option<crate::paint::Rgba> {
+    match (colour, tint) {
+        (Some([.., alpha]), Some([r, g, b])) => Some([r, g, b, alpha]),
+        (None, Some([r, g, b])) => Some([r, g, b, crate::paint::STAINED_ALPHA]),
+        (colour, None) => colour,
+    }
 }

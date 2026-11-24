@@ -235,3 +235,46 @@ fn what_no_brick_depends_on_changes_no_brick() {
         assert!(a.bricks == b.bricks && a.shades == b.shades, "{:?} {:?}", one.form, one.tree.kind);
     }
 }
+
+/// The user, 2026-11-23: "The transparency of the canvas can then be
+/// adjusted from opaque to fully transparent." A Canvas's picture is drawn
+/// and written in the alpha its Transparency gives: at 0 plain bricks, the
+/// game's plastic, and from 1 to 10 the game's glass at that step, the
+/// frame solid throughout. A change of it builds nothing, and is taken
+/// back by one Ctrl + Z.
+#[test]
+fn a_canvass_transparency_colours_its_picture_and_builds_nothing() {
+    use brickloft_core::glass::{intensity, FRAME};
+    let mut state = State::new();
+    state.form = Menu::Circle;
+    state.preset();
+    (state.spec.radius, state.spec.depth, state.spec.fill, state.spec.plane) = (16.0, 3, true, 1);
+    state.set_texture(crate::state::Texture::Canvas);
+    // (a picture of two colours a side, so that the face is not one colour)
+    let image = brickloft_core::canvas::pixels::Image { w: 64, h: 64, rgb: (0..64 * 64).flat_map(|i| if i % 64 < 32 { [200, 40, 40] } else { [40, 60, 200] }).collect() };
+    let png = crate::image_file::encode_png(&image).unwrap();
+    let face = brickloft_core::canvas::face_box(&state.full_spec()).expect("a circle's face");
+    state.give_picture(crate::image_file::source(&png, face, None, None).unwrap());
+    state.refresh(|| 0.0);
+    for step in [0, 5, 10] {
+        state.spec.canvas = Some(brickloft_core::canvas::Canvas { transparency: step, ..state.spec.canvas.unwrap() });
+        state.refresh(|| 0.0);
+        let (painted, shades) = (state.painted(), state.built.shades.clone());
+        let world = crate::brz::prefab(&painted, &state.forms()).unwrap();
+        assert_eq!((painted.len(), world.bricks.len()), (shades.len(), shades.len()));
+        for ((brick, written), shade) in painted.iter().zip(&world.bricks).zip(&shades) {
+            let alpha = brick.1.unwrap()[3];
+            if *shade == FRAME {
+                assert_eq!(alpha, 255, "at {step}: the frame seen through");
+            } else {
+                assert_eq!(alpha, brickloft_core::canvas::alpha(step), "at {step}: a brick of the picture");
+                let glass = written.material == brdb::assets::materials::GLASS;
+                assert!(if step == 0 { !glass } else { glass && written.material_intensity == intensity(alpha) }, "at {step}: written as {}", written.material);
+            }
+        }
+        assert!(shades.iter().any(|s| *s != FRAME) && shades.contains(&FRAME));
+        assert!(painted.iter().filter_map(|b| b.1).map(|c| [c[0], c[1], c[2]]).collect::<std::collections::HashSet<_>>().len() >= 3, "at {step}: the picture's colours are not drawn");
+    }
+    changes_no_brick(&mut state, |s| s.spec.canvas = Some(brickloft_core::canvas::Canvas { transparency: 7, ..s.spec.canvas.unwrap() }), true, true, "Canvas Transparency");
+    changes_no_brick(&mut state, |s| s.spec.canvas = Some(brickloft_core::canvas::Canvas { transparency: 0, ..s.spec.canvas.unwrap() }), true, true, "Canvas Transparency to opaque");
+}

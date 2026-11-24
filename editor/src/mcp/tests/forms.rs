@@ -369,7 +369,7 @@ fn stained_glass_is_told_back_with_its_fallback() {
     use brickloft_core::glass::{Kind, Subject};
     let mut state = State::new();
     let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
-    let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 8.5]], "radius": 8, "depth": 3, "fill": true, "plane": 1, "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained", "floral"] } }), || 0.0).unwrap());
+    let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 8.5]], "radius": 8, "depth": 3, "fill": true, "plane": 1, "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained", "cathedral"] } }), || 0.0).unwrap());
     let glass = state.spec.glass.unwrap();
     assert_eq!((glass.kind, glass.subject), (Kind::Stained, Subject::Geometric));
     let why = added["forms"][0]["glass_set_because"].as_str().unwrap_or_default();
@@ -381,8 +381,8 @@ fn stained_glass_is_told_back_with_its_fallback() {
     assert!(grown["forms"][0]["glass_set_because"].is_null(), "{}", grown["forms"][0]);
     assert_eq!(grown["forms"][0]["glass_subject_used"].as_str(), Some("geometric"));
     // asked again for a picture, the larger window draws it
-    let pictured = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained", "floral"] } }), || 0.0).unwrap());
-    assert_eq!((pictured["forms"][0]["glass_subject_used"].as_str(), pictured["forms"][0]["glass_set_because"].is_null()), (Some("floral"), true));
+    let pictured = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained", "cathedral"] } }), || 0.0).unwrap());
+    assert_eq!((pictured["forms"][0]["glass_subject_used"].as_str(), pictured["forms"][0]["glass_set_because"].is_null()), (Some("cathedral"), true));
     assert!(state.built.shades.iter().collect::<std::collections::HashSet<_>>().len() >= 5);
     // a greenhouse in stripes across its curve, and asked for diagonal stripes, along it, with the reason told back
     let green = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "arch round", "points": [[-20.5, 0.5, 0.5], [20.5, 0.5, 0.5]], "thick": 4, "depth": 40, "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained", "geometric", 8, 1, 6, 2, 1, "striped", "across"] } }), || 0.0).unwrap());
@@ -931,4 +931,43 @@ fn a_vault_and_a_round_greenhouse_go_over_mcp_and_back() {
     for bad in [json!({ "rotunda": "arched" }), json!({ "rotunda": "vault,dome,1" })] {
         assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": bad }), || 0.0).is_err(), "{bad} was accepted");
     }
+}
+
+/// A Canvas through the tools: refused a picture on a form that is not
+/// one; added with its `canvas` setting and told back as `canvas_picture`,
+/// blank until open_canvas_image gives it a picture file; its Transparency
+/// changed by update_form, its bricks as they were; and a ring given one has
+/// its Fill ticked, the reason told back as `canvas_set_because`.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn a_canvas_is_added_given_a_picture_and_told_back() {
+    let mut state = State::new();
+    let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+    let path = std::env::temp_dir().join(format!("brickloft-canvas-mcp-{}.png", std::process::id()));
+    let image = brickloft_core::canvas::pixels::Image { w: 48, h: 48, rgb: (0..48 * 48).flat_map(|i| if i % 48 < 24 { [220, 180, 40] } else { [30, 90, 60] }).collect() };
+    std::fs::write(&path, crate::image_file::encode_png(&image).unwrap()).unwrap();
+    let file = path.display().to_string();
+    apply(&mut state, "add_form", &json!({ "settings": { "form": "cube", "points": [[0.5, 0.5, 20.5]], "radius": 20 } }), || 0.0).unwrap();
+    let refused = apply(&mut state, "open_canvas_image", &json!({ "path": file }), || 0.0).unwrap_err();
+    assert!(refused.contains("Texture to Canvas"), "{refused}");
+    let refused = apply(&mut state, "generate_canvas_picture", &json!({ "prompt": "a peacock" }), || 0.0).unwrap_err();
+    assert!(refused.contains("Canvas"), "{refused}");
+    let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 20.5]], "radius": 20, "depth": 3, "fill": true, "plane": 1, "canvas": [16, 0] } }), || 0.0).unwrap());
+    let told = &added["forms"][0];
+    assert_eq!((told["settings"]["canvas"].as_str(), told["canvas_picture"]["transparency"].as_i64(), told["canvas_picture"]["picture"].is_null()), (Some("16,0"), Some(0), true), "{told}");
+    let opened = apply(&mut state, "open_canvas_image", &json!({ "path": file }), || 0.0);
+    let _ = std::fs::remove_file(&path);
+    let opened = opened.unwrap();
+    assert!(opened.contains("is the Canvas's picture"), "{opened}");
+    let told: Value = serde_json::from_str(&opened[opened.find('{').unwrap()..]).unwrap();
+    assert_eq!(told["forms"][0]["canvas_picture"]["picture"]["pixels"], json!([48, 48]), "{}", told["forms"][0]);
+    let built = state.built.clone();
+    let clear = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "canvas": [16, 10] } }), || 0.0).unwrap());
+    assert_eq!(clear["forms"][0]["canvas_picture"]["transparency"].as_i64(), Some(10));
+    let sorted = |b: &[brickloft_core::shapes::CellBrick]| { let mut v: Vec<_> = b.iter().map(|b| (b.min, b.ext, b.mask)).collect(); v.sort(); v };
+    assert_eq!(sorted(&built.bricks), sorted(&state.built.bricks), "a change of Transparency moved a brick");
+    assert!(std::sync::Arc::ptr_eq(&built, &state.built), "a change of Transparency built the Canvas again");
+    let ring = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 20.5]], "radius": 20, "thick": 4, "depth": 3, "fill": false, "plane": 1, "canvas": [16, 0] } }), || 0.0).unwrap());
+    let told = &ring["forms"][0];
+    assert!(told["canvas_set_because"].as_str().is_some_and(|why| why.contains("Fill is ticked")) && told["settings"]["fill"].as_str() == Some("true"), "{told}");
 }

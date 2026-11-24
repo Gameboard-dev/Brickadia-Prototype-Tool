@@ -53,9 +53,8 @@ pub enum Kind {
 /// The save words of the kinds of glass.
 pub const KINDS: [(Kind, &str); 2] = [(Kind::Plain, "plain"), (Kind::Stained, "stained")];
 
-/// What a stained face shows. The subjects are of two families (see
-/// [`Family`]): the abstract, drawn by rule, and the pictorial, pictures
-/// of things (the user, 2026-11-23: "two families, clearly distinct").
+/// What a stained face shows, drawn by rule (a picture of a thing is the
+/// Canvas's: see [`SUBJECTS`]).
 ///
 /// A Figure and a Landscape were drawn as well, and taken out at the user's
 /// request (2026-11-19): the figure was "too simple and doesn't look right
@@ -76,11 +75,6 @@ pub enum Subject {
     /// Coloured pieces in a pattern of lead: rings and spokes in a round
     /// window, square quarries on a box, long pieces along a curve.
     Geometric,
-    /// Pictorial: a rose window of compartments about a centre roundel
-    /// (see [`super::rose`]), in a tall window at the head over a stem and
-    /// leaves. Kept until generated pictures replace it (the user,
-    /// 2026-11-23).
-    Floral,
     /// Grisaille (see [`super::grisaille`]): white quarries with a scroll of
     /// foliage leaded over them and a little colour.
     Grisaille,
@@ -94,46 +88,19 @@ pub enum Subject {
 }
 
 /// The save words of the subjects, in the panel's order: Any first, then
-/// each family's alphabetical, the abstract before the pictorial.
-pub const SUBJECTS: [(Subject, &str); 6] = [(Subject::Any, "any"), (Subject::Cathedral, "cathedral"), (Subject::Geometric, "geometric"), (Subject::Grisaille, "grisaille"), (Subject::Rose, "rose"), (Subject::Floral, "floral")];
+/// the rest alphabetical.
+///
+/// Stained glass had a second family, Pictorial: Floral (a rose of
+/// compartments drawn by rule) and pictures generated or from a file. The
+/// pictures moved to the Canvas (see [`crate::canvas`]), which lays a
+/// picture on any form's flat faces, opaque or as glass (the user,
+/// 2026-11-23: "It is an image to bricks converter, so it belongs in a
+/// different place"), and Floral went with them, having been kept only
+/// until they came; so the subjects are one family, drawn by rule.
+pub const SUBJECTS: [(Subject, &str); 5] = [(Subject::Any, "any"), (Subject::Cathedral, "cathedral"), (Subject::Geometric, "geometric"), (Subject::Grisaille, "grisaille"), (Subject::Rose, "rose")];
 
 /// The subjects that are pictures, drawn on a face large enough for one.
-pub const PICTURES: [Subject; 4] = [Subject::Cathedral, Subject::Floral, Subject::Grisaille, Subject::Rose];
-
-/// The two families of subjects. Abstract: drawn by rule from the seed,
-/// tracery, ornament and pieces (Cathedral, Grisaille, Geometric, Rose).
-/// Pictorial: pictures of things, to come from an image (Floral until
-/// generated pictures replace it). Not a setting of its own: a subject
-/// is of one family, so the family is read from it and cannot disagree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Family {
-    Abstract,
-    Pictorial,
-}
-
-/// The families in the panel's order, with their names.
-pub const FAMILIES: [(Family, &str); 2] = [(Family::Abstract, "Abstract"), (Family::Pictorial, "Pictorial")];
-
-impl Subject {
-    /// Which family the subject is of (Any is abstract: it chooses among
-    /// the abstract subjects).
-    pub fn family(self) -> Family {
-        match self {
-            Subject::Floral => Family::Pictorial,
-            Subject::Any | Subject::Cathedral | Subject::Geometric | Subject::Grisaille | Subject::Rose => Family::Abstract,
-        }
-    }
-}
-
-impl Family {
-    /// The subject a family starts at when it is chosen in the panel.
-    pub fn first(self) -> Subject {
-        match self {
-            Family::Abstract => Subject::Any,
-            Family::Pictorial => Subject::Floral,
-        }
-    }
-}
+pub const PICTURES: [Subject; 3] = [Subject::Cathedral, Subject::Grisaille, Subject::Rose];
 
 /// How coloured pieces ([`Subject::Geometric`]) are laid out. The user
 /// asked for stripes beside the random pieces, as a choice under Geometric
@@ -378,7 +345,7 @@ impl Canvas {
     }
 
     /// The box of the cells inside, low corner and high (exclusive).
-    fn bounds(&self) -> Option<([usize; 2], [usize; 2])> {
+    pub(crate) fn bounds(&self) -> Option<([usize; 2], [usize; 2])> {
         let mut b: Option<([usize; 2], [usize; 2])> = None;
         for (i, _) in self.inside.iter().enumerate().filter(|(_, v)| **v) {
             let (x, y) = (i % self.w, i / self.w);
@@ -644,6 +611,11 @@ pub fn stone(lead: i32) -> f64 {
     lead.max(2) as f64
 }
 
+/// The least radius of a rose's centre roundel, in cells: under 3 it is
+/// all stone. (The measured rose's, which went with Floral; the cathedral
+/// rose's reach is held to it still.)
+const LEAST_CENTRE: f64 = 3.0;
+
 /// The radius, in cells, a rose is laid out for on a face `size`
 /// microbricks across (as `glass::across` measures it) of `outline`: in a
 /// round window the disc inside its rim, the rim a lead and at least 2; in
@@ -658,85 +630,7 @@ pub fn rose_reach(outline: Outline, size: i32, lead: i32, border: i32) -> f64 {
         Outline::Arched => 0.92 * (half - 2.0),
         Outline::Square | Outline::Free => 0.96 * half,
     };
-    (reach - border as f64).max(super::rose::LEAST_CENTRE + 1.0)
-}
-
-/// The Floral subject: a rose window ([`super::rose::Rose`]) at the middle
-/// of a face, or at the head of a tall one with a stem and leaves below,
-/// on a ground; on a box's face a small flower in each corner of the field.
-fn floral(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Drawn {
-    use super::palette::{BLUES, GREENS, REDS, YELLOWS};
-    use super::rose::{Part, Rose};
-    let (w, h) = (canvas.w, canvas.h);
-    let outline = canvas.outline;
-    let tall = outline != Outline::Round && place.tall > 2.2;
-    let (cy, r) = match outline {
-        _ if tall => (place.tall - 1.0, 0.92),
-        Outline::Round => (place.tall / 2.0, (place.tall / 2.0).min(1.0)),
-        _ => (place.tall / 2.0, (place.tall / 2.0).min(1.0) * 0.96),
-    };
-    let nominal = rose_reach(outline, canvas.size, glass.lead, glass.border);
-    let room = r * place.half - glass.border as f64;
-    let reach = nominal.min(room).max(2.0);
-    let rose = Rose::new(nominal, reach, stone(glass.lead));
-    let parts = rose.parts();
-    // the rose's parts, then the ground, the stem, the leaves and the corner flowers
-    let (ground, stem, leaf, corner) = (parts.len() as u32, parts.len() as u32 + 1, parts.len() as u32 + 2, parts.len() as u32 + 3);
-    let mut drawn = Drawn::new(w, h, parts.len() + 4);
-    for (a, b) in rose.apart() {
-        drawn.groups[a].apart.push(b);
-    }
-    // (a gold boss on a blue ground inside a red band, the report's centre roundel; green stems and leaves)
-    let at = |part: Part| Rose::index(part).unwrap_or(0);
-    drawn.groups[at(Part::Boss)].prefer = Some(YELLOWS);
-    drawn.groups[at(Part::Ground)].prefer = Some(BLUES);
-    drawn.groups[at(Part::Band)].prefer = Some(REDS);
-    drawn.groups[stem as usize].prefer = Some(GREENS);
-    drawn.groups[leaf as usize].prefer = Some(GREENS);
-    let outermost = parts.len() - 4;
-    drawn.groups[ground as usize].apart.extend([outermost, outermost + 1]);
-    drawn.groups[corner as usize].apart.push(ground as usize);
-    drawn.groups[leaf as usize].apart.push(ground as usize);
-    drawn.groups[stem as usize].apart.push(ground as usize);
-    for i in (0..w * h).filter(|&i| canvas.inside[i]) {
-        let (x, y) = (i % w, i / w);
-        let p = place.at(x, y);
-        if let Some(cell) = rose.at((p - DVec2::new(0.0, cy)) * place.half) {
-            match Rose::index(cell.part) {
-                None => drawn.group[i] = STONE,
-                Some(g) => {
-                    drawn.group[i] = g as u32;
-                    drawn.cells[i] = super::cut::Cell { part: g as u32, at: cell.at, along: cell.along, copy: cell.copy, canon: cell.canon };
-                }
-            }
-            continue;
-        }
-        let mut group = ground;
-        // (up to the rose as drawn, `reach`, which is inside the room `r` by the border and more: from `r` the stem stopped short of the head, the user, 2026-11-23: "the head is separated by a gap from the stem")
-        if tall && p.y < cy - reach / place.half {
-            // a stem up the middle, with leaves on alternate sides, each a narrow ellipse tilted up
-            let step = 0.7;
-            let k = (p.y / step).floor();
-            let side = if k as i64 % 2 == 0 { 1.0 } else { -1.0 };
-            let q = p - DVec2::new(side * 0.36, k * step + step / 2.0);
-            let (u, v) = ((q.x * 0.8 + q.y * 0.6 * side) / 0.3, (q.y * 0.8 - q.x * 0.6 * side) / 0.12);
-            if p.x.abs() < 0.08 {
-                group = stem;
-            } else if u * u + v * v < 1.0 {
-                group = leaf;
-            }
-        }
-        // (on a square face, a small flower in each corner of the field)
-        if outline == Outline::Square {
-            let q = DVec2::new(p.x.abs(), if p.y > place.tall / 2.0 { p.y } else { place.tall - p.y });
-            if (q - DVec2::new(0.78, place.tall - 0.22)).length() < 0.13 {
-                group = corner;
-            }
-        }
-        drawn.group[i] = group;
-        drawn.cells[i] = super::cut::Cell { part: group, at: DVec2::new(x as f64, y as f64), along: DVec2::ZERO, copy: 0, canon: true };
-    }
-    drawn
+    (reach - border as f64).max(LEAST_CENTRE + 1.0)
 }
 
 /// A picture of `subject` on `canvas` from `glass`'s settings and `seed`:
@@ -764,7 +658,7 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
     let mut drawn = match subject {
         Subject::Grisaille => super::grisaille::draw(canvas, &place, glass.piece, glass.lead),
         Subject::Cathedral => super::cathedral::draw(canvas, &place, glass),
-        _ => floral(canvas, &place, glass),
+        _ => return Picture::of(w, h, &vec![None; w * h], |_| 0),
     };
     // (a cathedral's slivers are made stone after it is cut, by its own rule: see `cathedral::stone_slivers`)
     if subject != Subject::Cathedral {
@@ -825,11 +719,6 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
     use super::hue::Hue;
     let colour = |k: u64| if k >> 52 == 0xfff { 0 } else { colours[(k >> 52) as usize] };
     let mut picture = match subject {
-        Subject::Floral => {
-            let mut picture = Picture::hued(w, h, &keys, |k| if k >> 52 == 0xfff { Hue::Fixed } else { Hue::Group { seed, g: (k >> 52) as u32 } }, |hue| if let Hue::Group { g, .. } = hue { colours[g as usize] } else { 0 });
-            picture.groups = Some((seed, drawn.groups.clone()));
-            picture
-        }
         Subject::Grisaille => {
             let mut picture = Picture::of(w, h, &keys, colour);
             picture.hue = vec![Hue::Fixed; picture.colour.len()];
@@ -986,27 +875,6 @@ mod tests {
             assert!(colours.len() >= if subject == Subject::Grisaille { 3 } else { 4 }, "{subject:?}: {colours:?}");
             let differs = (2..8).any(|seed| { let b = paint(subject, &canvas, &glass, seed); b.piece != a.piece || b.colour != a.colour });
             assert!(differs, "{subject:?}: every seed draws the same");
-        }
-    }
-
-    /// In a tall window the Floral stem runs up into the rose's head, with
-    /// no ground between them, at every border (the user, 2026-11-23: "the
-    /// head is separated by a gap from the stem").
-    #[test]
-    fn a_floral_stem_meets_its_head() {
-        let (w, h) = (40usize, 110usize);
-        let (r, spring) = (w as f64 / 2.0, (h - w / 2) as f64);
-        let inside = (0..w * h).map(|i| { let (x, y) = ((i % w) as f64 + 0.5 - r, (i / w) as f64 + 0.5); y < spring || x * x + (y - spring).powi(2) < r * r }).collect();
-        let canvas = Canvas { w, h, inside, outline: Outline::Arched, size: w as i32 + 4, orders: 1 };
-        let place = Place::of(&canvas).unwrap();
-        for border in [0, 2, 4] {
-            let drawn = floral(&canvas, &place, &super::super::Glass { kind: Kind::Stained, border, ..super::super::Glass::DEFAULT });
-            // (the groups: the rose's parts, then the ground, the stem, the leaves and the corner flowers)
-            let ground = (drawn.groups.len() - 4) as u32;
-            let x = w / 2;
-            let top = (0..h).filter(|&y| drawn.group[x + w * y] == ground + 1).max().unwrap();
-            let above = drawn.group[x + w * (top + 1)];
-            assert!(above != ground, "border {border}: ground above the stem's top at {top}");
         }
     }
 }

@@ -64,6 +64,14 @@ open = "5"
 # compile. Writing PNG by hand would mean writing its compression too.
 # https://docs.rs/png
 png = "0.17"
+# Reads JPG files, for stained glass drawn from a picture (see
+# src/image_file.rs): the player's picture may be a photograph, which is
+# nearly always a JPG. Pure Rust with no dependencies once its threads are
+# switched off (`default-features = false` drops rayon); about two seconds
+# to compile. Writing a JPG decoder by hand would mean the Huffman tables
+# and the inverse DCT again.
+# https://docs.rs/jpeg-decoder
+jpeg-decoder = { version = "0.3", default-features = false }
 # Writes Brickadia's own files: the .brz prefab, for the Copy button (see
 # src/brz.rs), and the .brdb world, for Save as World (see src/world.rs).
 # The format is a compressed archive of schema-described tables; writing it

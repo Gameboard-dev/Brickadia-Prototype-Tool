@@ -31,7 +31,8 @@ pub use legs::{no_columns, refused as legs_refused, takes_columns, tube_parts, L
 /// where the form is too thin for the one asked, and say why (see
 /// `pillar::settle` and `legs::settle`), or a stained
 /// form's picture where none can be drawn, or a spline's glass where it
-/// cannot be glazed (`glass::settle`); `None` where nothing changed.
+/// cannot be glazed (`glass::settle`), or a Canvas where its form has no
+/// flat face (`canvas::settle`); `None` where nothing changed.
 /// What the editor and MCP call before a form is built, so that a setting
 /// never shows an order its bricks are not.
 pub fn settle_orders(spec: &mut Spec) -> Option<String> {
@@ -44,6 +45,8 @@ pub fn settle_orders(spec: &mut Spec) -> Option<String> {
     }
     // (glass, on any form that takes it: a picture where none can be drawn, a spline that cannot be glazed; see `glass::settle`)
     .or_else(|| crate::glass::settle(spec))
+    // (a Canvas on a ring, a band, a round tube or a hedge: see `canvas::settle`)
+    .or_else(|| crate::canvas::settle(spec))
 }
 
 // Why a form could not be built, as an enum that automatic brick size can
@@ -182,6 +185,16 @@ pub struct Spec {
     /// frame (see [`crate::glass`]). `None` for none. Other forms take no
     /// notice of it, and it takes the place of `mosaic` and `stones`.
     pub glass: Option<crate::glass::Glass>,
+    /// A filled arch, a circle, a box or a filled spline laid as a Canvas:
+    /// a picture on its flat faces, a cell a microbrick (see
+    /// [`crate::canvas`]). `None` for none. Other forms take no notice of
+    /// it, and it takes the place of `glass`, `mosaic` and `stones`.
+    pub canvas: Option<crate::canvas::Canvas>,
+    /// What a Canvas is drawn from: its prompt, the seed of the next
+    /// picture, and the picture itself, kept with the form and saved with
+    /// it (see [`crate::canvas::picture`]). Kept when the Canvas is taken
+    /// off, so that choosing it again brings the picture back.
+    pub picture: crate::canvas::picture::Picture,
     /// Whether the form is joined to the other forms on its grid, and how
     /// far the fillet where they meet reaches along each of them, in cells:
     /// `Some(0.0)` is a plain union with a sharp crease, `None` a form that
@@ -277,6 +290,8 @@ impl Default for Spec {
             stones: None,
             mosaic: None,
             glass: None,
+            canvas: None,
+            picture: Default::default(),
             blend: None,
             carve: false,
             hedge: false,
@@ -334,6 +349,11 @@ pub struct Built {
     /// [`crate::glass::hue`]): to recolour it by, [`Built::recoloured`].
     /// `None` for every other build, which is built again for any change.
     pub tints: Option<std::sync::Arc<crate::glass::hue::Tints>>,
+    /// For a window drawn from a picture (`glass::TINTED`): each brick's own
+    /// colour, sRGB, in the order of `bricks`, `None` for a brick coloured by
+    /// its shade alone (the frame). Empty for every other form. A picture's
+    /// colours are as many as it has, more than a shade's byte can number.
+    pub colours: Vec<Option<[u8; 3]>>,
 }
 
 impl Built {
@@ -590,6 +610,9 @@ pub fn try_build(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
         let solid = bricks.iter().map(CellBrick::volume).sum();
         return Ok(Built { bricks, solid, grain: 1, ..Built::default() });
     }
+    // (a Canvas is laid by glass's layout of a flat face, as the Canvas's own glass: see `canvas::glazed`)
+    let glazed = crate::canvas::glazed(spec);
+    let spec = glazed.as_ref().unwrap_or(spec);
     let mut built = build_upright(spec, measured, threads)?;
     let turn = Turn::of(&spec.snapped());
     if !turn.is_none() {
@@ -908,7 +931,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     let (glazed, tinting) = glazed.map_or((None, None), |(built, tinting)| (Some(built), tinting));
     let mut built = match (glazed, quick) {
         (Some(glazed), _) => glazed,
-        (None, Some(bricks)) => Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new(), tints: None },
+        (None, Some(bricks)) => Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new(), tints: None, colours: Vec::new() },
         (None, None) => part(0.05, fitted, Stage::Fitting, || fit(&coarse, &solid, path, g, threads)),
     };
     // (a mesh with nothing to show at this size says so: an empty build of it looked like a file that had not opened)
@@ -1037,6 +1060,31 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     if !matches!(coarse.form, Form::Bricks | Form::Landscape) {
         let before = (by_report && !built.bricks.is_empty()).then(|| built.bricks.clone());
         // (a piece of furniture too: its lamps are found by place, `placed`)
+        // (a window drawn from a picture: its glass is joined a colour at a time as it is laid, and a shade is not
+        // its colour, so its bricks are set apart and only those coloured by their shade alone, the frame and an
+        // arch's legs added since its glass was laid, are joined here; see `glass::TINTED`)
+        let mut apart: Vec<(CellBrick, u8, Option<[u8; 3]>, u32)> = Vec::new();
+        if !built.colours.is_empty() {
+            built.colours.resize(built.bricks.len(), None);
+            let mut kept = 0;
+            for i in 0..built.bricks.len() {
+                let number = hued.as_ref().map_or(0, |(_, numbers)| numbers[i]);
+                if built.colours[i].is_some() {
+                    apart.push((built.bricks[i], built.shades[i], built.colours[i], number));
+                    continue;
+                }
+                (built.bricks[kept], built.shades[kept]) = (built.bricks[i], built.shades[i]);
+                if let Some((_, numbers)) = hued.as_mut() {
+                    numbers[kept] = number;
+                }
+                kept += 1;
+            }
+            built.bricks.truncate(kept);
+            built.shades.truncate(kept);
+            if let Some((_, numbers)) = hued.as_mut() {
+                numbers.truncate(kept);
+            }
+        }
         match hued.as_mut() {
             Some((_, numbers)) => {
                 let mut shaded: Vec<(u8, u32)> = built.shades.iter().copied().zip(numbers.iter().copied()).collect();
@@ -1044,6 +1092,17 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
                 (built.shades, *numbers) = shaded.into_iter().unzip();
             }
             None => _ = crate::fit_volume::join_alike(&mut built.bricks, &mut built.shades, coarse.max_ext, &mut built.seams),
+        }
+        if !built.colours.is_empty() {
+            built.colours = vec![None; built.bricks.len()];
+            for (brick, shade, colour, number) in apart {
+                built.bricks.push(brick);
+                built.shades.push(shade);
+                built.colours.push(colour);
+                if let Some((_, numbers)) = hued.as_mut() {
+                    numbers.push(number);
+                }
+            }
         }
         if let Some(mut before) = before {
             let mut after = built.bricks.clone();

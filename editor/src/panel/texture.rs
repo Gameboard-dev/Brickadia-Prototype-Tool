@@ -44,8 +44,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let (fill, ink) = if dark { (egui::Color32::from_rgba_unmultiplied(214, 150, 70, 26), egui::Color32::from_rgb(236, 184, 112)) } else { (egui::Color32::from_rgba_unmultiplied(190, 120, 40, 30), egui::Color32::from_rgb(138, 82, 20)) };
     egui::Frame::group(ui.style()).fill(fill).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        // (why the glass was set to what is built, where it could not be built as chosen, and what a stained form is drawn in: asked before the spec is borrowed)
-        let glass_note = state.glass_note().map(str::to_string);
+        // (why the glass or the Canvas was set to what is built, where it could not be built as chosen: asked before the spec is borrowed)
+        let glass_note = state.glass_note().or(state.canvas_note()).map(str::to_string);
         // Asked of the form as it is built, and not of `state.spec`, whose
         // form is never set: it is the arch every spec starts as, and the
         // form built is put in by `State::full_spec`. Asked of that arch, a
@@ -56,6 +56,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // editor's menu.
         let as_built = state.full_spec();
         let subject_used = brickloft_core::glass::subject_used(&as_built);
+        // (whether the form has a flat face for one of stained glass's pictures)
         let pictures = brickloft_core::glass::takes_pictures(&as_built);
         let pictures_room = brickloft_core::glass::picture_fits(&as_built);
         // (whether the glazed form is a band, a greenhouse or a curved wall, and how its coloured pieces are laid out now)
@@ -76,38 +77,43 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let styles = &brickloft_core::pattern::STYLES;
     // (past the styles, and for a maze or an arch alone)
     let hedge = styles.len() + 2;
-    // (the last, for the forms glass is laid on: see `brickloft_core::glass::suits`)
+    // (for the forms glass is laid on: see `brickloft_core::glass::suits`)
     let glassy = styles.len() + 3;
     let glazes = arch || state.form == Menu::Cube || ball || state.form == Menu::Circle || state.form == Menu::Spline;
+    // (the last, for the forms with a flat face for a picture: see `brickloft_core::canvas::offered`, which leaves out the sphere)
+    let canvased = styles.len() + 4;
+    let canvases = arch || state.form == Menu::Cube || state.form == Menu::Circle || state.form == Menu::Spline;
     let named = |choice: usize| match choice {
         0 => "none",
         1 => "stepping stones",
         n if n == hedge => "hedge",
         n if n == glassy => "glass",
+        n if n == canvased => "canvas",
         _ => styles[(choice - 2).min(styles.len() - 1)].name,
     };
-    // What of the list a form may have: a maze no stepping stones, no rug
-    // and no glass; a sphere none or glass; and nothing else a hedge, or
-    // glass but an arch or a cube.
+    // What of the list a form may have: a maze no stepping stones, no rug,
+    // no glass and no Canvas; a sphere none or glass; and nothing else a
+    // hedge, or glass but an arch or a cube, or a Canvas but a box, an
+    // arch, a circle or a spline.
     let offered = |choice: usize| {
         if walls {
-            choice != 1 && named(choice) != "rug" && choice != glassy
+            choice != 1 && named(choice) != "rug" && choice != glassy && choice != canvased
         } else if ball {
             choice == 0 || choice == glassy
         } else {
-            (choice != hedge || arch) && (choice != glassy || glazes)
+            (choice != hedge || arch) && (choice != glassy || glazes) && (choice != canvased || canvases)
         }
     };
     // the sets of colours a choice comes in, which for a maze have the floor and the way through among them
     let sets = |choice: usize| if walls { crate::paint::maze_palettes(named(choice)) } else { crate::paint::palettes(named(choice)) };
-    let before = if s.glass.is_some() && glazes { glassy } else if (walls && s.maze.hedge) || (arch && s.hedge) { hedge } else if s.stones.is_some() { 1 } else { s.mosaic.map_or(0, |laid| 2 + laid.style.min(styles.len() - 1)) };
+    let before = if s.canvas.is_some() && canvases { canvased } else if s.glass.is_some() && glazes { glassy } else if (walls && s.maze.hedge) || (arch && s.hedge) { hedge } else if s.stones.is_some() { 1 } else { s.mosaic.map_or(0, |laid| 2 + laid.style.min(styles.len() - 1)) };
     // (a maze given a rug or stones from outside has plain walls: see `brickloft_core::maze::walls::wrapped`)
     let before = if offered(before) { before } else { 0 };
     let mut choice = before;
     let about = if walls { help("maze_texture") } else { help("pattern") };
     helped(ui, about, |ui| {
         ComboBox::from_label(egui::RichText::new("Texture").strong().color(ink)).selected_text(named(choice)).show_ui(ui, |ui| {
-            let listed: Vec<usize> = (0..styles.len() + 4).filter(|n| offered(*n)).collect();
+            let listed: Vec<usize> = (0..styles.len() + 5).filter(|n| offered(*n)).collect();
             let names: Vec<&str> = listed.iter().map(|n| named(*n)).collect();
             for at in in_order(&names, 0) {
                 ui.selectable_value(&mut choice, listed[at], names[at]);
@@ -131,6 +137,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             1 => Texture::Stones,
             n if n == hedge => Texture::Hedge,
             n if n == glassy => Texture::Glass,
+            n if n == canvased => Texture::Canvas,
             n => Texture::Mosaic(n - 2),
         };
         state.set_texture(to);
@@ -217,36 +224,18 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             // for a picture. On a dome, a band or a ring it is coloured
             // pieces whatever is asked, so the line says so in its place.
             if pictures {
-                use brickloft_core::glass::{Family, FAMILIES};
                 let named = |subject: Subject| match subject {
                     Subject::Any => "Any (from the seed)",
                     Subject::Cathedral => "Cathedral",
-                    Subject::Floral => "Floral",
                     Subject::Geometric => "Geometric",
                     Subject::Grisaille => "Grisaille",
                     Subject::Rose => "Rose (the original flower)",
                 };
-                // Two families, clearly apart (the user, 2026-11-23): the
-                // family is read from the subject, and choosing another
-                // family starts it at its first subject.
-                let family = glass.subject.family();
-                let family_name = |f: Family| FAMILIES.iter().find(|w| w.0 == f).map_or("", |w| w.1);
-                let mut chosen = family;
-                helped(ui, G.subject.help, |ui| {
-                    ComboBox::from_label("Family").selected_text(family_name(family)).show_ui(ui, |ui| {
-                        for (f, name) in FAMILIES {
-                            ui.selectable_value(&mut chosen, f, name);
-                        }
-                    })
-                    .response
-                });
-                if chosen != family {
-                    glass.subject = chosen.first();
-                }
+                // (a picture from a prompt or a file is a Canvas made see-through, no longer a subject of glass: see `brickloft_core::canvas`)
                 helped(ui, G.subject.help, |ui| {
                     ComboBox::from_label(G.subject.label).selected_text(named(glass.subject)).show_ui(ui, |ui| {
-                        // (the family's own, in the order of `SUBJECTS`: Any first, the rest alphabetical)
-                        for (subject, _) in SUBJECTS.into_iter().filter(|(s, _)| s.family() == chosen) {
+                        // (in the order of `SUBJECTS`: Any first, the rest alphabetical)
+                        for (subject, _) in SUBJECTS {
                             ui.selectable_value(&mut glass.subject, subject, named(subject));
                         }
                     })
@@ -456,6 +445,10 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // (stained glass's sets, not plain glass's, for a stained form)
         let sets = if choice == glassy && kind_now == Some(brickloft_core::glass::Kind::Stained) { crate::paint::palettes("stained glass") } else { sets(choice) };
         state.paint.colours = sets[seed as usize % sets.len()].clone();
+    }
+    // (a Canvas: its picture's prompt, Generate and file, its Detail and Transparency; see `canvas`)
+    if choice == canvased {
+        canvas(ui, state);
     }
     });
 }

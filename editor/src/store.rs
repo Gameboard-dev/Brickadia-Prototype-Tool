@@ -152,6 +152,9 @@ pub fn forms_in(description: &str) -> Result<Vec<Placed>, String> {
 pub fn read_form(text: &str) -> Result<Spec, String> {
     let mut spec = parse_spec(text).map_err(|e| e.to_string())?;
     crate::import::attach(&mut spec);
+    // (a stained form's picture: its pixels read from the PNG the save keeps; the browser reads none, and draws it as coloured pieces)
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::image_file::attach(&mut spec);
     Ok(spec)
 }
 

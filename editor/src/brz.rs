@@ -678,10 +678,10 @@ pub fn read_file(path: &std::path::Path) -> Result<Vec<Placed>, String> {
     read(&bytes).map_err(|e| format!("{name} cannot be pasted: {e}"))
 }
 
-/// The kinds of file the editor takes, dropped or pasted: a prefab, or a
-/// mesh. Both are taken whichever form is being edited (see
-/// `State::take_file`).
-pub const TAKEN: [&str; 4] = ["brz", "glb", "obj", "ply"];
+/// The kinds of file the editor takes, dropped or pasted: a prefab, a
+/// mesh, or a picture for a Canvas. A prefab or a mesh is taken whichever form is being edited; a
+/// picture only by a Canvas, and any other form says how to make it one (see `State::take_file`).
+pub const TAKEN: [&str; 7] = ["brz", "glb", "obj", "ply", "png", "jpg", "jpeg"];
 
 /// The first file among the files on the clipboard that is one of [`TAKEN`].
 #[cfg(windows)]

@@ -12,6 +12,7 @@
 //!   pyramid; [`shapes`] is the microbrick shapes themselves
 //! - [`pattern`] lays a flat region as stepping stones or as a mosaic of coloured tiles
 //! - [`glass`] glazes a sphere, an arch, a box, a circle or a flat spline: panes of the game's glass in a frame, plain or stained
+//! - [`canvas`] lays a picture on a form's flat faces, cell by cell: the image to bricks converter
 //! - [`tree`] grows a tree, a bush or a flower as one solid of many parts
 //! - [`furniture`] lays out furniture board by board, with no fitting
 //! - [`grass`] lays out a lawn from the height of its ground, cell by cell, with no fitting
@@ -31,6 +32,7 @@
 
 pub mod blend;
 pub mod bricks;
+pub mod canvas;
 pub mod curves;
 pub mod fit_lathe;
 pub mod fit_planar;

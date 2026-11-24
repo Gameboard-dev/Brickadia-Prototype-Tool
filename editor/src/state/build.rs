@@ -232,6 +232,11 @@ impl State {
         if let Some(opening) = &self.opening {
             jobs.push(Job { name: format!("Opening {}", opening.file), began_ms: opening.began_ms, progress: opening.progress.clone(), cancel: Some(Cancel::Mesh) });
         }
+        // (a picture file for stained glass being read, a second or so for a large photograph: see `State::drop_picture`)
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(picturing) = &self.picturing {
+            jobs.push(Job { name: format!("Reading {}", picturing.file), began_ms: picturing.began_ms, progress: picturing.progress.clone(), cancel: None });
+        }
         #[cfg(not(target_arch = "wasm32"))]
         for chore in &self.chores {
             jobs.push(Job { name: chore.name.clone(), began_ms: chore.began_ms, progress: chore.progress.clone(), cancel: Some(chore.cancel) });
@@ -357,9 +362,10 @@ impl State {
     /// `panel::note_line`. One list, so that a note added is told to Claude
     /// as it is shown to the player, where each was added to `workspace` by
     /// hand and two (the studs' and the colours') never were.
-    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 12] = [
+    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 13] = [
         ("order_set_because", |s| s.fallback_note().map(str::to_string)),
         ("glass_set_because", |s| s.glass_note().map(str::to_string)),
+        ("canvas_set_because", |s| s.canvas_note().map(str::to_string)),
         ("depth_held_because", State::depth_note),
         ("river_set_because", |s| s.river_note().map(str::to_string)),
         ("shore_set_because", |s| s.shore_note().map(str::to_string)),
@@ -439,14 +445,30 @@ impl State {
         self.fallback.as_ref().filter(|(.., glass)| glass.as_ref() == Some(&key)).map(|(note, ..)| note.as_str())
     }
 
+    /// Why the form's Canvas was set to what is built, where its form has
+    /// no flat face for it (see `brickloft_core::canvas::settle`): a ring's
+    /// Fill ticked, or the Canvas taken off a band or a round tube. Kept as
+    /// a note of glass's is ([`State::glass_note`]), under a key of its own,
+    /// so that it goes once the form or its texture changes.
+    pub fn canvas_note(&self) -> Option<&str> {
+        let key = self.canvas_key();
+        self.fallback.as_ref().filter(|(.., said)| said.as_ref() == Some(&key)).map(|(note, ..)| note.as_str())
+    }
+
     /// What a note of glass's was said for: whatever sizes a form's face
     /// and whether it can be glazed (its points, its sizes, filled or a
-    /// tube), and its glass's kind and subject, written out. A few dozen
-    /// characters a frame, where measuring the face again would build the
-    /// form's outline.
+    /// tube), and its glass's kind and subject, and whether it is a Canvas,
+    /// written out. A few dozen characters a frame, where measuring the
+    /// face again would build the form's outline.
     pub fn glass_key(&self) -> String {
         let s = &self.spec;
-        format!("{:?} {:?} {} {} {:?} {} {} {} {:?} {:?}", s.form, s.points, s.radius, s.stretch, s.rise, s.thick, s.depth, s.fill as u8 + 2 * s.tube as u8, s.legs.is_some(), s.glass.map(|g| (g.kind, g.subject)))
+        format!("{:?} {:?} {} {} {:?} {} {} {} {:?} {:?} {}", s.form, s.points, s.radius, s.stretch, s.rise, s.thick, s.depth, s.fill as u8 + 2 * s.tube as u8, s.legs.is_some(), s.glass.map(|g| (g.kind, g.subject)), s.canvas.is_some())
+    }
+
+    /// What a note of the Canvas's was said for: as glass's
+    /// ([`State::glass_key`]), told apart from it.
+    fn canvas_key(&self) -> String {
+        format!("canvas {}", self.glass_key())
     }
 
     /// Set a pillar's order, or an arch's column, to the order it will be
@@ -455,7 +477,7 @@ impl State {
     /// is built, before it is.
     pub fn settle_orders(&mut self) {
         let mut full = self.full_spec();
-        let (glass, fill) = (full.glass, full.fill);
+        let (glass, fill, canvas) = (full.glass, full.fill, full.canvas);
         if let Some(note) = brickloft_core::spec::settle_orders(&mut full) {
             // (a plant's Ivy, unticked where none would be grown: its note is kept with what the plant was, see `State::ivy_note`)
             if full.form == Form::Tree && self.spec.tree.ivy && !full.tree.ivy {
@@ -466,20 +488,25 @@ impl State {
             self.spec.pillar = full.pillar;
             self.spec.furniture = full.furniture;
             self.spec.glass = full.glass;
-            // (a glazed ring's Fill, ticked: see `brickloft_core::glass::settle`)
+            // (a Canvas taken off a form with no flat face: see `brickloft_core::canvas::settle`)
+            self.spec.canvas = full.canvas;
+            // (a glazed ring's Fill, ticked, or a Canvas's: see `brickloft_core::glass::settle`)
             self.spec.fill = full.fill;
             // (the column, and a tube's plinth and impost, which it has none of: see `brickloft_core::spec::legs::settle`; not the ground, which the editor keeps)
             if let (Some(legs), Some(settled)) = (&mut self.spec.legs, full.legs) {
                 (legs.column, legs.impost, legs.plinth) = (settled.column, settled.impost, settled.plinth);
             }
             let (width, order) = self.order_and_width();
-            // (a note of glass's is kept with what it was said for: see `glass_note`)
-            let glassy = (full.glass != glass || full.fill != fill).then(|| self.glass_key());
-            // Its glass taken off (a spline that cannot be glazed), the form
-            // goes back to the plain colour, as one whose texture is taken
-            // off in the panel does, unless the colours are the player's own.
-            let glass_colours = ["glass", "stained glass"].iter().any(|t| crate::paint::palettes(t).iter().any(|set| self.paint.colours == *set));
-            if glass.is_some() && full.glass.is_none() && self.paint.mode == crate::paint::Mode::Pattern && glass_colours {
+            // (a note of glass's, or of the Canvas's, is kept with what it was said for: see `glass_note` and `canvas_note`)
+            let canvased = canvas.is_some() && full.glass == glass && (full.canvas != canvas || full.fill != fill);
+            let glassy = if canvased { Some(self.canvas_key()) } else { (full.glass != glass || full.fill != fill).then(|| self.glass_key()) };
+            // Its glass or Canvas taken off (a spline that cannot be glazed,
+            // a band given a Canvas), the form goes back to the plain colour,
+            // as one whose texture is taken off in the panel does, unless the
+            // colours are the player's own.
+            let glass_colours = ["glass", "stained glass", "canvas"].iter().any(|t| crate::paint::palettes(t).iter().any(|set| self.paint.colours == *set));
+            let taken_off = (glass.is_some() && full.glass.is_none()) || (canvas.is_some() && full.canvas.is_none());
+            if taken_off && self.paint.mode == crate::paint::Mode::Pattern && glass_colours {
                 self.paint = crate::paint::Paint::default();
             }
             self.fallback = Some((note, width, order, glassy));

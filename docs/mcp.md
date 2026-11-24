@@ -112,7 +112,7 @@ options and what a hidden editor cannot do.
 
 | Tool | What it does |
 |---|---|
-| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) why its ground is not as deep as dug (`depth_held_because`), and what a bound on its plants' bricks left out of its last randomize_lawn (`plants_held_because`); for the form being edited, how high an arch on legs stands above their floor (`pillar_height`), why it was built in bricks larger than a microbrick (`size_set_because`), and why a plant's ivy was unticked where it could not be grown (`ivy_set_because`); a plant still being built behind the window is `still_building`, with no bricks yet, and `forms_still_building` counts them. It waits for none of them. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span at its brick size. A form over it at single microbricks is built in larger bricks, and refused as too large only where even the coarsest size it may be built in is over. And `most_plant_bricks` is the panel's **Most plant bricks**, the most bricks `randomize_lawn` gives a landscape's plants; it is set in the panel only, as `most_cells_in_one_form` is. `rest_in_background` is the panel's **Rest in the background** (or `--rest-in-background`), and `frames_rested` counts the frames that drew nothing because of it ([features.md](features.md)). |
+| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) why its ground is not as deep as dug (`depth_held_because`), and what a bound on its plants' bricks left out of its last randomize_lawn (`plants_held_because`); for the form being edited, how high an arch on legs stands above their floor (`pillar_height`), why it was built in bricks larger than a microbrick (`size_set_because`), why a plant's ivy was unticked where it could not be grown (`ivy_set_because`), and a Canvas's settings, picture and generator job (`canvas_picture`, see [Canvas](#forms-and-their-settings)); a plant still being built behind the window is `still_building`, with no bricks yet, and `forms_still_building` counts them. It waits for none of them. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span at its brick size. A form over it at single microbricks is built in larger bricks, and refused as too large only where even the coarsest size it may be built in is over. And `most_plant_bricks` is the panel's **Most plant bricks**, the most bricks `randomize_lawn` gives a landscape's plants; it is set in the panel only, as `most_cells_in_one_form` is. `rest_in_background` is the panel's **Rest in the background** (or `--rest-in-background`), and `frames_rested` counts the frames that drew nothing because of it ([features.md](features.md)). |
 | `add_form` | Adds a form of a given kind with given settings, colour and position. The camera turns to face it. |
 | `update_form` | Changes one form's settings, colour or position. Only what is given changes, but for the colours that come with a change of form or texture (below). With `wait: false` the form being edited is built behind the window (see [Long work](#long-work)). |
 | `remove_form` | Takes a form out of the workspace. |
@@ -144,6 +144,8 @@ options and what a hidden editor cannot do.
 | `get_jobs` | Lists the long work under way: each job's name, stage, how far it has got, how long it has run, and the word `cancel_job` takes to stop it (see [Long work](#long-work)). |
 | `cancel_job` | Stops a job that `get_jobs` lists, leaving the workspace as it was before the job began. |
 | `save_world` | Saves what Copy to Clipboard would copy (the form being edited and any picked with it) as a Brickadia world, `<name>.brdb`, in the game's worlds folder, as **Save as World** does (see [Saving a world](#saving-a-world)). A world of that name already there is refused, naming it, unless `replace` is true. The world's lowest brick is set on the game's ground, and `z_offset` (microbricks) raises or sinks it from there. Returns the file's path, its bricks, its size and how far it was raised. |
+| `generate_canvas_picture` | Draws a picture for the Canvas being edited with the picture generator on this computer, from a prompt, and lays it on the Canvas. Returns at once; `get_workspace`'s `canvas_picture` tells how far the job has got. Refused on a form that is not a Canvas, or when the generator is not running (see [generator.md](generator.md)). |
+| `open_canvas_image` | Lays a PNG or JPG file on the Canvas being edited, as dropping it on the editor does. Refused on a form that is not a Canvas. |
 | `quit` | Closes a hidden editor once the answer has been sent (see [For automated testing](#for-automated-testing)). An editor with a window refuses. |
 
 The brick tools refuse a change whole, saying why, if it would overlap a
@@ -770,7 +772,7 @@ is the space between two rails.
 | `frame` | `blocks` if not given: `blocks`, the form's own microbricks, each cell whole frame or whole glass (a sphere is cubes alone, and an arch's curved faces and a circle's outline keep ramps and wedges), or `poles`, poles on grids at the bars' angles, designed and not yet built: set to `blocks`, and `glass_set_because` says why. |
 | `floor` | 1 or 0 (0 if not given): read for a glass box only: 1 makes its bottom face solid frame, to stand on; 0 glazes all six faces. |
 | `kind` | `plain` if not given: `plain`, all of the above, or `stained`: pieces of many colours with lead round each piece, in the same frame and outline as plain glass, cell for cell. |
-| `subject` | `any` if not given: abstract subjects, drawn by rule: `any`, the cathedral rose or coloured pieces as the seed chooses where there is room for a picture and coloured pieces where not; `cathedral`, a great rose window's tracery drawn by compass and rule, its structure chosen by the seed (8 to 24 spokes; a foiled, rosette or wheel medallion; wheel or petal lights with round, pointed, trefoil or twin heads; a second ring of lights or roundels; glass, roundels or trefoils in the spandrels; a rim of roundels touching, roundels on glass or an arcade, their foils of 3 to 6 lobes), any two seeds of a block of 16 differing in at least two of these; exactly symmetric, coloured by symmetry, its lead laid in ramps in front of the glass; more of it as the window grows; on a filled arch over lancets or alone as `window` says; `geometric`, coloured pieces laid out as `pattern` says; `grisaille`, white quarries with ornament leaded over them, laid out anew by each seed (borders of pearls and fillets, a central figure, lattices, scrolls of leaves, coloured bosses); `rose`, the original rose flower drawn by rule (petals about a gold middle, a band of medallions, in a tall window over a stem and leaves) in its own colours. Pictorial subjects, pictures of things: `floral`, a rose of compartments (in a tall window at the head over a stem and leaves), kept until generated pictures replace it. |
+| `subject` | `any` if not given: drawn by rule: `any`, the cathedral rose or coloured pieces as the seed chooses where there is room for a picture and coloured pieces where not; `cathedral`, a great rose window's tracery drawn by compass and rule, its structure chosen by the seed (8 to 24 spokes; a foiled, rosette or wheel medallion; wheel or petal lights with round, pointed, trefoil or twin heads; a second ring of lights or roundels; glass, roundels or trefoils in the spandrels; a rim of roundels touching, roundels on glass or an arcade, their foils of 3 to 6 lobes), any two seeds of a block of 16 differing in at least two of these; exactly symmetric, coloured by symmetry, its lead laid in ramps in front of the glass; more of it as the window grows; on a filled arch over lancets or alone as `window` says; `geometric`, coloured pieces laid out as `pattern` says; `grisaille`, white quarries with ornament leaded over them, laid out anew by each seed (borders of pearls and fillets, a central figure, lattices, scrolls of leaves, coloured bosses); `rose`, the original rose flower drawn by rule (petals about a gold middle, a band of medallions, in a tall window over a stem and leaves) in its own colours; a picture of your own is the `canvas` setting, not a subject. |
 | `piece` | 4 to 32 (8 if not given): about how large a piece of stained glass is, in microbricks. |
 | `lead` | 1 to 3 (1 if not given): how wide the lead is (across a greenhouse's curve at least 2). |
 | `colours` | 2 to 8 (6 if not given): how many of the stained colours coloured pieces are drawn from (a picture colours its parts by what they are). |
@@ -798,13 +800,9 @@ colour (there the first five values still lay the frame, and `piece`,
 `lead` and `border` are not read). A picture asked for where none can be
 drawn is set to `geometric`, and the workspace says what was built and
 why as `glass_set_because`; it tells the subject drawn as
-`glass_subject_used`. A `floral` rose is laid out as its `rose` preset,
-with as many rings and spokes as the window has room for (each
-compartment 6 round its inner edge): the workspace tells each ring's
-spokes as built, inside out, as `glass_rose_spokes`, and where that is
-fewer than the preset's, `detail_held_because` says so and from what
-size across it has them all (a `grisaille` on a small round window, that
-it has no room for its scroll). A `cathedral` rose too large for its window
+`glass_subject_used`. A `grisaille` on a small round window has no
+room for its scroll, and `detail_held_because` says so and from what
+size across it has it. A `cathedral` rose too large for its window
 says so in plain words with the control to set and its value, the radius
 worked out by measuring the window as the rose is planned: on a round
 window 101 across with `seed` 1, "This window is too small for the whole cathedral rose,
@@ -881,13 +879,64 @@ and purlins 2:
 }
 ```
 
+`canvas` lays a picture on a form's flat faces in bricks, a cell a
+microbrick, each cell the mean colour of the picture it covers (see
+[features.md](features.md#canvas)): a cube's largest face through its
+shortest length, or each face of a box thick enough to be hollow; a
+filled arch; a circle; or a spline's filled outline lying flat in one
+plane. Any other form, a sphere among them, takes no notice of it.
+`none`, the default, lays no picture. The picture is laid in a frame a
+microbrick wide, through the form's depth held to 3 microbricks, and a
+Canvas takes the place of `glass`, `mosaic`, `stones` and `hedge`. A ring (a circle
+not filled) has its `fill` set to true; an unfilled arch or spline, a
+round tube or a hedge has its `canvas` set to `none`, the picture kept
+with the form; the workspace says which, and what to set, as
+`canvas_set_because`.
+
+<!-- rows of canvas -->
+| Value | Meaning |
+|---|---|
+| `detail` | 0 to 20 (16 if not given): how finely the picture's colours are kept: at 20 every cell keeps its own colour (the mean of the picture it covers), and each step down joins neighbouring cells whose colours are a hundredth further apart (in Oklab, a measure of how different two colours look) into one piece of their mean colour, up to 0.2 apart at 0. |
+| `transparency` | 0 to 10 (0 if not given): how see-through the picture is: 0 opaque (plain bricks in the picture's colours), 1 to 10 the game's glass from barely see-through to wholly clear; the frame stays opaque, and changing Transparency builds nothing. |
+<!-- end of rows -->
+
+The picture is given by `generate_canvas_picture`, from a prompt, or by
+`open_canvas_image`, from a PNG or JPG file, and is saved with the form.
+With none yet the face is one off-white colour. For the form being
+edited, `canvas_picture` in `get_workspace` tells its `detail` and
+`transparency`, its `prompt` and `seed`, its `picture` (its pixels, the
+face it was made for, and for a generated one the prompt and seed it was
+made from), what a generated picture `needs` at the face's size
+(`nothing`, `extend` or `simpler`), `keeps_all_shapes_from`, the size
+across from which the face keeps all the picture's shapes, and
+`coarser_because`, the note with the size to set when the face is
+smaller: "This face is 41 across; the picture keeps all its shapes from
+107 across, so finer shapes and lines merge. Set Radius to 53 or more
+for the full picture." A Canvas comes in its frame's colour and its
+face's (mode `pattern`); each brick of a picture is its own colour from
+the picture, and `transparency` sets how see-through those bricks are,
+on screen and in the file written for the game; changing it builds
+nothing.
+
+For example, this call adds a circle of radius 40 standing upright,
+facing Y, as a Canvas half see-through:
+
+```json
+{
+  "name": "add_form",
+  "arguments": {
+    "settings": { "form": "circle", "points": [[0.5, 0.5, 40.5]], "radius": 40, "depth": 3, "fill": true, "plane": 1, "canvas": [16, 5] }
+  }
+}
+```
+
 A pattern shows its colours only in the mode `pattern`. A form added with
 a pattern and no `colour` comes in that pattern's own colours, as it does
 from the panel, and so does a form given one by `update_form`. The
 colours a form takes on becoming another form or being given another
 texture are decided in one place for the panel and both tools
 (`state::own_paint`): a plant, furniture, a maze or a mesh in its own;
-glass (plain or stained, each its own), a hedge, stones or a mosaic in the texture's; and a form that stops being
+glass (plain or stained, each its own), a Canvas, a hedge, stones or a mosaic in the texture's; and a form that stops being
 one of these, still in their colours, in the plain colour. A paint takes up to 32 colours; a pattern has eight numbered parts at most (a hedge maze sixteen, with its footpath's) and shares them among the colours given.
 
 A maze is the form `maze`, and its own settings are one line of text,

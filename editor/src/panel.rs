@@ -5,6 +5,7 @@ use crate::state::{Cut, Lock, Menu, State, Texture, ARCHES, SPLINES};
 use three_d::egui::{self, Color32, ComboBox, Slider, Ui};
 
 mod arch;
+mod canvas;
 mod furniture;
 mod landscape;
 mod maze;
@@ -15,6 +16,7 @@ mod texture;
 #[cfg(not(target_arch = "wasm32"))]
 mod world;
 use arch::arch_legs;
+use canvas::canvas;
 use furniture::furniture;
 use landscape::landscape;
 use maze::maze;

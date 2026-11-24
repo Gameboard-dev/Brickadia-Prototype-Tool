@@ -793,7 +793,8 @@ pattern at most. A cube made short one way gives a rectangular floor or
 wall, a filled circle a round one, and a curved band a path. How each
 pattern is made, and why that way, is in [algorithm.md](algorithm.md),
 sections 7.8 and 7.9. A sphere, an arch, a cube and a circle can also be
-glazed: see [Glass](#glass).
+glazed: see [Glass](#glass). A cube, an arch, a circle and a spline can
+have a picture laid on their flat faces: see [Canvas](#canvas).
 
 | Texture | What it lays |
 |---|---|
@@ -1105,13 +1106,12 @@ the colours are your own. How stained glass is laid is in
 | a ring | a grid of quarries cut by the ring, coloured as their own mirror image |
 | a sphere or a dome | the plain geodesic frame and panes, each pane one colour |
 
-The subjects are of two families. **Abstract** subjects are drawn by
-rule: **Cathedral**, a great rose window's tracery; **Grisaille**, white
-quarries with ornament leaded over them; **Geometric**, coloured pieces,
-random or striped; and **Rose**, the original rose flower (see below).
-**Pictorial** subjects are pictures of things: for now **Floral**, a rose
-of compartments (in a tall window at the head over a stem and leaves),
-which generated pictures are to replace. A picture's parts are coloured
+The subjects are drawn by rule: **Cathedral**, a great rose window's
+tracery; **Grisaille**, white quarries with ornament leaded over them;
+**Geometric**, coloured pieces, random or striped; and **Rose**, the
+original rose flower (see below). A picture of a thing, from a prompt or
+a file, is laid by the [Canvas](#canvas) instead, on any of these forms'
+flat faces: a Canvas made see-through is a picture in glass. A picture's parts are coloured
 in the shares of real windows and cut into pieces as real glass is: pieces
 about the **Piece size**, twice as long as wide, lying along the drawing,
 with lead along every edge between two pieces, so that every change of
@@ -1164,12 +1164,9 @@ that stands proud of the glass past the first, and each slice out from
 the glass holding less of it, as a moulded arch's orders step back to
 the glass. At the usual thickness of 3 it builds as before.
 
-Floral's rose has more rings and spokes as the window grows: each
-compartment needs 6 microbricks round its inner edge, so a smaller window
-has its spokes halved or two rings joined, and a line under the Subject
-says what it has and from what size across it has them all. A grisaille
-on a round window under about 54 across has no room for its scroll, and
-the line says so.
+A grisaille on a round window under about 54 across has no room for its
+scroll, and a line under the Subject says so and from what size across
+it has it.
 
 **Rose** is the rose window as it was first drawn: a flower of petals
 about a gold middle on clear glass, a band of ruby and gold medallions
@@ -1180,8 +1177,7 @@ shape. It is in its own colours, so Colours doesn't change it.
 | Setting | What it does |
 |---|---|
 | **Kind** | **Plain** or **Stained Glass** |
-| **Family** | **Abstract** (drawn by rule) or **Pictorial** (pictures of things); choosing one starts its Subject at its first. Shown with the Subject. |
-| **Subject** | Abstract: **Any** (the usual: Cathedral or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Cathedral**, **Geometric** (coloured pieces), **Grisaille** or **Rose** (the original rose flower). Pictorial: **Floral**. Shown only on a form with a flat face for a picture. |
+| **Subject** | **Any** (the usual: Cathedral or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Cathedral**, **Geometric** (coloured pieces), **Grisaille** or **Rose** (the original rose flower). Shown only on a form with a flat face for a picture. |
 | **Window type** | for Cathedral on a filled arch: **Rose over lancets** (the usual) or **Rose alone** |
 | **Lower arches' height** | for Rose over lancets on a tall arch: how high the two arches under the rose stand, 0 to 100%. 100: they spring where the main arch does and the rose is as small as that leaves it; lower pushes them down and gives the rose more room and detail; 0: the rose is as wide as the arch (in a short window the lancets are then cut at the sill). 60, the usual, is the window as it was before the setting. |
 | **Pattern** | under Geometric: **Random** or **Striped** (see below) |
@@ -1231,6 +1227,92 @@ was built and why: a face under 24 microbricks across, or a form with no
 flat face for a picture (a dome, a band, a ring). The line stays until
 the form's size or the Subject changes. MCP tells the same as
 `glass_set_because`, and the subject drawn as `glass_subject_used`.
+
+### Canvas
+
+**Canvas**, in the **Texture** list, lays a picture on a form's flat
+faces in bricks, one microbrick a cell. It turns any picture into bricks,
+so it is a texture of its own rather than a kind of glass: the user,
+2026-11-23, "It is an image to bricks converter, so it belongs in a
+different place". It is offered on the four forms that can have a flat
+face, the Arch, Cube, Circle and Spline, and on no other.
+
+| The form | Where the picture goes |
+|---|---|
+| a cube | its largest face, through its shortest length; a box thick enough to be hollow has the picture on each of its six faces |
+| a filled arch | the arch's face, inside its band |
+| a circle | the circle's face, inside its rim |
+| a spline's filled outline | the outline's face, the spline lying flat in one plane |
+
+Choosing Canvas on an arch, a circle or a spline ticks **Fill**, since
+an unfilled one has no face, and raises **Depth** to 3; on a cube it
+raises **Thickness** to 3. Both go back when another texture is chosen.
+A frame a microbrick wide runs round each face. The Canvas is at least 3
+microbricks deep so that the face has a layer of cells in front of it:
+where an edge in the picture slopes, it is cut on the slant with a ramp
+in each of the two layers (see below).
+
+The picture comes from the generator on this computer, from what you
+type in **Prompt** (see [generator.md](generator.md)), or from a PNG or
+JPG file dropped or pasted on the editor. Either is saved with the form,
+so a saved Canvas opens without the generator. Until there is a picture
+the face is one off-white colour, as a primed canvas is. Taking the
+Canvas off keeps the picture with the form, and choosing Canvas again
+brings it back.
+
+The picture becomes bricks cell by cell. It covers the face from its
+middle, keeping its proportions, and each microbrick of the face takes
+the mean colour of the part of the picture it covers, so the face has as
+many colours as the picture. Nothing is cut out of the picture: use a
+picture of what the face should show alone, flat and seen from in
+front. Neighbouring cells of near colours are joined into larger bricks
+of one colour, and where an edge of the picture runs at a slope, a run
+of cells along it is cut on the slant as two ramps, one colour each
+side, instead of a staircase of cubes. How the cells, pieces and ramps
+are made is in [algorithm.md](algorithm.md), section 7.14, "The Canvas: a face drawn from a picture".
+
+| Setting | What it does |
+|---|---|
+| **Prompt**, **Preset**, **Seed**, **Generate** | what the picture shows, a list of ready prompts, which of the generator's pictures, and the button that asks for one, with a bar while it is drawn and **Cancel** to stop it |
+| **Detail** | 0 to 20, 16 at first: how finely the picture's colours are kept. At 20 every microbrick keeps its own colour; each step down joins neighbouring cells whose colours are a little further apart into one piece of their mean colour. Lower Detail gives fewer, larger bricks. Shown once there is a picture. |
+| **Transparency** | 0 to 10, 0 at first: how see-through the picture is. At 0 its bricks are plain bricks in the picture's colours; from 1 to 10 they are the game's glass, from barely see-through to wholly clear. The frame stays solid. |
+
+The user asked that "the transparency of the canvas can then be adjusted
+from opaque to fully transparent". A change of **Transparency** changes
+no brick, only the colour each brick is drawn and written in, so nothing
+is built again, and one Ctrl + Z puts it back the same way. A change of
+**Detail** changes the pieces, so the Canvas is built again.
+
+A large face keeps more of a picture than a small one, since each cell
+covers less of it. A picture with fine lines needs a larger face than a
+bold one to keep all its shapes. Once a Canvas has both a picture and a
+face, the editor measures the least size across at which the face keeps
+them all, in a second or less, behind the window. A smaller face is still built from the
+picture, at its own coarser resolution, and a line under the controls
+says so in three parts: "This face is 41 across; the picture keeps all
+its shapes from 107 across, so finer shapes and lines merge. Set Radius
+to 53 or more for the full picture." MCP gives the same as
+`canvas_picture`'s `keeps_all_shapes_from` and `coarser_because`.
+
+A dropped picture is read behind the window, with a bar named "Reading"
+and the file's name, and then the Canvas is built with its own bar: a
+photograph of 3000 by 3000 pixels takes about a second to read, decode
+and measure, and the window does not freeze meanwhile. A picture is kept
+at 640 pixels along its longer side, enough for three pixels a
+microbrick on a face 200 across.
+
+A change that leaves a Canvas with no flat face is not built as asked:
+the editor sets the form to what it can build, and a line under the
+Texture list says why, what it means and what to set. Unticking Fill on
+a circle with a Canvas ticks it again: "A ring has no flat face for a
+Canvas: the picture is laid on a filled circle. Fill is ticked; for a
+ring, set Texture to none first." An arch or a spline made unfilled, or
+a round tube, has its Texture set to none, with the picture kept for
+when Canvas is chosen again. MCP tells the same as `canvas_set_because`.
+
+A Canvas comes in two colours: its frame's, a dark walnut at first, and
+its face's, which a picture's bricks replace with their own. With a
+picture, the face's colour is the picture's mean.
 
 ## Plants
 

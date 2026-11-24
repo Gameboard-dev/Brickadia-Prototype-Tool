@@ -76,11 +76,11 @@
 use crate::fit_volume::{drop_spikes, merge, patterns, stretch_ramps, K};
 use crate::par::Threads;
 use crate::sdf::{Fill, Region, Stroke};
-use crate::shapes::{least_unshared, CUBE};
+use crate::shapes::{least_unshared, CellBrick, CUBE};
 use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
 pub use cathedral::{Window, WINDOWS};
-pub use stained::{Direction, Family, Kind, Pattern, Subject, DIRECTIONS, FAMILIES, KINDS, PATTERNS, PICTURE_FROM, SUBJECTS};
+pub use stained::{Direction, Kind, Pattern, Subject, DIRECTIONS, KINDS, PATTERNS, PICTURE_FROM, SUBJECTS};
 
 mod settings;
 pub use settings::{Glass, GlassTable};
@@ -165,6 +165,11 @@ const MOST_FACE_CELLS: usize = 81;
 /// the frame is the ground, the first colour, and the glass the second.
 pub const FRAME: u8 = 0;
 pub const PANE: u8 = 1;
+/// The colour number of a Canvas's picture, laid as a stained face (see
+/// [`crate::canvas`]): each brick of it is its own colour
+/// (`spec::Built::colours`), and how clear it is is the Canvas's
+/// Transparency, given where it is coloured (`canvas::alpha`).
+pub const TINTED: u8 = 1;
 
 impl Glass {
     /// Whether the glass is stained.
@@ -449,11 +454,11 @@ fn lay(spec: &Spec, solid: &Solid, threads: Threads) -> Option<Laid> {
     match (spec.form, solid) {
         (Form::Sphere, _) => sphere(spec, glass, threads),
         (Form::Arch(_) | Form::Spline | Form::Bezier, Solid::Flat { region: region @ (Region::Stroke(stroke) | Region::Legs { band: stroke, .. }), axis, min, max, w0, depth }) => arch(spec, glass, region, stroke, *axis, flat(min, max, w0, depth)),
-        (Form::Arch(_), Solid::Flat { region: Region::Both(stroke, fill), axis, min, max, w0, depth }) => window(spec, glass, stroke, fill, *axis, flat(min, max, w0, depth), face, crate::spec::window_opening(spec)),
-        (Form::Spline | Form::Bezier, Solid::Flat { region: Region::Fill(fill), axis, min, max, w0, depth }) => outline(spec, glass, fill, *axis, flat(min, max, w0, depth), face),
+        (Form::Arch(_), Solid::Flat { region: Region::Both(stroke, fill), axis, min, max, w0, depth }) => window(spec, glass, stroke, fill, *axis, flat(min, max, w0, depth), face, crate::spec::window_opening(spec), threads),
+        (Form::Spline | Form::Bezier, Solid::Flat { region: Region::Fill(fill), axis, min, max, w0, depth }) => outline(spec, glass, fill, *axis, flat(min, max, w0, depth), face, threads),
         (Form::Circle, Solid::Flat { min, max, w0, depth, .. }) if crate::rotunda::round_house(spec) => round_house(spec, glass, flat(min, max, w0, depth), threads),
-        (Form::Circle, Solid::Flat { region, axis, min, max, w0, depth }) => circle(spec, glass, region, *axis, flat(min, max, w0, depth), face),
-        (Form::Cube, _) if spec.pulls.is_empty() => cube(spec, glass),
+        (Form::Circle, Solid::Flat { region, axis, min, max, w0, depth }) => circle(spec, glass, region, *axis, flat(min, max, w0, depth), face, threads),
+        (Form::Cube, _) if spec.pulls.is_empty() => cube(spec, glass, threads),
         _ => None,
     }
 }
@@ -462,11 +467,43 @@ fn lay(spec: &Spec, solid: &Solid, threads: Threads) -> Option<Laid> {
 /// or coloured pieces; `None` for plain glass. Chosen from the form alone,
 /// by [`subject_for`], so that the panel's [`settle`] and the build agree;
 /// with how many microbricks across the face is (0 where it has no flat
-/// face), which a rose's rings are chosen by.
+/// face), which a rose's rings are chosen by. A Canvas's face is drawn
+/// from its picture at any size (see [`crate::canvas`]), and its subject
+/// is not asked.
 fn face(spec: &Spec, solid: &Solid) -> Option<(Subject, i32)> {
     let glass = spec.glass.filter(Glass::stained)?;
     let across = across(spec, Some(solid));
+    if spec.canvas.is_some() {
+        return across.map(|a| (Subject::Geometric, a));
+    }
     Some((subject_for(glass, across), across.unwrap_or(0)))
+}
+
+/// The box of a glazed form's flat face, in cells across and up, as a
+/// Canvas's picture is laid on it (see `canvas::picture::view`); `None`
+/// where it has no flat face. A round window's and an arched window's are
+/// the box of their outline less the cell of room `spec::planar` leaves on
+/// each side; a box's, its face with the most room (one window: the face
+/// across its shortest length), inside its walls.
+pub fn face_box(spec: &Spec) -> Option<[i32; 2]> {
+    match spec.form {
+        Form::Cube => {
+            let spec = spec.snapped();
+            let middle = *spec.points.first()?;
+            let len = crate::spec::cube_sides(&spec, middle).map(|(lo, hi)| (hi - lo) as i32);
+            let room = has_room(&spec, len);
+            let opening = if room { len.map(|l| l - 2 * box_wall(&spec)) } else { len };
+            let through = if room { (0..3).max_by_key(|&k| opening[(k + 1) % 3].min(opening[(k + 2) % 3]))? } else { (0..3).rev().min_by_key(|&k| len[k]).unwrap_or(2) };
+            let (a, b) = crate::spec::plane_axes(through);
+            Some([opening[a], opening[b]])
+        }
+        Form::Circle if crate::rotunda::round_house(spec) => None,
+        Form::Circle | Form::Arch(_) | Form::Spline | Form::Bezier if spec.fill && !spec.tube && !spec.hedged() => match crate::spec::solid_of(&spec.snapped()).ok()? {
+            Solid::Flat { region: Region::Fill(_) | Region::Both(..), min, max, .. } => Some([max[0] - min[0] - 2, max[1] - min[1] - 2]),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The subject a stained form is drawn in, from what is asked and how many
@@ -494,7 +531,7 @@ fn subject_for(glass: Glass, across: Option<i32>) -> Subject {
 /// face's opening inside its walls, the most a face of it has room for.
 ///
 /// `solid` is the form's, where the caller has it, and is made otherwise.
-fn across(spec: &Spec, solid: Option<&Solid>) -> Option<i32> {
+pub(crate) fn across(spec: &Spec, solid: Option<&Solid>) -> Option<i32> {
     match spec.form {
         Form::Cube => {
             let spec = spec.snapped();
@@ -595,19 +632,10 @@ fn outline_of(spec: &Spec) -> stained::Outline {
     }
 }
 
-/// The rose a Floral stained form is built with, at its size: its layout
-/// (see [`rose::layout`]); `None` where no rose is drawn. On a box, the
-/// largest face's.
-pub fn rose_used(spec: &Spec) -> Option<rose::Layout> {
-    let glass = spec.glass?.clamped();
-    let size = across(spec, None)?;
-    (subject_used(spec)? == Subject::Floral).then(|| rose::layout(stained::rose_reach(outline_of(spec), size, glass.lead, glass.border)))
-}
-
 /// What a stained form's picture leaves out at its size, and from what
-/// size it has it all; `None` where it is drawn whole. A rose has fewer
-/// rings and spokes than its preset on a smaller window (see [`rose`]), and
-/// a grisaille no scroll of foliage on a small round window (see
+/// size it has it all; `None` where it is drawn whole. A cathedral rose
+/// leaves out its smallest details on a smaller window (see
+/// [`cathedral`]), and a grisaille no scroll of foliage on a small round window (see
 /// [`grisaille`]): not a fallback, since what was chosen is built as far as
 /// the window has room, but said all the same, as the user asked of
 /// "simpler layouts" below the smallest sizes (2026-11-20).
@@ -633,15 +661,7 @@ pub fn detail_note(spec: &Spec) -> Option<String> {
         let from = (size..size + 4000).find(|&s| grisaille::has_scroll(outline, s, glass.lead, glass.piece))?;
         return Some(format!("The grisaille has no room for its scroll of foliage here, only its quarries, its boss and its fillet: {face} {size} microbricks across. It has its scroll from {from} across."));
     }
-    let laid = rose_used(spec)?;
-    let full = rose::full_from();
-    let measured = rose::SPOKES;
-    if laid.spokes() == measured {
-        return None;
-    }
-    let list = |v: &[u32]| v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
-    let whole = (size..size + 4000).find(|&s| stained::rose_reach(outline, s, glass.lead, glass.border) >= full as f64).unwrap_or(size);
-    Some(format!("The Floral rose has rings of {} compartments here, where it was measured with {}: {face} {size} microbricks across, and a compartment needs {} round its inner edge. It has them all from {whole} across.", list(&laid.spokes()), list(&measured), rose::LEAST_ARC))
+    None
 }
 
 /// What a cathedral rose leaves out at the size `s` across its window,
@@ -712,7 +732,7 @@ pub fn detail_more(spec: &Spec) -> Option<String> {
 /// value is found by measuring the face at it with [`across`], the measure
 /// the note was decided on, so that the value given does take the note
 /// away. `None` where the form cannot be built that large.
-fn grown_to(spec: &Spec, from: i32, ok: impl Fn(i32) -> bool) -> Option<String> {
+pub(crate) fn grown_to(spec: &Spec, from: i32, ok: impl Fn(i32) -> bool) -> Option<String> {
     let most = crate::spec::MAX_SPAN / 2.0;
     match spec.form {
         Form::Circle => {
@@ -1036,6 +1056,13 @@ struct Laid {
     part: Vec<u8>,
     /// the samples of every cell fitted with sloped shapes where the surface crosses it, by index, in order
     sampled: Vec<(usize, u64)>,
+    /// for a face drawn from a picture (see `forms::Tinted`): each cell's tone
+    /// (`forms::NO_TONE` for none; empty for a form with none), each
+    /// tone's colour, and the ramps its slants are laid as, each with its
+    /// tone, laid apart from the cells
+    tone: Vec<u32>,
+    tints: Vec<[u8; 3]>,
+    made: Vec<(CellBrick, u32)>,
     inside: u64,
     wrong: u64,
     /// each cell's hue, by its number in `hues`: what a stained form's
@@ -1049,7 +1076,7 @@ impl Laid {
     /// `None` for a box of more than `most` cells ([`Spec::most_cells`]).
     fn new(min: [i32; 3], n: [usize; 3], most: i64) -> Option<Laid> {
         let cells = n[0].checked_mul(n[1])?.checked_mul(n[2])?;
-        (cells as i64 <= most).then(|| Laid { min, n, shape: vec![0; cells], part: vec![FRAME; cells], sampled: Vec::new(), inside: 0, wrong: 0, hue: Vec::new(), hues: hue::Hues::default() })
+        (cells as i64 <= most).then(|| Laid { min, n, shape: vec![0; cells], part: vec![FRAME; cells], sampled: Vec::new(), tone: Vec::new(), tints: Vec::new(), made: Vec::new(), inside: 0, wrong: 0, hue: Vec::new(), hues: hue::Hues::default() })
     }
 
     fn index(&self, at: [usize; 3]) -> usize {
@@ -1110,27 +1137,41 @@ impl Laid {
         let mut wrong = self.wrong as i64;
         let mut bricks = Vec::new();
         let mut shades = Vec::new();
+        // (each brick's own colour, for glass drawn from a picture: see `TINTED`)
+        let tinted = !self.tone.is_empty();
+        let mut tints: Vec<Option<[u8; 3]>> = Vec::new();
         if sloped {
             wrong += drop_spikes(&mut self.shape, &self.sampled, n);
             let (stretched, saved) = stretch_ramps(&mut self.shape, &self.sampled, n, max_ext, threads);
             wrong -= saved as i64;
             for brick in stretched {
-                let middle = [0, 1, 2].map(|k| brick.min[k] as usize + brick.ext[k] as usize / 2);
-                shades.push(self.part[self.index(middle)]);
+                let middle = self.index([0, 1, 2].map(|k| brick.min[k] as usize + brick.ext[k] as usize / 2));
+                shades.push(self.part[middle]);
+                if tinted {
+                    tints.push(self.tints.get(self.tone[middle] as usize).copied());
+                }
                 bricks.push(brick);
             }
         }
+        // (a picture's glass, a tone at a time: see `lay_tones`)
+        let toned: Vec<bool> = if tinted { self.tone.iter().zip(&self.part).map(|(&t, &p)| t != forms::NO_TONE && p == TINTED).collect() } else { Vec::new() };
         let tinting = hue::Tinting::of(self.min, n, std::mem::take(&mut self.hue), std::mem::take(&mut self.hues), &self.shape, &self.part);
         // (the parts there are, in order: the frame first, as before)
         let mut present = [false; 256];
-        for (&mask, &part) in self.shape.iter().zip(&self.part) {
-            present[part as usize] |= mask != 0;
+        for (k, (&mask, &part)) in self.shape.iter().zip(&self.part).enumerate() {
+            present[part as usize] |= mask != 0 && !toned.get(k).copied().unwrap_or(false);
         }
         for shade in (0..=255u8).filter(|p| present[*p as usize] || *p == FRAME || *p == PANE) {
-            let cells: Vec<u8> = self.shape.iter().zip(&self.part).map(|(&mask, &part)| if part == shade { mask } else { 0 }).collect();
+            let cells: Vec<u8> = self.shape.iter().zip(&self.part).enumerate().map(|(k, (&mask, &part))| if part == shade && !toned.get(k).copied().unwrap_or(false) { mask } else { 0 }).collect();
             let joined = merge(cells, n, max_ext);
             shades.resize(shades.len() + joined.len(), shade);
+            if tinted {
+                tints.resize(tints.len() + joined.len(), None);
+            }
             bricks.extend(joined);
+        }
+        if tinted {
+            self.lay_tones(&toned, max_ext, &mut bricks, &mut shades, &mut tints);
         }
         for b in &mut bricks {
             for k in 0..3 {
@@ -1138,7 +1179,74 @@ impl Laid {
             }
         }
         let per_cell = (K * K * K) as f64;
-        (Built { seams: Vec::new(), bricks, solid: self.inside as f64 / per_cell, error: wrong.max(0) as f64 / per_cell, path: Vec::new(), grain: 1, unmeasured: false, shades, tints: None }, tinting)
+        (Built { seams: Vec::new(), bricks, solid: self.inside as f64 / per_cell, error: wrong.max(0) as f64 / per_cell, path: Vec::new(), grain: 1, unmeasured: false, shades, tints: None, colours: tints }, tinting)
+    }
+
+    /// The cells of a picture's glass (`toned`) and its slants' ramps
+    /// (`made`) as bricks, each tone apart: the cells of one tone joined
+    /// into the fewest boxes that keep them exactly (`merge`, over the box
+    /// of that tone's cells alone, so that a face of ten thousand tones is
+    /// not ten thousand passes over the whole), and with its ramps joined
+    /// where they run on (`fit_volume::join_alike`, the ramps of one slope
+    /// and the cubes under them one long ramp). Each brick is
+    /// [`TINTED`], its colour its tone's.
+    fn lay_tones(&self, toned: &[bool], max_ext: usize, bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, tints: &mut Vec<Option<[u8; 3]>>) {
+        let tones = self.tints.len();
+        // (the cells of each tone, by a counting sort)
+        let mut start = vec![0usize; tones + 1];
+        for (k, &t) in self.tone.iter().enumerate() {
+            if toned[k] && self.shape[k] != 0 {
+                start[t as usize + 1] += 1;
+            }
+        }
+        for t in 0..tones {
+            start[t + 1] += start[t];
+        }
+        let mut at = start.clone();
+        let mut cells = vec![0usize; start[tones]];
+        for (k, &t) in self.tone.iter().enumerate() {
+            if toned[k] && self.shape[k] != 0 {
+                cells[at[t as usize]] = k;
+                at[t as usize] += 1;
+            }
+        }
+        let mut made: Vec<Vec<CellBrick>> = vec![Vec::new(); tones];
+        for (brick, tone) in &self.made {
+            made[*tone as usize].push(*brick);
+        }
+        let place = |k: usize| [k % self.n[0], k / self.n[0] % self.n[1], k / (self.n[0] * self.n[1])];
+        for t in 0..tones {
+            let own = &cells[start[t]..start[t + 1]];
+            let mut laid: Vec<CellBrick> = Vec::new();
+            if !own.is_empty() {
+                let (mut lo, mut hi) = ([usize::MAX; 3], [0usize; 3]);
+                for &k in own {
+                    let p = place(k);
+                    for a in 0..3 {
+                        (lo[a], hi[a]) = (lo[a].min(p[a]), hi[a].max(p[a] + 1));
+                    }
+                }
+                let size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+                let mut sub = vec![0u8; size[0] * size[1] * size[2]];
+                for &k in own {
+                    let p = place(k);
+                    sub[(p[0] - lo[0]) + size[0] * ((p[1] - lo[1]) + size[1] * (p[2] - lo[2]))] = self.shape[k];
+                }
+                for mut b in merge(sub, size, max_ext) {
+                    for a in 0..3 {
+                        b.min[a] += lo[a] as i32;
+                    }
+                    laid.push(b);
+                }
+            }
+            if !made[t].is_empty() {
+                laid.extend(&made[t]);
+                crate::fit_volume::join_alike(&mut laid, &mut Vec::<u8>::new(), max_ext as i32, &mut Vec::new());
+            }
+            shades.resize(shades.len() + laid.len(), TINTED);
+            tints.resize(tints.len() + laid.len(), Some(self.tints[t]));
+            bricks.extend(laid);
+        }
     }
 }
 
@@ -1308,7 +1416,6 @@ mod flower;
 pub mod grisaille;
 pub mod hue;
 pub mod palette;
-pub mod rose;
 pub mod stained;
 mod tiling;
 

@@ -494,7 +494,7 @@ fn every_explanation_asked_for_is_written_and_every_one_written_is_used() {
     let written: BTreeMap<String, String> = serde_json::from_str(include_str!("../help.json")).expect("help.json is not a list of names and sentences");
     // the names this file asks for: whatever follows `help("`, up to the next quote
     // (in this file and its forms' and Save as World's, in the one that lays out a mesh's settings, and in the palette's, which use the same explanations)
-    let asked: BTreeSet<&str> = concat!(include_str!("../panel.rs"), include_str!("arch.rs"), include_str!("furniture.rs"), include_str!("landscape.rs"), include_str!("maze.rs"), include_str!("pillar.rs"), include_str!("plant.rs"), include_str!("texture.rs"), include_str!("world.rs"), include_str!("../import/panel.rs"), include_str!("../palette.rs")).split("help(\"").skip(1).filter_map(|rest| rest.split('"').next()).filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
+    let asked: BTreeSet<&str> = concat!(include_str!("../panel.rs"), include_str!("arch.rs"), include_str!("furniture.rs"), include_str!("landscape.rs"), include_str!("maze.rs"), include_str!("canvas.rs"), include_str!("pillar.rs"), include_str!("plant.rs"), include_str!("texture.rs"), include_str!("world.rs"), include_str!("../import/panel.rs"), include_str!("../palette.rs")).split("help(\"").skip(1).filter_map(|rest| rest.split('"').next()).filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
     assert!(asked.len() > 50, "only {} names were found: the search for them is broken", asked.len());
     for name in &asked {
         assert!(written.get(*name).is_some_and(|text| !text.trim().is_empty()), "help.json has no explanation named {name}");
@@ -516,4 +516,53 @@ fn save_as_world_is_beside_copy_with_its_name_and_file() {
     assert!(said.contains(&format!("Saved as {usual}.brdb")), "{said}");
     // (no note: under a test the worlds go to a folder of the temporary folder, which is no fallback)
     assert!(!said.contains("worlds are saved in"), "{said}");
+}
+
+/// How wide the panel is once `state` has been drawn for a few frames, in
+/// points, on a screen far wider than any panel should be.
+#[allow(deprecated)]
+fn panel_width(context: &egui::Context, state: &mut State) -> f32 {
+    let mut wide = 0.0;
+    for _ in 0..12 {
+        state.refresh(|| 0.0);
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(3000.0, 2000.0))), ..Default::default() };
+        let _ = context.run(input, |context| {
+            wide = egui::SidePanel::left("panel").show(context, |ui| show(ui, state)).response.rect.width();
+        });
+    }
+    wide
+}
+
+/// The user, 2026-11-23: "When I select 'Pictoral' in that editor the
+/// side pane on the left grows and fills the screen, extending
+/// horizontally." The prompt's box took every point left on its line,
+/// and the "?" after it then reached past the panel, which grew to hold
+/// it, giving the box more to take the next frame, and so on to the
+/// screen's edge. The prompt is now the Canvas's: the panel keeps its
+/// width with a Canvas, with no picture, a picture from a file and a
+/// generated one, and with the notes under them.
+#[test]
+fn the_panel_keeps_its_width_with_a_canvas() {
+    use brickloft_core::canvas::picture::Source;
+    use brickloft_core::canvas::pixels::Image;
+    use brickloft_core::glass::{Glass, Kind};
+    let context = egui::Context::default();
+    let mut state = State::new();
+    state.form = Menu::Circle;
+    state.preset();
+    (state.spec.radius, state.spec.depth, state.spec.fill) = (16.0, 3, true);
+    state.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::DEFAULT });
+    let glass_wide = panel_width(&context, &mut state);
+    // (the generator not running, so that its long sentence shows)
+    state.generation.link = Some(crate::generator::Link::Absent);
+    state.set_texture(Texture::Canvas);
+    let wide = panel_width(&context, &mut state);
+    assert!(wide <= glass_wide + 1.0, "a Canvas: the panel grew from {glass_wide} to {wide} points");
+    // (a picture far too fine for the face, so that the note says what to set)
+    let fine: Vec<u8> = (0..320 * 320).flat_map(|i| if (i % 320 / 3 + i / 320 / 3) % 2 == 0 { [250, 240, 230] } else { [20, 30, 120] }).collect();
+    for generated in [false, true] {
+        state.spec.picture.source = Some(std::sync::Arc::new(Source::new(Vec::new(), Image { w: 320, h: 320, rgb: fine.clone() }, [33, 33], [33, 33], Some(("a peacock".into(), 1)).filter(|_| generated))));
+        let wide = panel_width(&context, &mut state);
+        assert!(wide <= glass_wide + 1.0, "a Canvas with a picture (generated: {generated}): the panel grew from {glass_wide} to {wide} points");
+    }
 }

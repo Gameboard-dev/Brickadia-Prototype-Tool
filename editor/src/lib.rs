@@ -17,6 +17,10 @@ pub mod floor;
 pub mod gif;
 pub mod given;
 pub mod icon;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod image_file;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod generator;
 pub mod import;
 pub mod jobs;
 pub mod launch;
@@ -856,9 +860,15 @@ pub fn run_form(launch: launch::Launch) {
         // (a mesh file read behind the window is made a form once it has been: see `State::drop_mesh`)
         #[cfg(not(target_arch = "wasm32"))]
         let rebuilt = state.poll_opening() || rebuilt;
+        // (and a picture file read behind the window is made the window's picture: see `State::drop_picture`)
+        #[cfg(not(target_arch = "wasm32"))]
+        let rebuilt = state.poll_picturing() || rebuilt;
         // (and a join put together behind the window is drawn once it has come: see `State::pieces`)
         #[cfg(not(target_arch = "wasm32"))]
         let rebuilt = state.poll_join() || rebuilt;
+        // (and a picture the generator has finished is given to its window: see `State::poll_generation`)
+        #[cfg(not(target_arch = "wasm32"))]
+        let rebuilt = state.poll_generation() || rebuilt;
         // (a build that failed is said over the view, once its change has settled: see `State::settle_failure`)
         state.settle_failure();
         lap!(Build);

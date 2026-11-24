@@ -17,6 +17,9 @@ pub struct Front {
     pub per: usize,
     pub low: [i32; 2],
     pub shade: Vec<Option<u8>>,
+    /// each point's brick's own colour, for a window drawn from a picture
+    /// (see `spec::Built::tints`); `None` where it has none
+    pub tint: Vec<Option<[u8; 3]>>,
 }
 
 impl Front {
@@ -37,15 +40,17 @@ impl Front {
             high = [high[0].max(b.min[u] + b.ext[u]), high[1].max(b.min[v] + b.ext[v])];
         }
         if built.bricks.is_empty() {
-            return Front { w: 0, h: 0, per, low: [0, 0], shade: Vec::new() };
+            return Front { w: 0, h: 0, per, low: [0, 0], shade: Vec::new(), tint: Vec::new() };
         }
         let (w, h) = (((high[0] - low[0]) as usize) * per, ((high[1] - low[1]) as usize) * per);
         // (the nearest depth seen at each point so far, in steps of 1 / per of a cell)
         let mut near = vec![i64::MAX; w * h];
         let mut shade = vec![None; w * h];
+        let mut tint = vec![None; w * h];
         for (i, b) in built.bricks.iter().enumerate() {
             let Some(info) = shape_info(b.mask) else { continue };
             let colour = built.shades.get(i).copied().unwrap_or(0);
+            let own = built.colours.get(i).copied().flatten();
             let (eu, ev, ed) = (b.ext[u] as usize * per, b.ext[v] as usize * per, b.ext[axis] as usize * per);
             for a in 0..eu {
                 for c in 0..ev {
@@ -66,11 +71,12 @@ impl Front {
                     if depth < near[at] {
                         near[at] = depth;
                         shade[at] = Some(colour);
+                        tint[at] = own;
                     }
                 }
             }
         }
-        Front { w, h, per, low, shade }
+        Front { w, h, per, low, shade, tint }
     }
 
     /// The share of the points seen whose shade is `dark` (lead and stone,

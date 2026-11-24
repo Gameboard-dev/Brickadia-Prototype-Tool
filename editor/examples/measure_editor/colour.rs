@@ -41,9 +41,9 @@ pub fn timing_a_colour_change() {
     let say = |what: &str, (took, rebuilt): (Duration, bool), bricks: usize| println!("{what}: {:.1} ms, {bricks} bricks, {}", took.as_secs_f64() * 1000.0, if rebuilt { "built again" } else { "recoloured" });
     for (name, subject, pattern) in [
         ("arched window 200 by 330", Subject::Geometric, Pattern::Random),
-        ("arched window 200 by 330", Subject::Floral, Pattern::Random),
+        ("arched window 200 by 330", Subject::Grisaille, Pattern::Random),
         ("arched window 200 by 330", Subject::Cathedral, Pattern::Random),
-        ("round window 400 across", Subject::Floral, Pattern::Random),
+        ("round window 400 across", Subject::Grisaille, Pattern::Random),
         ("dome 240 across", Subject::Geometric, Pattern::Random),
         ("greenhouse 200 by 300", Subject::Geometric, Pattern::Striped),
     ] {

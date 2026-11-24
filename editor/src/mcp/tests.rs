@@ -35,8 +35,8 @@ fn the_handshake_and_the_list_of_tools_are_answered() {
         let said = apply(&mut state, &name, &json!({}), || 0.0);
         assert!(!said.is_err_and(|e| e.starts_with("Unknown tool")), "{name} is listed and not carried out");
     }
-    // (34 with set_pillar_height, 2026-11-23)
-    assert_eq!(tool_names().len(), 34);
+    // (34 with set_pillar_height, 2026-11-23; 36 with generate_glass_picture and open_glass_image, now generate_canvas_picture and open_canvas_image)
+    assert_eq!(tool_names().len(), 36);
     // the steps `pointer` takes, each checked
     assert_eq!(pointer_steps(&json!({"steps": [{"action": "press", "x": 10, "y": 20.5, "ctrl": true}, {"action": "release", "x": 12, "y": 20, "button": "right"}]})).unwrap(), [Pointing { kind: Step::Press, at: [10.0, 20.5], right: false, ctrl: true, shift: false, alt: false }, Pointing { kind: Step::Release, at: [12.0, 20.0], right: true, ctrl: false, shift: false, alt: false }]);
     for bad in [json!({}), json!({"steps": []}), json!({"steps": [{"action": "click", "x": 1, "y": 1}]}), json!({"steps": [{"action": "move", "x": -1, "y": 1}]}), json!({"steps": [{"action": "move", "x": 1, "y": 1, "button": "middle"}]})] {
