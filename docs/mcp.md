@@ -406,7 +406,7 @@ touch of the brush that shapes its ground: `at` is where, and `pulled_by`
 is `[range, flatten, amount]`, with `flatten` 0 for a push (a negative
 amount pushes down), 16 to flatten the ground to the height `amount`, and
 32 more for a sharp edge. A touch with a negative amount digs, and a
-hollow deeper than the water stands is a pond. A lawn takes 240 touches.
+hollow deeper than the water stands is a pond. A lawn takes 480 touches.
 Raised ponds each stand at their own height, with a stream from each down
 to the nearest water that stands lower and a waterfall wherever that
 stream goes over a cliff. `randomize_lawn` with a lawn's `index`, and a

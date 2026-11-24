@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::grass::{noise, profile};
+use std::f64::consts::FRAC_PI_2;
 
 /// The Grass coverage Randomize sets for landscape `seed`: about the
 /// lawn's [`crate::grass::Grass::cover`], up to ten either way, less near the
@@ -356,45 +357,101 @@ fn river_points(run: &[Touch], every: usize) -> Vec<Touch> {
 ///
 /// It was nine reaches a bend whatever the river: a river 40 to each side
 /// on a landscape 1000 by 800, three or four bends' length, made one long
-/// sweep (land105).
+/// sweep (land105). And it was five reaches at the least, which on that
+/// landscape's runs of 400 to 500 cells was two or three bends (land107);
+/// the least is now the shortest meander whose bends can swing their full
+/// way and stay no tighter than [`tightest`] allows (see [`river_line`]):
+/// about four reaches.
 fn meander_wave(reach: f64, long: f64) -> f64 {
-    (24.0 * reach).min(long / 3.0).max(5.0 * reach)
+    (24.0 * reach).min(long / 3.0).max(TAU * tightest(reach) * xj0(SWING) / UNEVEN.0)
+}
+
+/// How tight a river's bend may be: the radius of its middle line at the
+/// bend, in shares of the river's reach. Tighter, the bank on the inside of
+/// the bend folds over itself and the bend is a blob of water, not a bend
+/// (land107). The bed is laid by touches level to four fifths of their
+/// reach, so at this its inner bank is still a curve.
+const TIGHTEST: f64 = 0.6;
+
+/// How tight a river `reach` to each side may bend, in cells: [`TIGHTEST`]
+/// of its reach, and two studs at the least, since the ground is plates a
+/// stud across (`crate::grass::plated`) and a narrow river bending tighter
+/// than that was cut by a block of dry ground across its bend, two waters
+/// with a strip of land between, 216 by 144, seed 3.
+fn tightest(reach: f64) -> f64 {
+    (TIGHTEST * reach).max(2.0 * crate::studded::STUD as f64)
+}
+
+/// How far a river's bend turns it off its valley at the most, in radians
+/// (about 72 degrees): the sine-generated curve of [`river_line`] at this
+/// swings about 0.17 of its length to each side, and never turns back on
+/// itself, which a curve laid along its route as offsets cannot do.
+const SWING: f64 = 1.25;
+
+/// How much shorter and longer than the meander's own each bend may be,
+/// by the meander's noise: so the bends come unevenly.
+const UNEVEN: (f64, f64) = (0.8, 1.2);
+
+/// `x J0(x)`, of the Bessel function of the first kind (its power series,
+/// <https://dlmf.nist.gov/10.2.E2>, which for x under 2 is within 1e-9 at
+/// twelve terms): a sine-generated curve whose heading swings `x` radians
+/// is `J0(x)` of its length down its valley (Langbein and Leopold, 1966,
+/// "River meanders: theory of minimum variance",
+/// <https://doi.org/10.3133/pp422H>).
+fn xj0(x: f64) -> f64 {
+    let (mut term, mut sum) = (1.0, 1.0);
+    for k in 1..12 {
+        term *= -(x * x / 4.0) / (k * k) as f64;
+        sum += term;
+    }
+    x * sum
 }
 
 /// The line a river `reach` to each side is laid along, from its `route`
 /// over the terrain (see [`course`]), and how far apart its control points
 /// are: the route taken at a point every eighth of a meander (see
 /// [`meander_wave`]) and three reaches at the most, each point pushed
-/// across the way the route heads by the shared meander (`noise::meander`,
-/// two octaves of gradient noise, so that the bends come unevenly, some
-/// tight and some long), and the Spline form's own curve through them
-/// (`curves::catmull_rom`, centripetal Catmull-Rom). So the river turns
-/// where the terrain's valleys turn, which the route follows, and winds on
-/// the valley floor between, a smooth curve with no corner (the user,
-/// 2026-11-24: rivers in "unnatural ... straight lines"; "Why not just use
-/// the same algorithm as the spline for a river?").
+/// across the way the route heads by a meander, and the Spline form's own
+/// curve through them (`curves::catmull_rom`, centripetal Catmull-Rom). So
+/// the river turns where the terrain's valleys turn, which the route
+/// follows, and winds on the valley floor between, a smooth curve with no
+/// corner (the user, 2026-11-24: rivers in "unnatural ... straight lines";
+/// "Why not just use the same algorithm as the spline for a river?").
 ///
-/// How far it swings is three tenths of a meander at the most, less where
-/// the bend would be tighter than the river is wide, and that itself goes up and down along the river by a slower noise of its own,
-/// from a third of that to all of it, so that some reaches wind in deep
-/// loops and others run nearly straight, as a river's do. A point is taken
-/// across the way the route heads over a meander's eighth to each side, and
-/// not at that point alone: the route is a line of a grid's places, which
-/// turns by eighths of a turn.
+/// The meander is a sine-generated curve, a river's own (Langbein and
+/// Leopold, 1966, see [`xj0`]): its heading off the valley goes as a sine of
+/// how far along it is, so that it crosses its valley at a steep angle and
+/// rounds each bend over most of its length, where a sine's offset crosses
+/// at a shallow angle and turns hard at its crests alone. For bends no
+/// tighter than [`TIGHTEST`] allows, it swings about half as far again as a
+/// sine, so there is room for more and fuller bends: at 1000 by 800, seed
+/// 1, the river was 1.08 to 1.14 times as long as the straight way and had
+/// one to three bends of 45 degrees or more (land107), and is 1.28 to 1.39
+/// times and has three or four (`grass::tests::water_shapes::bends`). Its
+/// heading swings up to [`SWING`], less where the bend would be tighter
+/// than [`TIGHTEST`], and that goes up and down along the river by a slower
+/// noise, from three fifths of it to all of it, so that some reaches wind
+/// deeply and others less; and each bend is longer or shorter by
+/// [`UNEVEN`]. Not within three reaches of either end: the head stays where
+/// the pool is, and the sill at the edge across the river's last way (a
+/// river swinging there sent its water off the sill's side, and nothing
+/// fell, 500 by 400, seed 1).
 ///
-/// Not at its head, which stays where the pool is and swings out over its
-/// first three reaches; and a point the bend would take into `avoid` (the
-/// fall's table, the pool) or off `patch` bends half as far, or not at all.
+/// The curve's drift to one side, where one bend swings further than the
+/// next, is taken off over each meander, so that the river keeps to its
+/// route. A point is taken across the way the route heads over a meander's
+/// eighth to each side, and not at that point alone: the route is a line of
+/// a grid's places, which turns by eighths of a turn. A point the bend would
+/// take into `avoid` (the fall's table, the pool) or off `patch` bends half
+/// as far, or not at all.
 /// It was the route smoothed by averaging each place with its neighbours a
-/// few times, which straightened it.
+/// few times, which straightened it; and then the route pushed aside by
+/// noise, a sine's way, whose bends a river's reach made shallow.
 fn river_line(patch: &Patch, route: &[DVec2], reach: f64, avoid: &[(DVec2, f64)], seed: u64) -> (Vec<DVec2>, f64) {
     let long = length(route);
     let wave = meander_wave(reach, long);
     let gap = (wave / 8.0).min(3.0 * reach).max(2.0);
-    // (A sine `a` to each side and `wave` long bends at its crests round a circle of radius `wave^2 / (4 pi^2 a)`; the meander's second octave,
-    // twice as fine, about halves that. So `a` is held to where that radius is half the river's reach or more: a tighter bend folds the inner
-    // bank over itself, a blob and not a bend. A river 40 to each side with bends of 200 cells can swing 50 cells to each side.)
-    let swing = (0.3 * wave).min(wave * wave / (20.0 * reach));
+    let aside = meander_offsets(long, wave, reach, seed);
     let blocked = |p: DVec2, at: DVec2| avoid.iter().any(|(c, r)| p.distance(*c) < *r) || (patch.covers(at) && !patch.covers(p));
     let pieces = (long / gap).round().max(1.0) as usize;
     let points: Vec<DVec3> = (0..=pieces)
@@ -402,14 +459,63 @@ fn river_line(patch: &Patch, route: &[DVec2], reach: f64, avoid: &[(DVec2, f64)]
             let s = long * k as f64 / pieces as f64;
             let (at, heading) = along(route, s);
             let heading = (along(route, s + gap).0 - along(route, (s - gap).max(0.0)).0).normalize_or(heading);
-            // (the meander's noise on a lattice half a meander apart: gradient noise turns about once between two of its lattice's places)
-            let deep = 0.33 + 0.67 * (0.5 + 0.9 * noise::meander(s, 1.5 * wave, 2, seed as u32)).clamp(0.0, 1.0);
-            let aside = heading.perp() * swing * deep * noise::smoothstep(0.0, 3.0 * reach, s) * noise::meander(s, 0.5 * wave, 0, seed as u32);
+            let aside = heading.perp() * noise::smoothstep(0.0, 3.0 * reach, s) * noise::smoothstep(0.0, 3.0 * reach, long - s) * aside[(s.round() as usize).min(aside.len() - 1)];
             [1.0, 0.5, 0.0].iter().map(|share| at + aside * *share).find(|p| !blocked(*p, at)).unwrap_or(at).extend(0.0)
         })
         .collect();
     let line = crate::curves::catmull_rom(&points, false).map_or_else(|_| route.to_vec(), |line| line.iter().map(|p| p.truncate()).collect());
     (line, gap)
+}
+
+/// How far to the side a river's meander takes it at each whole cell down
+/// its route, which is `long` cells: the sine-generated curve of
+/// [`river_line`], a meander `wave` down the valley, for a river `reach`
+/// to each side. Walked along in half cells, its heading `w sin(phase)`
+/// off the valley, the phase going round once a meander's length of curve.
+fn meander_offsets(long: f64, wave: f64, reach: f64, seed: u64) -> Vec<f64> {
+    let seed = seed as u32;
+    // (How far the heading may swing: a curve swinging `w` is `J0(w)` of its length down the valley and bends at the most `2 pi w / length`,
+    // so for the shortest bends (`UNEVEN`) to be no tighter than `TIGHTEST`, `w J0(w)` is held to the shortest wave over `2 pi` times that
+    // radius. `w J0(w)` rises to 1.25, `SWING`, so where it is under at `SWING` the least `w` that reaches it is found by halving.)
+    let limit = UNEVEN.0 * wave / (TAU * tightest(reach));
+    let most = if xj0(SWING) <= limit {
+        SWING
+    } else {
+        let (mut lo, mut hi) = (0.0, SWING);
+        for _ in 0..40 {
+            let w = 0.5 * (lo + hi);
+            if xj0(w) <= limit { lo = w } else { hi = w }
+        }
+        lo
+    };
+    // (the curve's length for a meander `wave` down the valley at that swing)
+    let arc = wave * most / xj0(most).max(1e-9);
+    let n = long.ceil().max(0.0) as usize + 1;
+    let mut ys = vec![0.0; n];
+    // (Starting where it crosses the valley's middle line, one way or the other by the seed: the heading is then at its most, and the
+    // curve's sideways offsets are about its middle line. Under a quarter turn, so it always goes on down the valley.)
+    let (mut x, mut y, mut phase, mut next) = (0.0f64, 0.0f64, if seed & 1 == 0 { -FRAC_PI_2 } else { FRAC_PI_2 }, 1usize);
+    while next < n {
+        // (how deep the bends wind, from three fifths to all of the swing, on a slower noise; and each bend longer or shorter)
+        let deep = 0.6 + 0.4 * (0.5 + 0.9 * noise::meander(x, 1.5 * wave, 2, seed)).clamp(0.0, 1.0);
+        let stretch = (1.0 + 0.5 * noise::meander(x, 0.7 * wave, 3, seed)).clamp(UNEVEN.0, UNEVEN.1);
+        let heading = most * deep * phase.sin();
+        let (dx, dy) = (0.5 * heading.cos(), 0.5 * heading.sin());
+        while next < n && x + dx >= next as f64 {
+            ys[next] = y + dy * (next as f64 - x) / dx;
+            next += 1;
+        }
+        (x, y) = (x + dx, y + dy);
+        phase += TAU * 0.5 / (arc * stretch);
+    }
+    // (The drift taken off: where one bend swings further than the next the curve's middle moves to one side, and over a long river it
+    // would walk off its route. Each offset less the mean of those within half a meander of it.)
+    let mut sums = vec![0.0; n + 1];
+    for (k, y) in ys.iter().enumerate() {
+        sums[k + 1] = sums[k] + y;
+    }
+    let half = (0.5 * wave).round().max(1.0) as usize;
+    (0..n).map(|k| { let (a, b) = (k.saturating_sub(half), (k + half + 1).min(n)); ys[k] - (sums[b] - sums[a]) / (b - a) as f64 }).collect()
 }
 
 /// The touches of try `tries` at a landscape for `patch`, whose terrain
@@ -548,6 +654,8 @@ fn laid_out(patch: &Patch, lie: &Lie, water: f64, bank: f64, sizes: Sizes, seed:
         s = f64::INFINITY;
     }
     let ends = length(&way) + 2.0 * reach + past;
+    // (each touch's width as a bed, and whether it is in the last reach of the river down a sloped edge's bank: see below)
+    let mut late: Vec<(f64, bool)> = Vec::new();
     while s < ends && river.len() < 240 {
         let (p, heading) = along(&way, s);
         // (a sill from where the bed's touch would reach the outline: a level touch brings the ground all the way down to four fifths of its reach and part of the way to the whole of it, and a bed touch whose half reach the lawn held took the bed through the outline below the sill, where the river drained at its bed's own height, and so stood nowhere and nothing fell, as on seed 8 where the river winds along the edge)
@@ -556,17 +664,33 @@ fn laid_out(patch: &Patch, lie: &Lie, water: f64, bank: f64, sizes: Sizes, seed:
         // (Its bed wider and narrower along its length, by a third of its reach either way at the most, by the meander's noise on bends some five reaches long: a river of one width all along was a canal. The sill at its end as it was, so that it reaches across the bed.)
         let wide = (reach * (1.0 + noise::meander(s, 5.0 * reach, 1, seed as u32)).clamp(0.7, 1.35)).max(crate::tree::LEAST_RANGE);
         river_touches.push(Touch { at: p, range: if sill { reach + 2.0 } else { wide }, amount, sharp: true, flatten: true, warped: false });
+        // (down a sloped edge: past the outline by as much as the bank there is under the water, a cell for each `bank` cells out, to the sides or ahead in the last reach)
+        let over = (reach + 1.0 - bank * (water + 1.0)).max(0.0);
+        late.push((wide, bank == 0.0 || [1.0, -1.0].iter().any(|side| !patch.covers(p + heading.perp() * *side * over)) || !patch.covers(p - heading * (past - reach))));
         river.push(p);
         if !patch.covers(p - heading * past) {
             break;
         }
         s += apart;
     }
-    // (With no bed between the head and the edge, where the pool is by it, the head a sill too: its sill at the lawn's water held the pool in, and the river was a sill alone, level with its lip, and so dry, and nothing fell; seed 2. The pool's water then stands a cell under the lawn's, at the sill, runs over it and falls. Not at the head's height, the lawn's water, which is no water where the soil's top is at it: the pool did not reach the edge, and nothing drained.)
-    // (And one more on the way into the pool, inside its water, so that the sill cuts through the pool's rim: the head's reach, as small as the room by the edge, stopped short of the water, the pool held its own and the sill was dry; seed 1 as an island.)
-    if river_touches.len() > 1 && river_touches[1..].iter().all(|touch| touch.amount == -(water + 2.5)) {
-        river_touches[0].amount = -(water + 2.5);
-        river_touches.insert(0, Touch { at: on(foot - 0.55 * lower, aside), range: river_touches[0].range, amount: -(water + 2.5), sharp: true, flatten: true, warped: false });
+    // (Where the pool is so near the edge that the river is all sill past its head, or but one touch of bed: the sill's top is its water's, which is no water, and
+    // the river was a dry trench from the pool to the edge at the pool's level, a strip of land beside it (216 by 144, seed 1, either way
+    // round; the user, 2026-11-24: "a river directly next to a pond should connect or merge with it, but there is a thin slice of land
+    // dividing them"). It was the head made a sill too, which left the trench dry. Now down a sloped edge, a bed as far as the bank holds
+    // the water in, and the sill only in the river's last reach, where the bank is under the water and the river falls over it. And one
+    // more touch of the bed on the way into the pool, well inside its water, so that the bed cuts through the pool's rim and the two are
+    // one water: the head's reach, as small as the room by the edge, stopped short of the water where the pool's outline is bent in.
+    // Only here: a pool whose river has a bed of its own already is one water with it, and on others the pool stood a cell lower, its
+    // shore further in, and the fall's stream ended short of it, 216 by 144, seed 4.)
+    if river_touches.len() > 1 && river_touches[1..].iter().filter(|touch| touch.amount != -(water + 2.5)).count() <= 1 {
+        if bank > 0.0 {
+            for (touch, (wide, late)) in river_touches[1..].iter_mut().zip(&late) {
+                if !*late {
+                    (touch.range, touch.amount) = (*wide, -(water + 3.5));
+                }
+            }
+        }
+        river_touches.insert(0, Touch { at: on(foot - 0.45 * lower, aside), range: river_touches[0].range, amount: -(water + 3.5), sharp: true, flatten: true, warped: false });
     }
     // (The river's valley: the terrain along its way brought down to the lawn's level, in full over the bed and two reaches more, rising back to the terrain beside it no more steeply than one in two on average, and at most as wide as a third of the landscape, past which it is a gorge. Where the terrain is under a cell, as in the lowlands, there is nothing to bring down.)
     let mut s = 0.0;

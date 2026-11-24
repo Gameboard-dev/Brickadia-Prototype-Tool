@@ -1256,7 +1256,7 @@ fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_s
             let tall = made.fall.unwrap_or_else(|| panic!("{name}, seed {seed}: no waterfall after {} tries", made.tries + 1));
             // (the patch reaches four cells past its outline each way)
             let wanted = (((long + 8.0) * (wide + 8.0) / 9000.0).round() as usize + 1).clamp(2, 6);
-            assert!(tall >= land::TALL && made.pulls.len() <= 240 && (2..=wanted).contains(&made.ponds), "{name}, seed {seed}: a fall of {tall}, {} touches, {} ponds of {wanted}", made.pulls.len(), made.ponds);
+            assert!(tall >= land::TALL && made.pulls.len() <= crate::spec::MOST_TOUCHES && (2..=wanted).contains(&made.ponds), "{name}, seed {seed}: a fall of {tall}, {} touches, {} ponds of {wanted}", made.pulls.len(), made.ponds);
             // and it is there in the ground the touches make: water falling, rock under it, and water standing at two heights or more
             let spec = Spec { pulls: made.pulls.clone(), ..lawn.clone() }.snapped();
             let ground = crate::spec::lawn_ground(&spec).unwrap();

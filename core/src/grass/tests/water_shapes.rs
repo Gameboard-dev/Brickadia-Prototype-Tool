@@ -138,6 +138,140 @@ fn randomized_water_is_one_where_it_meets_and_its_ponds_are_not_circles_or_strip
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
+/// Where Randomize's river leaves its pool, in the ground as it is built,
+/// plates and all: on lawns 216 by 144 to 1000 by 800, the river's own
+/// way and facing the camera, the river's water and the pool's are one
+/// water, and the river has water all along, from the pool to a reach and
+/// a bank short of the edge (the user, 2026-11-24: "a river directly next
+/// to a pond should connect or merge with it, but there is a thin slice of
+/// land dividing them"). At 216 by 144, seed 1, the pool was by the edge,
+/// the river was all sill, its top at the pool's water, and it was a dry
+/// trench at the pool's level beside it.
+#[test]
+fn a_river_runs_out_of_its_pool_as_one_water() {
+    let mut failed = Vec::new();
+    for (long, wide, seeds) in [(216.0, 144.0, 1..=4u64), (500.0, 400.0, 1..=2), (1000.0, 800.0, 1..=1)] {
+        for seed in seeds {
+            for facing in [None, Some(270)] {
+                let lawn = land::settings(&plain(long, wide));
+                let made = land::compose(&lawn, seed, facing).unwrap();
+                let ground = crate::spec::lawn_ground(&Spec { pulls: made.pulls.clone(), ..lawn.clone() }.snapped()).unwrap();
+                let flat = crate::spec::lawn_ground(&Spec { pulls: Vec::new(), ..lawn.clone() }.snapped()).unwrap();
+                let name = format!("{long}x{wide} seed {seed} facing {facing:?}");
+                // (the main river's points, and the pool: the pond nearest its first)
+                let first = made.pulls.iter().position(|(_, by)| crate::spec::river_point(*by) == Some(true)).unwrap_or_else(|| panic!("{name}: no river"));
+                let points: Vec<(DVec2, f64)> = std::iter::once(first).chain((first + 1..made.pulls.len()).take_while(|i| crate::spec::river_point(made.pulls[*i].1) == Some(false))).map(|i| (made.pulls[i].0.truncate(), made.pulls[i].1.x)).collect();
+                // (to its sill, the lip its water runs over at the edge, which is a cell higher than its bed: see `land::layout`)
+                let sill = (first..first + points.len()).position(|i| made.pulls[i].1.z > -(lawn.grass.water as f64 + 3.0)).unwrap_or(points.len());
+                let lip = points.get(sill).copied();
+                let points = &points[..(sill + 1).min(points.len())];
+                let pool = made.pulls.iter().filter(|(_, by)| crate::spec::is_pond(*by)).map(|(at, _)| at.truncate()).min_by(|a, b| a.distance(points[0].0).total_cmp(&b.distance(points[0].0))).unwrap();
+                // (the pool's water: its cells joined side to side, from its middle)
+                let wet = |x: i32, y: i32| ground.at(x, y).is_some_and(|p| p.covered && p.water.is_some());
+                let cell = |p: DVec2| (p.x.floor() as i32, p.y.floor() as i32);
+                assert!(wet(cell(pool).0, cell(pool).1), "{name}: no water at the pool's middle {pool}");
+                let mut one = std::collections::HashSet::from([cell(pool)]);
+                let mut front = vec![cell(pool)];
+                while let Some((x, y)) = front.pop() {
+                    for (a, b) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                        if wet(a, b) && one.insert((a, b)) {
+                            front.push((a, b));
+                        }
+                    }
+                }
+                // (each cell along the line through the river's points, from the pool on, while the lawn as laid out reaches a reach and a bank past it to every side)
+                let inside = |p: DVec2, r: f64| (0..16).all(|k| { let q = p + DVec2::from_angle(std::f64::consts::TAU * k as f64 / 16.0) * r; flat.at(q.x.floor() as i32, q.y.floor() as i32).is_some_and(|place| place.covered) });
+                let (mut along, mut dry) = (0, Vec::new());
+                for w in points.windows(2) {
+                    let steps = w[0].0.distance(w[1].0).ceil().max(1.0) as usize;
+                    for k in 0..steps {
+                        let p = w[0].0.lerp(w[1].0, k as f64 / steps as f64);
+                        if !inside(p, w[0].1 + 4.0) || lip.is_some_and(|(at, r)| p.distance(at) < r + 2.0) {
+                            continue;
+                        }
+                        along += 1;
+                        if !one.contains(&cell(p)) {
+                            dry.push(cell(p));
+                        }
+                    }
+                }
+                eprintln!("{name}: {along} cells along the river, {} not the pool's water", dry.len());
+                // (and a river at all: one that is a sill from its head, its water at the sill's top, is no water, a dry trench by the pool)
+                if along < 5 {
+                    failed.push(format!("{name}: {along} cells of the river before its sill"));
+                }
+                if !dry.is_empty() {
+                    failed.push(format!("{name}: {} of {along} cells along the river are not one water with the pool, from {:?}", dry.len(), dry[0]));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// The bends of a river's line through its points `points` (each where it
+/// is and its reach there): how many times it turns one way by 45 degrees
+/// or more before it turns the other, how much longer it is than the
+/// straight line from its first point to its last (its sinuosity), and how
+/// tight its tightest turn is, in shares of its reach (the radius of the
+/// circle through three places of the line a reach apart).
+fn bends(points: &[(DVec2, f64)]) -> (usize, f64, f64) {
+    let line: Vec<DVec2> = crate::curves::catmull_rom(&points.iter().map(|p| p.0.extend(0.0)).collect::<Vec<_>>(), false).unwrap().iter().map(|p| p.truncate()).collect();
+    let reach = points.iter().map(|p| p.1).sum::<f64>() / points.len() as f64;
+    // (the line taken every half reach)
+    let mut even = vec![line[0]];
+    for p in &line[1..] {
+        if p.distance(*even.last().unwrap()) >= 0.5 * reach {
+            even.push(*p);
+        }
+    }
+    let turns: Vec<f64> = even.windows(3).map(|w| (w[1] - w[0]).angle_to(w[2] - w[1])).collect();
+    let (mut count, mut run, mut way) = (0, 0.0f64, 0.0f64);
+    for t in &turns {
+        if t.signum() != way && t.abs() > 1e-6 {
+            if run.abs() >= 45f64.to_radians() {
+                count += 1;
+            }
+            (run, way) = (0.0, t.signum());
+        }
+        run += t;
+    }
+    count += (run.abs() >= 45f64.to_radians()) as usize;
+    let swing = even.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>() / even[0].distance(*even.last().unwrap());
+    let tightest = even.windows(5).step_by(1).map(|w| { let (p, q, r) = (w[0], w[2], w[4]); let area2 = (q - p).perp_dot(r - p).abs(); if area2 < 1e-9 { f64::INFINITY } else { p.distance(q) * q.distance(r) * r.distance(p) / (2.0 * area2) } }).fold(f64::INFINITY, f64::min);
+    (count, swing, tightest / reach)
+}
+
+/// Randomize's big rivers on a landscape 1000 by 800, where they run 300
+/// cells or more, wind in three bends of 45 degrees or more and are a fifth
+/// longer than the straight way; and none bends tighter than half the
+/// river's reach at its middle line. They had two or three gentle bends on
+/// runs of 400 to 500 cells (seed 1: one or three, 1.08 and 1.14 times the
+/// straight way), the swing held to 36 to 50 cells by the tightest bend a
+/// sine's offsets could take (land107). See `land::layout::river_line`.
+#[test]
+fn big_rivers_wind_in_many_bends_none_too_tight() {
+    let mut failed = Vec::new();
+    for seed in 1..=3u64 {
+        for facing in [None, Some(270)] {
+            let lawn = land::settings(&plain(1000.0, 800.0));
+            let made = land::compose(&lawn, seed, facing).unwrap();
+            let first = made.pulls.iter().position(|(_, by)| crate::spec::river_point(*by) == Some(true)).unwrap();
+            let points: Vec<(DVec2, f64)> = std::iter::once(first).chain((first + 1..made.pulls.len()).take_while(|i| crate::spec::river_point(made.pulls[*i].1) == Some(false))).filter(|i| made.pulls[*i].1.z < -(lawn.grass.water as f64 + 3.0)).map(|i| (made.pulls[i].0.truncate(), made.pulls[i].1.x)).collect();
+            let (count, swing, tightest) = bends(&points);
+            let long: f64 = points.windows(2).map(|w| w[0].0.distance(w[1].0)).sum();
+            eprintln!("1000x800 seed {seed} facing {facing:?}: a river {long:.0} long, {} points, reach {:.1}: {count} bends, sinuosity {swing:.2}, tightest {tightest:.2} reaches", points.len(), points[1].1);
+            if long >= 300.0 && (count < 3 || swing < 1.2) {
+                failed.push(format!("seed {seed} facing {facing:?}: {count} bends, sinuosity {swing:.2}"));
+            }
+            if tightest < 0.5 {
+                failed.push(format!("seed {seed} facing {facing:?}: a bend {tightest:.2} reaches round"));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
 /// A pond's touch (`crate::spec::WARPED`) digs water whose shore is the
 /// closed spline through points round its middle pushed in by noise: on a
 /// level lawn, for a dozen places, its shore strays from a circle and none
