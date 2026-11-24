@@ -22,6 +22,8 @@
 //!   times half its box's diagonal, looking at the middle; `lookall X Y Z`
 //!   the same about every form's box, `lookfirst N X Y Z` about the first N.
 //! - `call TOOL JSON`: any tool, with its arguments as JSON on the line.
+//! - `drop KIND`: every form of that kind (`landscape`, `tree`, ...) taken
+//!   out, but the last.
 //! - `wait`: until get_jobs lists no job.
 //! - `shot PATH [nopanel]`: a picture of the window, saved as PNG.
 //! - `cancel WORD` after `randomize-nowait SEED FOLIAGE MS`: Randomize, a
@@ -221,6 +223,13 @@ fn main() {
                 let (tool, json) = rest.split_once(' ').unwrap_or((rest, "{}"));
                 let content = e.call(tool, serde_json::from_str(json).unwrap_or_else(|err| panic!("{line}: {err}")));
                 println!("  {}", content[0]["text"].as_str().unwrap_or("").chars().take(300).collect::<String>());
+            }
+            "drop" => {
+                // (every form of that kind taken out, by its index as it now is: the form being edited is index 0, so an index written in the script does not say which form it is)
+                while let Some(at) = e.json("get_workspace", serde_json::json!({}))["forms"].as_array().and_then(|forms| forms.iter().position(|f| f["settings"]["form"] == words[0]).filter(|_| forms.len() > 1)) {
+                    e.call("remove_form", serde_json::json!({"index": at}));
+                }
+                e.wait();
             }
             "wait" => e.wait(),
             "sleep" => std::thread::sleep(Duration::from_millis(number(0) as u64)),
