@@ -49,10 +49,11 @@ pub const LEAST_SIDE: u32 = 512;
 pub const PER_CELL: f64 = 6.0;
 /// How often a running job is asked how far it has got.
 const POLL: Duration = Duration::from_millis(500);
-/// What a player can do while no generator is installed: there is none
-/// yet (it will be a Rust service in a later round), and a Canvas takes a
-/// picture from a file meanwhile.
-pub const MEANWHILE: &str = "No picture generator is installed yet: it will come as a Rust service in a later version. Meanwhile, give the Canvas a picture by dropping or pasting a PNG or JPG file on the editor.";
+/// What a player can do while no generator draws: a Canvas takes a picture
+/// from a file (the editor's own generator, a Rust service, comes in a
+/// later round). The sentence before it says the generator is not there,
+/// so this does not say so again.
+pub const MEANWHILE: &str = "Give the Canvas a picture by dropping or pasting a PNG or JPG file on the editor; the editor's own generator comes in a later version.";
 
 /// The file the service's token is kept in on this computer: written by
 /// the service's start script (it is the computer's, not the form's, so it

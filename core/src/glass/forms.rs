@@ -159,8 +159,15 @@ pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> 
                         Drawing::Pieces(picture, lead) => picture.colour_at(at[a], at[b]).filter(|_| !lead[at[a] + n[a] * at[b]]).map(|_| (picture.tint_at(at[a], at[b]), NO_TONE)),
                         Drawing::Tinted(t) => Some(t.tone[at[a] + n[a] * at[b]]).filter(|&tone| tone != NO_TONE).map(|tone| ((TINTED, hue::Hue::Fixed), first_tone[k][side] + tone)),
                     };
+                    // (a Canvas's picture is one pane, a slice, at the middle of the wall (of an even one, the nearer
+                    // its outer face) or of the one window through, from its low face: `inward` is the same either
+                    // side of a window's middle, and would give an even depth's picture two slices)
+                    let in_glass = match drawing {
+                        Drawing::Tinted(_) => (if rooms { inward[k] } else { o[k] }) == (depth - 1) / 2,
+                        Drawing::Pieces(..) => sheet(depth).contains(&inward[k]),
+                    };
                     match colour {
-                        Some((tint, tone)) if sheet(depth).contains(&inward[k]) => {
+                        Some((tint, tone)) if in_glass => {
                             laid.put_hued(index, Choice::WHOLE, tint);
                             if tone != NO_TONE {
                                 laid.tone[index] = tone;
@@ -193,18 +200,15 @@ pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> 
             }
         }
     }
-    // (each face drawn from a picture cut on the slant where its picture shows a slope, as a flat window's is: its
-    // glass is the slices `sheet` gives across its wall, counted from the face outwards, so the far face's are
-    // counted back from the box's far side)
+    // (each face drawn from a picture cut on the slant where its picture shows a slope, as a flat window's is, in
+    // its pane: the slice above, counted from the face outwards, so the far face's is counted back from the box's
+    // far side)
     for k in 0..3 {
         for side in 0..2 {
             let Some(Drawing::Tinted(t)) = &pictures[k][side] else { continue };
             let depth = if rooms { wall } else { len[through] };
-            let glass = sheet(depth);
-            let beside = if glass.end < depth { Some(glass.end) } else { (glass.start > 0).then(|| glass.start - 1) };
-            let across = |w: i32| (if side == 1 { len[k] - 1 - w } else { w }) as usize;
-            let slices = if side == 1 { across(glass.end - 1)..across(glass.start) + 1 } else { across(glass.start)..across(glass.end - 1) + 1 };
-            t.cut(&mut laid, k, first_tone[k][side], slices, beside.map(across));
+            let pane = (depth - 1) / 2;
+            t.cut(&mut laid, k, first_tone[k][side], (if side == 1 { len[k] - 1 - pane } else { pane }) as usize);
         }
     }
     Some(laid)
@@ -588,7 +592,8 @@ pub(super) fn windowed(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec
 fn windowed_cells(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec3) -> f64, roles: &Roles) -> Option<Laid> {
     let ridge = roles.ridge.as_ref();
     let depth = flat.depth.max(1);
-    let thick = if depth % 2 == 1 { 1 } else { 2.min(depth) };
+    // (a Canvas's picture is one pane, a slice, whatever the depth: see `Tinted::lay`)
+    let thick = if depth % 2 == 1 || roles.tinted.is_some() { 1 } else { 2.min(depth) };
     let from = (depth - thick) / 2;
     let faces = faces(spec);
     let (x0, y0) = (flat.min[0] as f64, flat.min[1] as f64);
@@ -702,98 +707,81 @@ impl Tinted {
     }
 
     /// Give the glass of `laid` (a flat outline pushed through its depth
-    /// across `axis`, as [`pushed`] lays it) its tones, and cut its slants:
-    /// each run of cells of a slant, whole cubes in every glass slice and
-    /// with the slice in front of the glass free, is laid as two ramps
-    /// stretched along the run, the first side's in the glass's slices and
-    /// the second's in the slice in front (behind, where the glass is the
-    /// front slice), each the triangle of the run on its side of the cut.
-    /// Seen from either face the two triangles meet along the cut, and no
-    /// cell holds two bricks. A run whose cells are not so (the frame's, an
-    /// outline's sloped cells) stays cubes. Glass two slices deep with no
-    /// slice free beside it lays the first side in one slice and the
-    /// second in the other (see [`Tinted::cut`]). Glass one slice deep with
-    /// none beside it would have no slice for a second side, and keep its
-    /// staircases; a window is held to three slices through, so none is.
+    /// across `axis`, as [`pushed`] lays it) its tones, and cut its slants.
+    /// The picture is one pane, a single slice at the middle of the depth
+    /// (of an even depth, the nearer the low side), whatever the depth:
+    /// [`windowed`] gives a Canvas no second slice of glass.
     fn lay(&self, laid: &mut Laid, axis: usize, flat: Flat) {
-        let depth = flat.depth.max(1) as usize;
-        let thick = if depth % 2 == 1 { 1 } else { 2.min(depth) };
-        let from = (depth - thick) / 2;
-        let front = if from + thick < depth { Some(from + thick) } else { from.checked_sub(1) };
+        let pane = (flat.depth.max(1) as usize - 1) / 2;
         let (ua, va) = plane_axes(axis);
         if laid.tone.is_empty() {
             laid.tone = vec![NO_TONE; laid.shape.len()];
         }
         let base = laid.tints.len() as u32;
         laid.tints.extend(&self.colours);
-        let index = |laid: &Laid, u: usize, v: usize, w: usize| {
-            let mut at = [0; 3];
-            (at[ua], at[va], at[axis]) = (u, v, w);
-            laid.index(at)
-        };
         for (i, &tone) in self.tone.iter().enumerate() {
             if tone == NO_TONE {
                 continue;
             }
-            for w in from..from + thick {
-                let k = index(laid, i % self.w, i / self.w, w);
-                if laid.part[k] == TINTED && laid.shape[k] != 0 {
-                    laid.tone[k] = base + tone;
-                }
+            let mut at = [0; 3];
+            (at[ua], at[va], at[axis]) = (i % self.w, i / self.w, pane);
+            let k = laid.index(at);
+            if laid.part[k] == TINTED && laid.shape[k] != 0 {
+                laid.tone[k] = base + tone;
             }
         }
-        self.cut(laid, axis, base, from..from + thick, front);
+        self.cut(laid, axis, base, pane);
     }
 
-    /// Cut the slants of a face whose glass is the slices `glass` across
-    /// `axis` (its tones from `base` on in `laid.tints`), with `beside` the
-    /// slice in front of or behind it, if it has one, for each slant's
-    /// second side (see [`Tinted::lay`]): for a flat window and for each
-    /// face of a box alike.
-    pub(super) fn cut(&self, laid: &mut Laid, axis: usize, base: u32, glass: std::ops::Range<usize>, beside: Option<usize>) {
+    /// Cut the slants of a face whose picture is the slice `pane` across
+    /// `axis` (its tones from `base` on in `laid.tints`): for a flat window
+    /// and for each face of a box alike. Each run of cells of a slant, whole
+    /// cubes of the picture, is laid as two ramps stretched along the run,
+    /// both in the pane and filling the run's box between them, each the
+    /// triangle of the run on its side of the cut. The face stays flush:
+    /// nothing stands proud of the pane or is set back from it. The user,
+    /// 2026-11-24, of the ramps pixel80 laid one in the pane and the other
+    /// in the slice in front: "I am seeing single ramps, often in a line,
+    /// with gaps and the bricks supposed to fill them are placed 'behind'
+    /// them". The two ramps share the run's box, one each side of its
+    /// diagonal, as the two rings of a crease share a box (algorithm.md,
+    /// 7.6): their solids meet only along the cut. A run whose cells are not
+    /// whole picture (the frame's, an outline's sloped cells), or whose two
+    /// sides are one tone, stays cubes.
+    pub(super) fn cut(&self, laid: &mut Laid, axis: usize, base: u32, pane: usize) {
         let (ua, va) = plane_axes(axis);
-        let index = |laid: &Laid, u: usize, v: usize, w: usize| {
+        let index = |laid: &Laid, u: usize, v: usize| {
             let mut at = [0; 3];
-            (at[ua], at[va], at[axis]) = (u, v, w);
+            (at[ua], at[va], at[axis]) = (u, v, pane);
             laid.index(at)
         };
-        // (where a slant's two sides go: the first in the glass's slices and the second in the slice beside; glass
-        // two slices deep with none free beside it, as a glass box's walls 2 thick are, the first in one of its
-        // slices and the second in the other, so that the glass stays two slices deep and is cut too)
-        let (sides, front) = match beside {
-            Some(front) => (glass.clone(), front),
-            None if glass.len() == 2 => (glass.start..glass.start + 1, glass.start + 1),
-            None => return,
-        };
-        let in_glass = glass.contains(&front);
         // the brick of a run's side holding face corner `corner` (bit 0 high across, bit 1 high up): a ramp whose
-        // missing edge, along the depth, is at the opposite corner
+        // missing edge, along the depth, is at the opposite corner, so that the ramps of `corner` and `corner ^ 3`
+        // are the two halves of one box
         let wedge = |corner: u8| {
             let (cu, cv) = ((corner & 1) as usize, (corner >> 1 & 1) as usize);
             (0..8u8).filter(|b| (*b as usize >> ua & 1) != cu && (*b as usize >> va & 1) != cv).fold(CUBE, |m, b| m & !(1 << b))
         };
         for (slant, tones) in &self.slants {
+            if tones[0] == tones[1] {
+                continue;
+            }
             let cells: Vec<(usize, usize)> = (0..slant.ext[1]).flat_map(|j| (0..slant.ext[0]).map(move |i| (slant.min[0] + i, slant.min[1] + j))).collect();
             let whole = cells.iter().all(|&(u, v)| {
-                glass.clone().all(|w| {
-                    let k = index(laid, u, v, w);
-                    laid.shape[k] == CUBE && laid.part[k] == TINTED && laid.sampled.binary_search_by_key(&k, |s| s.0).is_err()
-                }) && (in_glass || laid.shape[index(laid, u, v, front)] == 0)
+                let k = index(laid, u, v);
+                laid.shape[k] == CUBE && laid.part[k] == TINTED && laid.sampled.binary_search_by_key(&k, |s| s.0).is_err()
             });
             if !whole {
                 continue;
             }
             for &(u, v) in &cells {
-                for w in glass.clone() {
-                    let k = index(laid, u, v, w);
-                    (laid.shape[k], laid.tone[k]) = (0, NO_TONE);
-                }
+                let k = index(laid, u, v);
+                (laid.shape[k], laid.tone[k]) = (0, NO_TONE);
             }
-            for (side, (w, along)) in [(sides.start, sides.len()), (front, 1)].into_iter().enumerate() {
-                let (mut min, mut ext) = ([0i32; 3], [0i32; 3]);
-                (min[ua], min[va], min[axis]) = (slant.min[0] as i32, slant.min[1] as i32, w as i32);
-                (ext[ua], ext[va], ext[axis]) = (slant.ext[0] as i32, slant.ext[1] as i32, along as i32);
-                let corner = if side == 0 { slant.corner } else { slant.corner ^ 3 };
+            let (mut min, mut ext) = ([0i32; 3], [0i32; 3]);
+            (min[ua], min[va], min[axis]) = (slant.min[0] as i32, slant.min[1] as i32, pane as i32);
+            (ext[ua], ext[va], ext[axis]) = (slant.ext[0] as i32, slant.ext[1] as i32, 1);
+            for (side, corner) in [slant.corner, slant.corner ^ 3].into_iter().enumerate() {
                 laid.made.push((CellBrick { mask: wedge(corner), special: crate::shapes::Special::NONE, min, ext }, base + tones[side]));
             }
         }
@@ -1039,7 +1027,10 @@ pub(super) fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, fl
     // least of `fit_round`'s swells, for the same reason) their middles are
     // inside and they are kept, as the plain disc keeps them.
     const SWELL: f64 = 0.15;
-    let wall = |p: DVec3| region.eval(DVec2::new(p.x, p.y)) - SWELL;
+    // (a Canvas's alone: plain and stained round windows have the same tent, but are pinned as built, the user
+    // having asked that Plain stay exactly so; see `plain_glass_is_unchanged`)
+    let caps = if painting(spec).is_some() { level_caps(&|q| region.eval(q) - SWELL, centre, DVec2::splat(outer) / squash) } else { Vec::new() };
+    let wall = |p: DVec3| capped(region.eval(DVec2::new(p.x, p.y)) - SWELL, DVec2::new(p.x, p.y), &caps);
     let roles = match face {
         None => outline_roles(flat, |p| plain(bar(p) > 0.0)),
         Some(subject) => {
@@ -1062,6 +1053,85 @@ pub(super) fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, fl
         }
     };
     windowed(spec, axis, flat, &wall, &roles)
+}
+
+/// A row of cells laid level at one of a round outline's four ends (see
+/// [`level_caps`]): the cells `lo..hi` of the outline, made whole (`fill`)
+/// or empty.
+struct Cap {
+    lo: DVec2,
+    hi: DVec2,
+    fill: bool,
+}
+
+/// The rows of cells laid level at the four ends of a round outline
+/// (`wall`, negative inside, about `centre`, reaching about `reach` from
+/// it along each axis).
+///
+/// At its four ends a circle runs level for several cells: at a radius of
+/// 40 it falls a sixth of a cell over the seven cells about each end. Where
+/// it crosses those cells part way, each cell fitted alone is best a ramp
+/// (a level edge at 0.6 of a cell is 0.26 of the cell wrong as a ramp, 0.4
+/// as a cube), the ramps either side of the end face opposite ways, and
+/// `fit_volume::stretch_ramps` joins each side's into one: a tent a cell
+/// high standing out of the rim, the spike seen at each compass point
+/// (canvas93's pictures). A level edge is laid level instead: the row the
+/// end crosses is whole where the edge crosses its cells' upper half (its
+/// cells whose middles are inside, as [`circle`]'s swell keeps them), and
+/// empty where it crosses their lower half (the cells the edge reaches
+/// there), so that the rim ends in a flat run of cubes. Past the row's
+/// cells the edge falls away, and is fitted as before.
+fn level_caps(wall: &impl Fn(DVec2) -> f64, centre: DVec2, reach: DVec2) -> Vec<Cap> {
+    let mut caps = Vec::with_capacity(4);
+    for (a, s) in [(0usize, 1.0f64), (0, -1.0), (1, 1.0), (1, -1.0)] {
+        let b = 1 - a;
+        let at = |along: f64, across: f64| {
+            let mut q = DVec2::ZERO;
+            (q[a], q[b]) = (along, across);
+            q
+        };
+        let inside = |along: f64, across: f64| wall(at(along, across)) < 0.0;
+        // (the end along this way: where the edge crosses the axis, found by halving, from inside to out)
+        let (mut t_in, mut t_out) = ((reach[a] - 2.0).max(0.0), reach[a] + 2.0);
+        if !inside(centre[a] + s * t_in, centre[b]) || inside(centre[a] + s * t_out, centre[b]) {
+            continue;
+        }
+        for _ in 0..40 {
+            let mid = (t_in + t_out) / 2.0;
+            if inside(centre[a] + s * mid, centre[b]) { t_in = mid } else { t_out = mid }
+        }
+        let end = centre[a] + s * t_in;
+        // (the row of cells the end lies in, and how far into it the edge reaches from its inner side)
+        let row = end.floor();
+        let into = if s > 0.0 { end - row } else { row + 1.0 - end };
+        let fill = into >= 0.5;
+        // (whole: the cells whose middles are inside; empty: the cells the edge reaches, inside at the row's inner side)
+        let probe = if fill { row + 0.5 } else if s > 0.0 { row } else { row + 1.0 };
+        let first = centre[b].floor();
+        if !inside(probe, first + 0.5) {
+            continue;
+        }
+        let (mut low, mut high) = (first, first);
+        while inside(probe, low - 0.5) {
+            low -= 1.0;
+        }
+        while inside(probe, high + 1.5) {
+            high += 1.0;
+        }
+        caps.push(Cap { lo: at(row, low), hi: at(row + 1.0, high + 1.0), fill });
+    }
+    caps
+}
+
+/// The outline `d` (negative inside) at `q`, with the rows of `caps` made
+/// whole or empty.
+fn capped(mut d: f64, q: DVec2, caps: &[Cap]) -> f64 {
+    for cap in caps {
+        // (how far outside the cap's box, negative inside: the sign is all a cell's fit reads near it)
+        let out = (cap.lo - q).max(q - cap.hi).max_element();
+        d = if cap.fill { d.min(out) } else { d.max(-out) };
+    }
+    d
 }
 
 /// A spline's filled outline glazed as a window: its edge a rim, a rail's

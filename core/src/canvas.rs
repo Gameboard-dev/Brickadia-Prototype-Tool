@@ -27,9 +27,10 @@
 //! It is laid by the same layout glass has for a flat face ([`glazed`]):
 //! the box's sides, the filled arch's and the circle's face and a filled
 //! spline's outline, each inside a frame a microbrick wide, through the
-//! form's depth held to three so that a picture's ramps have a slice beside
-//! it. That layout already finds every flat face these forms have, cuts
-//! the picture's ramps into its slices, and joins each colour's cells into
+//! form's depth held to three, as a window's is. The picture is one pane,
+//! a single slice at the middle of the depth, ramps and all, so the face is
+//! flush whatever the depth. That layout already finds every flat face
+//! these forms have, cuts the picture's ramps, and joins each colour's cells into
 //! the fewest bricks, so a second layout for plain brick would be the same
 //! code again. The picture is converted by [`picture::paint`]: each cell the
 //! area mean of the picture in linear light ([`pixels`]), neighbouring
