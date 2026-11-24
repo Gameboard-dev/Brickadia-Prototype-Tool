@@ -20,6 +20,18 @@
 //! to set a build before a change beside one after it (the user,
 //! 2026-11-23: "The arch loses its shapes and becomes flat at the top when
 //! any glass texture is used").
+//!
+//!   cargo run --release -p brickloft-editor --example arch_renders -- EXE OUT_DIR RENDERER canvas PICTURE
+//!
+//! The Canvas: a Cube 81 by 3 by 81, a filled round arch 81 wide and a
+//! filled circle 81 across, each given PICTURE (a PNG or JPG) and shot
+//! straight on from -Y at Transparency 0, 5 and 10:
+//! `OUT_DIR/canvas-{cube,arch,circle}-t{0,5,10}.png`; then the panel with the
+//! Canvas controls, `OUT_DIR/canvas-panel.png`. Before them each form is
+//! given a picture of four coloured quarters (`OUT_DIR/canvas-marker.png`)
+//! and shot from -Y and from +Y (`canvas-{form}-marker-{front,back}.png`),
+//! and where each quarter's colour lies in the shot is printed, so that a
+//! picture mirrored or upside down is found by numbers, not by eye.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -103,10 +115,10 @@ fn main() {
     };
     assert_ne!(port, 7878, "a hidden editor took the player's port");
     post(port, &serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}));
-    if args.get(4).map(String::as_str) == Some("top") {
-        top(port, dir, args.get(5).map_or("now", String::as_str));
-    } else {
-        lower(port, dir);
+    match args.get(4).map(String::as_str) {
+        Some("top") => top(port, dir, args.get(5).map_or("now", String::as_str)),
+        Some("canvas") => canvas(port, dir, args.get(5).expect("a picture file for the Canvas")),
+        _ => lower(port, dir),
     }
     call(port, "quit", serde_json::json!({}));
     let asked = Instant::now();
@@ -131,7 +143,12 @@ fn only(port: u16, settings: serde_json::Value) -> serde_json::Value {
 
 /// The editor's view, as a picture, written to `path`.
 fn shoot(port: u16, path: &str) {
-    let shot = call(port, "take_screenshot", serde_json::json!({"max_width": 1400}));
+    shoot_with(port, path, true);
+}
+
+/// The editor's view, with the panel or without it, written to `path`.
+fn shoot_with(port: u16, path: &str, panel: bool) {
+    let shot = call(port, "take_screenshot", serde_json::json!({"max_width": 1400, "panel": panel}));
     let png = shot.as_array().and_then(|parts| parts.iter().find(|p| p["type"] == "image")).and_then(|p| p["data"].as_str()).expect("no picture came");
     std::fs::write(path, unbase64(png)).unwrap();
 }
@@ -185,4 +202,107 @@ fn lower(port: u16, dir: &str) {
         settle(port);
         shoot(port, &format!("{dir}/render-arch-round-50-lower{lower}.png"));
     }
+}
+
+/// The four colours of the marker picture's quarters, from the top left
+/// along each row: red, green; blue, yellow.
+const QUARTERS: [(&str, [u8; 3]); 4] = [("red", [220, 40, 40]), ("green", [40, 180, 60]), ("blue", [40, 70, 220]), ("yellow", [240, 210, 40])];
+
+/// The marker picture, 64 by 64, in four coloured quarters, as a PNG.
+fn marker() -> Vec<u8> {
+    let (w, h) = (64, 64);
+    let rgb = (0..w * h).flat_map(|i| QUARTERS[(i / w >= h / 2) as usize * 2 + (i % w >= w / 2) as usize].1).collect();
+    brickloft_editor::image_file::encode_png(&brickloft_core::canvas::pixels::Image { w, h, rgb }).unwrap()
+}
+
+/// Where each of the marker's colours lies in the shot at `path`: the mean
+/// pixel, from the top left, of the strongly coloured pixels nearer that
+/// colour than any other, and how many there are. Lit, a colour is darker
+/// or lighter and more saturated, so it is matched by its proportions, not
+/// its values, and the greys of the sky, floor and frame are left out by
+/// their spread (a red shot as 196, 18, 18 is 0.017 from the marker's red
+/// in proportions, which a closer bound missed).
+fn quarters_in(path: &str) -> Vec<(&'static str, f64, f64, usize)> {
+    let shot = brickloft_editor::image_file::decode(&std::fs::read(path).unwrap()).unwrap();
+    let share = |c: [u8; 3]| {
+        let sum = c.iter().map(|&v| v as f64).sum::<f64>().max(1.0);
+        c.map(|v| v as f64 / sum)
+    };
+    let mut found = [(0.0, 0.0, 0usize); 4];
+    for y in 0..shot.h {
+        for x in 0..shot.w {
+            let pixel = shot.at(x, y);
+            if pixel.iter().max().unwrap() - pixel.iter().min().unwrap() < 80 {
+                continue;
+            }
+            let here = share(pixel);
+            let apart = |c: [f64; 3]| (0..3).map(|k| (here[k] - c[k]).powi(2)).sum::<f64>();
+            let (nearest, far) = QUARTERS.iter().enumerate().map(|(k, (_, c))| (k, apart(share(*c)))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+            if far < 0.05 {
+                found[nearest] = (found[nearest].0 + x as f64, found[nearest].1 + y as f64, found[nearest].2 + 1);
+            }
+        }
+    }
+    QUARTERS.iter().zip(found).map(|((name, _), (x, y, n))| (*name, x / n.max(1) as f64, y / n.max(1) as f64, n)).collect()
+}
+
+/// Whether the quarters found in a shot are the right way round: red left
+/// of green and above blue, yellow right of blue and below green.
+fn upright(found: &[(&str, f64, f64, usize)]) -> &'static str {
+    let [red, green, blue, yellow] = [0, 1, 2, 3].map(|k| (found[k].1, found[k].2));
+    let mirrored = red.0 > green.0 && blue.0 > yellow.0;
+    let upside_down = red.1 > blue.1 && green.1 > yellow.1;
+    match (mirrored, upside_down) {
+        (false, false) if red.0 < green.0 && red.1 < blue.1 => "the right way round",
+        (true, false) => "MIRRORED",
+        (false, true) => "UPSIDE DOWN",
+        (true, true) => "TURNED HALF ROUND",
+        _ => "NOT CLEAR",
+    }
+}
+
+/// The Canvas on a Cube's side, a filled arch and a circle (see the
+/// module's notes).
+fn canvas(port: u16, dir: &str, picture: &str) {
+    call(port, "set_view", serde_json::json!({"rulers": false, "rings": false, "arrows": false, "dots": false}));
+    let marked = format!("{dir}/canvas-marker.png");
+    std::fs::write(&marked, marker()).unwrap();
+    let forms = [
+        ("cube", serde_json::json!({"form": "cube", "points": [[0.5, 0.5, 40.5]], "radius": 40.5, "stretch": [1, 3.0 / 81.0, 1], "fill": true, "canvas": [16, 0]})),
+        ("arch", serde_json::json!({"form": "arch round", "points": [[-40.5, 0.5, 0.5], [40.5, 0.5, 0.5]], "thick": 4, "depth": 3, "fill": true, "legs": "0,0,0,none", "canvas": [16, 0]})),
+        ("circle", serde_json::json!({"form": "circle", "points": [[0.5, 0.5, 40.5]], "radius": 40, "depth": 3, "fill": true, "plane": 1, "canvas": [16, 0]})),
+    ];
+    for (name, settings) in forms {
+        let form = only(port, settings);
+        println!("{name}: canvas {}, fill {}, set because {}", form["settings"]["canvas"], form["settings"]["fill"], form["canvas_set_because"]);
+        let (lo, hi) = (&form["box_in_world"]["low"], &form["box_in_world"]["high"]);
+        let mid: Vec<f64> = (0..3).map(|k| (lo[k].as_f64().unwrap() + hi[k].as_f64().unwrap()) / 2.0).collect();
+        let size = (0..3).map(|k| hi[k].as_f64().unwrap() - lo[k].as_f64().unwrap()).fold(0.0, f64::max);
+        let back = 2.0 * size;
+        let look = |from: f64| call(port, "move_camera", serde_json::json!({"path": [{"position": [mid[0], mid[1] + from * back, mid[2]], "look_at": mid}]}));
+        // (the marker first, from the front, -Y, and from the back, +Y)
+        call(port, "open_canvas_image", serde_json::json!({"path": marked}));
+        for (side, from) in [("front", -1.0), ("back", 1.0)] {
+            look(from);
+            settle(port);
+            let path = format!("{dir}/canvas-{name}-marker-{side}.png");
+            shoot_with(port, &path, false);
+            let found = quarters_in(&path);
+            println!("{name} marker from the {side}: {}; {}", upright(&found), found.iter().map(|(c, x, y, n)| format!("{c} at {x:.0},{y:.0} ({n} pixels)")).collect::<Vec<_>>().join(", "));
+        }
+        call(port, "open_canvas_image", serde_json::json!({"path": picture}));
+        let told = &said(port, "get_workspace")["forms"][0];
+        println!("{name}: {} bricks, box from {lo} to {hi}, picture {}", told["bricks"], told["canvas_picture"]);
+        look(-1.0);
+        for step in [0, 5, 10] {
+            call(port, "update_form", serde_json::json!({"index": 0, "settings": {"canvas": [16, step]}}));
+            settle(port);
+            shoot_with(port, &format!("{dir}/canvas-{name}-t{step}.png"), false);
+        }
+    }
+    // (the panel with the Canvas controls, on the circle at Transparency 5)
+    call(port, "update_form", serde_json::json!({"index": 0, "settings": {"canvas": [16, 5]}}));
+    call(port, "set_view", serde_json::json!({"dots": true}));
+    settle(port);
+    shoot(port, &format!("{dir}/canvas-panel.png"));
 }
