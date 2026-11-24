@@ -240,6 +240,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "brickloft-generator"
+version = "0.3.0"
+dependencies = [
+ "brickloft-core",
+ "libloading 0.8.9",
+ "png",
+ "serde_json",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,30 @@
+[package]
+name = "brickloft-generator"
+description = "Brickloft's picture generator: a text-to-image service on this computer for the Canvas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The generator is its own program, apart from the editor: the editor speaks
+# to it over the loopback (docs/generator.md) and never links it, so the
+# editor builds as fast as before and needs none of the model's DLLs.
+
+[dependencies]
+# Loads stable-diffusion.cpp's prebuilt DLLs at run time (see `sd`): the
+# Rust build compiles no C++ and needs no CUDA toolkit, and a computer
+# without the DLLs still starts the program, which then says what is
+# missing. The version ash already builds for the editor, so it adds
+# nothing to compile.
+# https://docs.rs/libloading
+libloading = "0.8"
+# Writes the picture as PNG for the editor. The version the editor already
+# builds; PNG's compression by hand would be a second deflate.
+# https://docs.rs/png
+png = "0.17"
+# Reads and writes the protocol's JSON, as the editor's client does.
+# https://docs.rs/serde_json
+serde_json = "1"
+
+[dev-dependencies]
+# The bake-off wraps its prompts as the editor does (`full_prompt`).
+brickloft-core = { path = "../core" }
