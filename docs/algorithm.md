@@ -7179,18 +7179,21 @@ that (`canvas::picture_notice`). The size is kept for each picture and
 proportion, so moving Detail never measures it again, and it is found on
 a thread of its own, so it never holds up a build.
 
-**Speed.** A Pixels face reads each block's part of the picture once,
-so it is made in a few hundredths of a second at any Detail. A
-Geometrize face spends nearly all its time in the fit. Each shape takes
+**Speed.** A Pixels face reads each block's part of the picture once.
+On `single-rose-large.png` on a 16-thread desktop (brickloft-notes/canvas106,
+the machine otherwise idle), a window 100 across with its Pixels face is
+built in 0.06 to 0.11 s and one 200 across in 0.25 to 0.31 s, at any
+Detail; most of that is the layout joining the bricks. A Geometrize face
+spends most of its time in the fit. Each shape takes
 8 hill climbs of up to a few hundred tries each, every try scored over
 the pixels the shape covers, so the time grows with the number of
 shapes. The 8 climbs of a step run at once on separate cores, and a try
 is scored where each pixel is compared, without copying the canvas for
-it. Measured on `single-rose-large.png` on a 16-thread desktop
-(brickloft-notes/canvas101), a face 100 across took 1.0 s at Detail 8
-(119 shapes), 1.5 s at 12 (291) and 2.6 s at 16 (711), and one 200
-across 1.6, 3.0 and 6.5 s; the converter before it took 1.3 and 4.9 s.
-The fit is made once for a picture and kept with it, so a lower Detail
+it. On the same picture and machine, a window with a picture new to it
+took 1.7 s at Detail 8 (119 shapes), 2.3 s at 12 (291) and 4.7 s at 16
+(711) at 100 across, and 2.4, 2.8 and 4.7 s at 200 across. The
+converter before the two styles, measured the same way, took 0.3 to 0.4 s
+at 100 across and 0.9 to 1.1 s at 200. The fit is made once for a picture and kept with it, so a lower Detail
 afterwards is its first shapes again and costs only the laying, and the
 size check and a change of Transparency never fit again.
 

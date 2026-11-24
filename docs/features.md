@@ -1323,7 +1323,7 @@ Each style starts at its own **Detail** because one value suits only one
 of them. Detail 20 in Pixels is the picture at full resolution and costs
 nothing to make, but in Geometrize it is 1,730 shapes, which take many
 seconds to find; Detail 12 in Geometrize is about 290 shapes, enough for
-a picture's main parts in a second or two, but in Pixels it is blocks 9
+a picture's main parts in two or three seconds, but in Pixels it is blocks 9
 microbricks wide.
 
 The user asked that "the transparency of the canvas can then be adjusted

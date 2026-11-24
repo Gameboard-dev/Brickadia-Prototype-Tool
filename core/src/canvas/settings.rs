@@ -28,7 +28,8 @@ impl Style {
     /// defaults per Style"). Pixels at 20, every cell its own pixel, which
     /// costs nothing to make; Geometrize at 12, about 290 shapes, which
     /// canvas101's bake-off found to keep a picture's parts and is made in
-    /// a second or two, where 20's 1730 shapes take many times longer. One
+    /// two or three seconds (canvas106, single-rose-large), where 20's 1730
+    /// shapes take several times longer. One
     /// Detail for both would leave one of them at a poor start.
     pub const fn detail(self) -> i32 {
         match self {
