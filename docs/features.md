@@ -177,7 +177,14 @@ shortest length, so it shows on the largest face: the top of a floor, or
 the face of a wall. When two lengths are equally short, the pattern goes
 through the height before the depth, and through the depth before the
 width. A cube 6 microbricks or more through its shortest length has a
-tile pattern on its four sides too.
+tile pattern on its four sides too. Bricks and cobblestone run on round
+the cube's corners: its four sides are laid as one strip, so courses meet
+at the same heights round every corner, a corner brick is one block with
+its long side on one face and its end on the next (by turns, course by
+course), a stone at a corner is one stone round it, and the stones of the
+top and bottom rows run on over the edge onto the top and bottom. (Not with
+**Courses upright**, nor on a cube too small for a brick at each end of a
+side.)
 
 Unticking **Solid** makes the cube hollow, with walls as thick as **Wall
 thickness** on all six sides. A hollow cube that is too short to have room
@@ -802,7 +809,7 @@ have a picture laid on their flat faces: see [Canvas](#canvas).
 | **medallions** | a few ringed figures repeated over the whole floor |
 | **rug** | a Persian carpet: nested borders, a lobed medallion with pendants, corner pieces, and scrolling stems with flowers and leaves |
 | **planks** | a floor of boards |
-| **bricks** | courses of bricks, every one a rectangle, with or without mortar, and with their tops bevelled if you like |
+| **bricks** | courses of bricks, every one a rectangle, with or without mortar, and bevelled on every flat face if you like |
 | **cobblestone** | stones of any shape fitted together, with or without mortar |
 
 <img src="images/stepping-stones.png" width="340" alt="A curved path laid as stepping stones"> <img src="images/pattern-stones-fitted.png" width="340" alt="A square floor of stepping stones fitted together with the gap at 0">
@@ -823,6 +830,18 @@ side of an edge are laid to the same straight line, with sharp corners
 where three meet. Slivers can remain at the rim of the floor and along an
 edge that is nearly level.
 
+On a **Cube** the stones go round all six faces. Each face's stones are a
+fifth of a stone deep, and one microbrick at the least, over a core in
+the pattern's first colour, which shows in the gaps. A stone that reaches
+an edge carries on round it as the same stone in the same colour: each
+place on the box belongs to the stone whose middle is nearest to it
+through the air, and a place on an edge is equally far from that middle
+seen from either face. A box with no room for stones on two opposite
+faces and a core between them (twice the stones' depth and one more)
+has its stones pushed through it, as a floor's are. A hollow box closed
+all round is laid the same way where its walls are thicker than the
+stones are deep.
+
 The other five patterns are made of tiles one microbrick across. A tile is
 one colour, or it is cut along a diagonal into two triangles of two
 colours. A tile pattern colours a form and never reshapes it. The form is
@@ -834,12 +853,19 @@ they are, and each takes the pattern's colour at its middle.
 |---|---|
 | flat: a cube, a flat band, a filled outline | through the form, so the pattern shows on both of its faces |
 | flat in part: a disc with a rounded rim, a round tube broad enough to have a flat top | on the flat part. The rest keeps its bricks, in the pattern's first colour. |
-| a box 6 microbricks or more through its shortest length | on its four sides as well, one microbrick deep |
+| a box, solid or hollow and closed all round, 3 microbricks or more each way | on all six faces, one microbrick deep, each face with the pattern over its whole area, over a core in the pattern's first colour |
+| another form with flat sides, 6 microbricks or more through | on its sides as well, one microbrick deep |
 
 <img src="images/pattern-box-sides.png" width="340" alt="A box 60 microbricks by 44 and 24 tall laid as bricks: bevelled bricks on its top, and the same bricks flat on its sides"> <img src="images/pattern-rounded-disc.png" width="340" alt="A disc with a rounded rim laid as medallions: the pattern covers its flat top, and the sloped bricks of the rim are plain">
 
 A side takes the pattern only where it is a flat face. The rim of a disc
 is a curve built of short flat steps, so it stays plain.
+
+Bricks are laid in courses on flat faces, so they are not offered for a
+**Sphere**, a **Pyramid**, a **Revolve**, an **Imported** model or a band
+with **Round tube** ticked. A form of those that comes by bricks (from
+the form it was changed from, from MCP or from a save) is built without
+them: **Texture** is set to none, and a note says why and what to set.
 
 Medallions and the rug are their own mirror images and are set out from
 the middle of the floor.
@@ -868,32 +894,34 @@ Each pattern shows the settings it has a use for.
 | **Gap** | stepping stones | how wide the space between stones is, 0 to 8 microbricks. 0 fits them together. |
 | **Uneven** | stepping stones | 0 for stones as alike as scattered stones can be, 1 for small ones crowded among large |
 | **Size** | planks, bricks, cobblestone | how large the boards, bricks or cobbles are, 1 to 8. 2 is the usual size, 1 half of it and 4 twice. |
-| **Uneven along** | bricks, cobblestone | how unlike one another the pieces are along the courses, 0 to 100%. For bricks it moves the joints, so the bricks differ in length and stay rectangles. For cobblestone it moves each stone from side to side. |
-| **Uneven across** | bricks, cobblestone | the same across the courses. For bricks it moves the lines between courses, so the courses differ in depth. For cobblestone it moves each stone up and down. |
+| **Uneven along** | cobblestone | how unlike one another the cobbles are along the rows, 0 to 100%: it moves each stone from side to side |
+| **Uneven across** | cobblestone | the same across the rows: it moves each stone up and down |
 | **Mortar between** | bricks, cobblestone | a microbrick of mortar between one piece and the next. Without it the pieces touch and are told apart by their shades alone, so give the pattern several colours. |
 | **Tops** | bricks | **Flat**; **Bevelled**, which slopes the top microbrick of every brick down to its edge, all round it; or **Mortar sunk**, which leaves the bricks flat and lays the mortar one microbrick below them (with mortar only) |
 | **Grooved** | planks of **Size** 3 or more | slopes the last microbrick of every row of boards down to the next row, so each row stands one microbrick proud of the one beside it |
 | **Mortar sunk** | cobblestone with mortar | lays the mortar one microbrick below the stones |
-| **Uneven stagger** | bricks | moves each course along by an amount of its own, so the upright joints fall anywhere. Untick it to set one **Stagger** for every course. |
-| **Stagger** | bricks | how far each course is moved along from the one before, 0 to 50% of a brick's length. 50% is the usual half-brick bond and 0% stacks the bricks in columns. |
+| **Horizontal Stagger** | bricks | bricks of many lengths, laid so that no brick's top or bottom edge starts and ends where the brick over or under it does, and no upright joint lines up with one in the course above or below |
+| **Vertical Stagger** | bricks | bricks of three heights about a course's, laid so that no brick's left and right sides start and end where those of the brick beside it do, so no line between courses runs on |
 | **Courses upright** | bricks | runs the courses up the floor instead of across it, so the bricks stand on end |
 | **Border** | medallions, rug | how many microbricks of plain ground are left round the edge, 0 to 6 |
 | **Seed** | all | which one of the pattern: each whole number is a different one. **Another** takes the next number and the next of the pattern's sets of colours. |
 
-Bricks start all alike, with both **Uneven** settings at 0% and an uneven
-stagger. Cobblestone starts at 60% both ways, because cobbles all alike
-are a grid of squares. At the usual **Size** of 2 a course of bricks is 3
-microbricks deep, which leaves the lines between courses one microbrick
-to move, so **Uneven across** changes nothing below about 60%. A larger
-**Size** gives it room.
+Bricks start with **Horizontal Stagger** ticked and **Vertical Stagger**
+unticked: level courses of bricks of many lengths. With both ticked, both
+rules hold at once. With both unticked, the bricks are all one length in
+the usual half-brick bond, each course moved half a brick along from the
+one before. (How far it is moved is the `stagger` setting, which MCP and
+a save can set and the panel does not show.) Cobblestone starts at 60%
+both ways, because cobbles all alike are a grid of squares.
 
 **Bevelled** is real depth. The top microbrick of each brick is built of
 a sloped brick along each side and a hipped one at each corner, with the
 mortar at the foot of the slope. The sloped pieces along a side are joined
 into one long brick, so the top of a brick is nine bricks: four slopes,
 four corners and a block between them. The bevel needs a form 2 microbricks or more deep and does nothing to a
-shallower one. It is cut into one face only, the top of a floor, and the
-sides of a box are laid flat. Cobblestone has no bevel, because a
+shallower one. It is cut into every flat face: all six faces of a box,
+the top of a floor and its underside where the floor is 3 microbricks or
+more deep, and the flat sides of other forms. Cobblestone has no bevel, because a
 cobble's sides run at any angle and no brick slopes along them cleanly.
 
 **Grooved** and **Mortar sunk** are the depth planks, cobblestone and
@@ -906,15 +934,19 @@ because a narrower board would be half ramp and the floor would look
 ribbed. Sunk mortar is whole microbricks only: the stones or bricks keep
 their top microbrick, flat with upright sides, and the mortar does not.
 
-Unlike a bevel or grooves, sunk mortar goes round every face. A solid
-**Cube** with its mortar sunk is built as a core of mortar one microbrick
-in from every face, a handful of large bricks, under a shell one
-microbrick deep of the bricks or stones alone. Where the pattern has
-mortar the shell has a gap and the core shows through, so the mortar is
-one microbrick down on all six faces and on every edge and corner. The
-sides start their courses at the same corner, so a course meets itself
-round an edge. Another form with flat sides has its mortar sunk on its
-top, its underside (where it is 3 or more deep) and its sides.
+Unlike grooves, sunk mortar and a bevel go round every face. A
+**Cube**, solid or hollow and closed all round, is built as a core of
+mortar one microbrick in from every face, a handful of large bricks,
+under a shell one microbrick deep. With the mortar sunk the shell is the
+bricks or stones alone; bevelled, it is the bricks' bevelled tops alone.
+Where the pattern has mortar the shell has a gap and the core shows
+through, so the mortar is one microbrick down on all six faces and on
+every edge and corner. The faces start their courses at the same corner,
+so a course meets itself round an edge. (A hollow box with walls one
+microbrick thick has no room for a core, and keeps its faces as they
+were laid.) Another form with flat sides has its mortar sunk, or its
+bricks bevelled, on its top, its underside (where it is 3 or more deep)
+and its sides.
 
 <img src="images/pattern-planks-grooved.png" width="300" alt="A floor of grooved planks, each row of boards one microbrick proud of the next"> <img src="images/pattern-cobblestone-sunk.png" width="300" alt="A floor of cobblestones standing one microbrick proud of sunk mortar"> <img src="images/pattern-bricks-sunk.png" width="300" alt="A floor of flat bricks in a running bond, each standing one microbrick proud of sunk mortar">
 

@@ -124,6 +124,11 @@ pub(super) fn water_of(paint: &Paint, spec: &Spec) -> Option<(crate::paint::Rgba
 /// box, where it stands and its spec.
 pub(super) type Shown<'a> = (&'a Built, &'a Paint, Option<Bounds>, [i32; 3], &'a Spec);
 
+/// What a form is drawn by that builds nothing and is not its paint (see
+/// [`State::note_look`]): its panes' alpha ([`pane_alpha`]) and its pond's
+/// water ([`water_of`]).
+pub(crate) type Look = (Option<u8>, Option<(crate::paint::Rgba, u8)>);
+
 /// What is left of a form's bricks that a join cut, joined up again and
 /// coloured (see [`loose_joined`]), with the paint, the box and the glass
 /// it was coloured by (see `drawing::DrawnBy`).
@@ -338,6 +343,31 @@ impl State {
     /// `brz`). Every other brick seen through, a glazed form's panes among
     /// them, is seen through by its alpha (see [`seen_through`]), which a
     /// water's colour given an alpha is too.
+    /// Count a change of how the form being edited is drawn that builds
+    /// nothing and is not a change of its paint (its glass's or Canvas's
+    /// Transparency, a pond frozen) as a change of what is in view
+    /// ([`State::scene`]), which the frame draws the bricks again by.
+    ///
+    /// The user, 2026-11-24: "I cannot see any change in the editor/renderer
+    /// to the transparency of glass when I increase or decrease the
+    /// transparency slider. It suddenly changes transparency when the
+    /// geometry changes". Such a change was left out of what a build is
+    /// made from (`unbuilt`), as it should be, and so there was no build;
+    /// a change of colours counts itself in `scene` where the panel makes
+    /// it, and this one counted nowhere, so the frame never coloured the
+    /// bricks again until something else did. MCP's `update_form` counts
+    /// every change it makes, which is why the same change made there was
+    /// seen at once. Asked once a frame, of the form being edited alone:
+    /// the others are not changed by the panel.
+    pub(super) fn note_look(&mut self) {
+        let spec = self.full_spec();
+        let look = (pane_alpha(&spec), water_of(&self.paint, &spec));
+        if self.look != Some(look) {
+            self.look = Some(look);
+            self.scene += 1;
+        }
+    }
+
     pub fn waters(&self) -> Vec<Option<(crate::paint::Rgba, u8)>> {
         let spec = self.full_spec();
         std::iter::once((&self.paint, &spec)).chain(self.others.iter().map(|i| (&i.paint, &i.spec))).map(|(paint, spec)| water_of(paint, spec)).collect()

@@ -24,7 +24,7 @@ fn threads(runs: usize) {
     let band = Spec { form: Form::Spline, points: wavy, thick: 20.0, depth: 2, ..Spec::default() };
     let floor = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 70.0, fill: true, depth: 3, ..Spec::default() };
     let stones = Some(Stones { size: 10.0, gap: 1.5, uneven: 0.5, seed: 1 });
-    let mosaic = |style: usize, bevel: bool| Some(Mosaic { style, size: 2, bevel, border: 0, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [50; 2] });
+    let mosaic = |style: usize, bevel: bool| Some(Mosaic { style, size: 2, bevel, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [50; 2] });
     let cube = Spec { form: Form::Cube, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, stretch: DVec3::new(1.0, 0.7, 0.4), fill: true, ..Spec::default() };
     let forms = [
         ("solid sphere, radius 40", sphere(40.0, true, 2.0)),
@@ -75,7 +75,7 @@ fn mazes(runs: usize) {
     use brickloft_core::maze::{Kind, Maze};
     let mosaic = |name: &str| {
         let style = brickloft_core::pattern::STYLES.iter().position(|s| s.name == name).expect("no such style");
-        Some(Mosaic { style, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, uneven: if name == "cobblestone" { [60; 2] } else { [0; 2] } })
+        Some(Mosaic { style, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: if name == "cobblestone" { [60; 2] } else { [0; 2] } })
     };
     let sizes = [("small: 4 rings, radius 80", Kind::Theta, 4, 80.0), ("usual: 6 rings, radius 120", Kind::Theta, 6, 120.0), ("larger: 9 rings, radius 180", Kind::Theta, 9, 180.0), ("large: 16 rings, radius 320", Kind::Theta, 16, 320.0), ("grid: 6 rings, radius 120", Kind::Grid, 6, 120.0)];
     let all = Threads::available();

@@ -1728,6 +1728,59 @@ stones out afterwards from the finished bricks alone (`pieces` in
 lie side by side. That function remains, and the tests use it to check
 that a path's bricks fall into separate stones.
 
+#### Stones round a box
+
+A region's stones are pushed through the form, so on a **Cube** they
+showed on its top and bottom and, on its sides, as their ends from top to
+bottom (the user, 2026-11-24). A box with room for it is laid instead as
+a core in the ground colour and stones over all six faces, each face's
+stones $`d`$ cells deep, where $`d`$ is a fifth of the **Stone size**
+rounded, and 1 at the least (`stones_box` in
+[core/src/spec/faces.rs](../core/src/spec/faces.rs) and `lay_box_stones`
+in [core/src/pattern/stones.rs](../core/src/pattern/stones.rs)). The box
+needs more than $`2d + 1`$ cells each way, and a hollow one walls thicker
+than $`d`$; a thinner box is a floor, and keeps its stones pushed through.
+
+The points are scattered over the box's surface by throwing darts, as
+over a region, and kept apart by their distance through the air. A point
+is not kept apart from the points of the face opposite its own, which a
+thin box has a few cells away: those are apart already round the edge,
+and kept apart through the box too they thinned out both faces.
+
+Each place on the box belongs to the stone whose point is nearest it
+through the air. On one face those are the stones of its own points and
+of the points on the four faces round it. A point $`b`$ on a face next to
+it stands a height $`h_b`$ off the face's plane, and seen on the plane it
+is at $`b'`$. A place $`p`$ on the face is as far from $`a`$ as from $`b`$
+where
+
+```math
+\lvert p - a' \rvert^2 + h_a^2 = \lvert p - b' \rvert^2 + h_b^2
+```
+
+which is a straight line across the face at right angles to $`a'b'`$,
+
+```math
+\text{far} = \frac{\lvert b' \rvert^2 - \lvert a' \rvert^2 + h_b^2 - h_a^2}{2\,\lvert b' - a' \rvert}
+```
+
+along the direction from $`a'`$ to $`b'`$. With both heights 0 this is the
+line half way between two points of one face, as before. The division is
+a [power diagram](https://en.wikipedia.org/wiki/Power_diagram), and each
+line is kept as a stone's other lines are, so the stones of a face are
+shaped and fitted by the machinery above. A place on an edge is on both
+faces, and as far from each point whichever face it is seen from, so the
+line between two stones crosses the edge at the same place on both: a
+stone that reaches an edge goes on round it as the same stone, with the
+same number.
+
+The faces are laid in the order of a patterned box (top and bottom, then
+the two across x, then the two across y). Each takes its own cells less
+the strips $`d`$ wide along its edges that the faces before it took, and
+its region runs a stone past those cells, so that a stone is not drawn
+in where it runs on over an edge: the cells cut it square there. The
+stones are numbered 1 to 7, and the core, 0, shows in the gaps.
+
 #### Why not wave function collapse
 
 The patterns were asked for under the name of
@@ -2138,34 +2191,80 @@ L = 4s + m, \qquad D = \text{round}(1.5\,s) + m
 At the usual size of 2 a brick is 8 tiles long and 3 deep before its
 mortar.
 
-Course $`r`$ begins at the line $`y_r`$, and brick $`k`$ of that course at
-the joint $`x_{r,k}`$:
+With both staggers unticked the bricks are all alike. Course $`r`$
+begins at the line $`y_r = rD`$, and brick $`k`$ of that course at the
+joint $`x_{r,k} = kL - o_r`$, where $`o_r`$ is how far the course is moved
+along (see the stagger below). A place belongs to the course whose two
+lines it lies between, and in it to the brick whose two joints it lies
+between.
 
-```math
-y_r = rD + \text{round}\big(0.9\,u_2\,(n_r - \tfrac{1}{2})\,(D - m - 1)\big)
-```
+##### Bricks: the two staggers
 
-```math
-x_{r,k} = kL - o_r + \text{round}\big(0.9\,u_1\,(n_{r,k} - \tfrac{1}{2})\,(L - m - 1)\big)
-```
+The user asked for two rules (2026-11-24). **Horizontal Stagger**: no
+brick's top or bottom edge may start and end where the edge of the brick
+over or under it does, so that no two of its corners meet both corners of
+that brick. **Vertical Stagger**: the same for the left and right sides of
+bricks side by side. Two sliders, **Uneven along** and **Uneven across**,
+moved each joint and each line between courses by an amount of its own,
+and kept the rules only by chance: a joint moved one way in one course
+and the other way in the next could land on the same tile, and every brick
+of a course still had the course's top and bottom.
 
-$`u_1`$ and $`u_2`$ are **Uneven along** and **Uneven across** as numbers
-from 0 to 1. $`n_r`$ and $`n_{r,k}`$ are numbers from 0 to 1 that belong
-to the course and to the brick, worked out from the seed. $`o_r`$ is how
-far the course is moved along (see the stagger below). A place belongs to
-the course whose two lines it lies between, and in it to the brick whose
-two joints it lies between.
+So with either stagger ticked the bricks are laid out course by course
+(`Laid` in [core/src/pattern/laid.rs](../core/src/pattern/laid.rs)). A
+course's upright joints come from a search that takes a length at random
+among those that keep the rules, the usual lengths first, and backs up a
+brick when the rest of the course cannot be laid.
 
-With both settings at 0 the lines are evenly spaced and the bricks are all
-alike. As a setting rises, each line moves by an amount of its own.
-$`L - m - 1`$ is what a brick has to spare over one tile of brick, and a
-line moves by less than half of that, so no brick is squeezed to nothing.
-Every line is rounded to a whole tile, so every brick stays a rectangle of
-whole tiles whatever the settings. For example, at size 2 with mortar,
-$`L = 9`$ and $`D = 4`$. A joint has 7 tiles to spare and moves by up to 3
-at $`u_1 = 1`$. A course line has 2 to spare and moves by 1 at most, and
-by nothing while $`u_2`$ is under about 0.56, because the product rounds
-to 0.
+- With Horizontal alone every brick is a course deep, so the courses are
+  level. No brick is a brick under it end to end, and no upright joint
+  stands on one in the course under it; where the bricks are long enough
+  the joints keep two tiles off the joints under them.
+- With Vertical, every upright joint is shared by two courses, the one it
+  is laid in and the next, and the line between them steps a tile up or
+  down there. Two bricks side by side meet at a joint shared with the
+  course under them, where their bottoms differ, or with the course over
+  them, where their tops differ. A brick is a course high, a tile less or
+  a tile more. Each course leaves the next room to keep the rules: two
+  joints the next will share are no further apart than the longest brick,
+  and a brick between two of them is long enough to be split in two.
+
+Bricks are between three fifths and seven fifths of the usual length where
+they can be. The bricks were first laid one at a time on the lowest
+stretch of what was laid, as a skyline packs rectangles; with both
+staggers a stretch that was one brick's top had to be split in two, the
+two could not share a top, and the stretches narrowed until a narrow brick
+was grown, again and again, into a pillar several courses tall. Laid in
+courses, none is. The floor is laid with a margin round it, so a brick the
+edge cuts keeps the rules too. Tests lay every size, with and without
+mortar, on three floors and twelve seeds, and check every pair of bricks
+that touch, and that no brick is taller than its course and a tile.
+
+##### Bricks and cobblestone round a box
+
+A box's four sides are laid as one strip round it (`wrap_box` in
+[core/src/pattern/wrapped.rs](../core/src/pattern/wrapped.rs)), so
+courses and joints run on round each corner at the same heights. With
+level courses each course has a brick at each corner, one block reaching
+round onto both faces, its long side on one face and its end (half a
+brick) on the next, the other way round in the next course, as a wall's
+corners are bonded. With Vertical no joint is laid within two tiles of a
+corner, so the brick there runs a few tiles round it. The courses are
+counted from the top, so the top course is whole, and fitted to the
+box's height so the strip ends level at the bottom too. The top course's
+bricks are half a brick deep, as the top of a wall is, and the top face is
+laid within them with a tile of mortar round it; the bottom the same.
+Cobbles round the sides are a whole number of stones round the box and a
+whole number of rows down it, with no row above the top or below the
+bottom to leave slivers at the edges, and a stone at a corner is one stone
+round it. Each stone is laid as a few rectangles, the largest first, so
+that it is one body with its sloping sides as steps round it: laid row by
+row, as a face's tiles are, it was a stack of outlined slabs a cell tall,
+which read as long flat rectangles. The stones of the top and bottom rows
+run on over the edge half a stone deep, and the top and bottom are laid
+within them, their stones fitted to the face within its tile of mortar in
+the same way. Upright courses, and a box too
+small for a brick at each end of a side, keep their faces laid apart.
 
 ##### Cobblestone: one point to a square
 
@@ -2209,17 +2308,25 @@ has $`h = 0.25 - 0.5 = -0.25`$ and is mortar, and a place one tile past it
 has $`h = 0.5`$ and is brick. With **Mortar between** off, $`m = 0`$ and
 the pieces touch.
 
-Every brick has one of six numbers, odd and even by turns along a course,
-so two bricks side by side differ in shade even with no mortar between
-them. Every cobble has one of seven.
+Every brick has one of six numbers. Bricks all alike take them odd and
+even by turns along a course, so two bricks side by side differ in shade
+even with no mortar between them; bricks laid out by the staggers take
+a number no brick touching them has. A cobble has one of six too. The
+cobbles' points are a grid whose every other row is moved along by half a
+square, so counted in half squares along a row a point's neighbours are
+two away in its own row and one away in the rows above and below. That
+count taken in threes (0, 1, 2) differs between any two neighbours, which
+colours the cobbles in three as a honeycomb is coloured, and the seed
+makes each three one of two numbers. When the numbers were the seed's
+alone, more than half the cobbles touched one of their own number, and
+with no mortar the two read as one long stone.
 
-Each course of bricks is moved along from the one before. **Stagger** sets
-one share $`t`$ of a brick's length for every course, so that
-$`o_r = \text{round}(r\,L\,t)`$: a half is the usual bond, and nothing
-stacks the bricks in columns. **Uneven stagger** moves every course by an
-amount of its own, so the upright joints fall anywhere, as in a wall laid
-without a bond in mind. **Courses upright** swaps the two directions, so
-the courses run up the floor and the stagger is from side to side.
+Bricks all alike have each course moved along from the one before by one
+share $`t`$ of a brick's length, so that $`o_r = \text{round}(r\,L\,t)`$:
+a half is the usual bond, and nothing stacks the bricks in columns. The
+panel keeps it at a half; `stagger` in a save or over MCP sets it.
+**Courses upright** swaps the two directions, so the courses run up the
+floor, and the two staggers are said of the floor as it is seen.
 
 The tiles are then decided from four samples as for every style. A
 brick's sides lie on the grid's lines, so every tile of a wall of bricks
@@ -2234,7 +2341,11 @@ full. At its outline the brick stands a cell short of the wall's face,
 and one cell in from the outline it is whole, so its top slopes down to
 its edge all round. The mortar lies at the foot of the slope, one cell
 below the face. The form must be 2 cells or more deep, and a wall one
-cell deep is laid flat.
+cell deep is laid flat. The bevel is cut into every flat face, as the
+user asked (2026-11-24): the face opposite the top where the form is 3
+cells or more deep (`bevel_back_face`, which lays the top cells again
+there, turned over), the sides of a form, and all six faces of a box (see
+the last part of this section).
 
 The slope is found cell by cell (`lay_tiles`). For each cell of a brick
 in the top layer, the brick is asked at the cell's eight corners whether
@@ -2426,6 +2537,28 @@ and the short flat steps a curve is built of each passed a simpler test,
 which made the rim a patchwork. Which cells are open to the air is asked
 of a grid with one entry for every cell of the form's box. A form whose
 box is over $`2^{26}`$ cells keeps its sides as they are.
+
+A **Cube** is not given that second pass. A box, solid or hollow and
+closed all round, is built again as a core one cell in from every face, in
+the ground colour, and over it a shell one cell deep, each of its six
+faces laid with the pattern over its whole area (`shell_box` in
+[core/src/spec/faces.rs](../core/src/spec/faces.rs)). The top and bottom
+are laid first, and a cell of an edge or a corner is the first face's.
+All six start the pattern at the box's lowest corner, so a course meets
+itself round an edge. What the shell holds depends on the pattern's
+depth: flat, the pattern as it is, mortar and all; with the mortar sunk,
+the bricks or stones alone, so the core shows a cell down in the gaps;
+bevelled, the bricks' bevelled tops alone, with the core at their foot.
+
+The second pass on a box left two faults. Tiles cut along a diagonal run
+through the box as two sloped bricks its whole height. A side cannot be
+laid over a sloped brick, so on cobblestone without mortar, whose stones
+meet in cut tiles, each side showed several thin lines of one colour from
+top to bottom (the user, 2026-11-24). And a closed hollow box was fitted
+as a floor, a frame and a lid, so the pattern was pushed through one pair
+of its walls over the frame alone, and those two faces had a square of
+plain ground in the middle over the hollow. A hollow box whose walls are
+one cell thick has no room for a core, and keeps the second pass.
 
 #### Why not wave function collapse for the tile patterns
 

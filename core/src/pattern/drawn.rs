@@ -98,14 +98,28 @@ pub(super) struct Masonry {
     pub(super) stagger: i32,
     pub(super) upright: bool,
     pub(super) seed: u64,
+    /// Bricks with either stagger ticked, laid out one at a time over the
+    /// floor (see [`Laid`]); `None` for bricks of one length in level
+    /// courses, which are drawn by the rule here, and for cobbles.
+    pub(super) laid: Option<Laid>,
 }
 
 impl Masonry {
-    pub(super) fn new(settings: &Mosaic, cobbles: bool) -> Masonry {
+    /// The masonry of `settings`, for a floor of `area` tiles across and
+    /// down (which bricks laid out by the staggers are laid over).
+    pub(super) fn new(settings: &Mosaic, cobbles: bool, area: [usize; 2]) -> Masonry {
         let size = settings.size.clamp(1, 16) as f64;
         let mortar = if settings.mortar { 1.0 } else { 0.0 };
         let (long, deep) = if cobbles { (2.0 * size + 3.0 + mortar, 2.0 * size + 3.0 + mortar) } else { (4.0 * size + mortar, (1.5 * size).round() + mortar) };
-        Masonry { cobbles, long, deep, mortar, uneven: settings.uneven.map(|u| u.clamp(0, 100) as f64 / 100.0), stagger: settings.stagger.min(100), upright: settings.upright, seed: settings.seed }
+        // (bricks are uneven by the two staggers alone: see `Mosaic::uneven`)
+        let uneven = if cobbles { settings.uneven.map(|u| u.clamp(0, 100) as f64 / 100.0) } else { [0.0; 2] };
+        // The staggers are said of the floor as it is seen, a course's top
+        // and bottom (Horizontal) and its sides (Vertical); laid out in the
+        // wall's own measures, which upright courses turn over.
+        let (across, up) = if settings.upright { (settings.vertical_stagger, settings.horizontal_stagger) } else { (settings.horizontal_stagger, settings.vertical_stagger) };
+        let own_area = if settings.upright { [area[1], area[0]] } else { area };
+        let laid = (!cobbles && (across || up)).then(|| Laid::new([0, 0], [own_area[0] as i32, own_area[1] as i32], long as i32, deep as i32, mortar as i32, across, up, settings.seed));
+        Masonry { cobbles, long, deep, mortar, uneven, stagger: settings.stagger.clamp(0, 100), upright: settings.upright, seed: settings.seed, laid }
     }
 
     /// A number from 0 to 1 that belongs to a pair of whole numbers.
@@ -118,8 +132,6 @@ impl Masonry {
     pub(super) fn moved(&self, row: i64) -> f64 {
         if self.cobbles {
             if row.rem_euclid(2) == 1 { (self.long / 2.0).floor() } else { 0.0 }
-        } else if self.stagger < 0 {
-            (self.number(row, 0, 5) * self.long).floor()
         } else {
             (row as f64 * self.long * self.stagger as f64 / 100.0).round()
         }
@@ -181,6 +193,10 @@ impl Masonry {
             // (of two as near as each other, the first met, so that one place has one answer however it is asked)
             return self.near(q).map(|piece| (q.distance_squared(self.point(piece)), piece)).fold((f64::INFINITY, (0, 0)), |best, next| if next.0 < best.0 - 1e-9 { next } else { best }).1;
         }
+        // (a brick laid out by the staggers: its number in the list, as the piece's)
+        if let Some(laid) = &self.laid {
+            return (laid.piece(q) as i64, 0);
+        }
         // the course the place is in, and in it the brick whose two joints it is between
         let row = self.course_at(q.y);
         let about = ((q.x + self.moved(row)) / self.long).floor() as i64;
@@ -199,6 +215,9 @@ impl Masonry {
                 let other = self.point(other);
                 (q.distance_squared(other) - q.distance_squared(own)) / (2.0 * own.distance(other)).max(1e-9)
             }).fold(f64::INFINITY, f64::min)
+        } else if let Some(laid) = &self.laid {
+            let [x0, y0, x1, y1] = laid.bricks[piece.0 as usize].map(|v| v as f64);
+            (q.x - x0).min(x1 - q.x).min(q.y - y0).min(y1 - q.y)
         } else {
             let (row, nth) = piece;
             (q.x - self.joint(row, nth)).min(self.joint(row, nth + 1) - q.x).min(q.y - self.course(row)).min(self.course(row + 1) - q.y)
@@ -206,11 +225,28 @@ impl Masonry {
         from_edge - self.mortar / 2.0
     }
 
-    /// A piece's number: for a brick 1 to 6, odd for every other brick of
-    /// its course; for a cobble 1 to 7.
+    /// A piece's number, 1 to 6: for a brick of level courses odd for every
+    /// other brick of its course, and for one laid out by the staggers
+    /// unlike every brick it touches (see [`Laid`]).
+    ///
+    /// For a cobble, never that of a cobble beside it. The points are a
+    /// grid whose every other row is moved along by half a stone, so
+    /// counted in half stones along a row, a point's neighbours are two
+    /// either way in its own row and one either way in the rows above and
+    /// below; the count taken in threes (0, 1, 2) differs between any two,
+    /// which colours the grid in three as a honeycomb is coloured. Each
+    /// three is then one of two numbers, by the seed. The numbers were
+    /// once the seed's alone, one of seven, so each of a cobble's six or
+    /// so neighbours had its number one time in seven, and more than half
+    /// of all cobbles touched one of their own number: with no mortar the
+    /// two read as one long stone of odd shape.
+    /// <https://en.wikipedia.org/wiki/Graph_coloring>
     pub(super) fn shade(&self, (row, nth): (i64, i64)) -> u8 {
         if self.cobbles {
-            1 + (self.number(row, nth, 3) * 7.0) as u8 % 7
+            let along = 2 * nth + (row.rem_euclid(2) == 0) as i64;
+            1 + along.rem_euclid(3) as u8 + 3 * (self.number(row, nth, 3) < 0.5) as u8
+        } else if let Some(laid) = &self.laid {
+            laid.shade(row as usize)
         } else {
             1 + 2 * ((self.number(row, nth, 3) * 3.0) as u8 % 3) + nth.rem_euclid(2) as u8
         }
@@ -335,7 +371,7 @@ pub(super) fn drawn(kind: Drawn, [across, down]: [usize; 2], unbroken: &[bool], 
     match kind {
         Drawn::Planks => return planks([across, down], seed, settings.size),
         Drawn::Bricks | Drawn::Cobbles => {
-            let wall = Masonry::new(settings, kind == Drawn::Cobbles);
+            let wall = Masonry::new(settings, kind == Drawn::Cobbles, [across, down]);
             return threads.map(across * down, if kind == Drawn::Cobbles { COBBLE_TILES_A_THREAD } else { BRICK_TILES_A_THREAD }, |k| tile_at(&|x, y| wall.colour(DVec2::new(x, y)), (k % across) as f64, (k / across) as f64));
         }
         _ => {}
