@@ -28,10 +28,17 @@ use super::*;
 ///   it, as far out as a fifth of the way in, narrower, and the lumps and
 ///   the bowl between them shallower, so that each reads on its own;
 ///
-/// and on that a little noise of two sizes, 5 and 11 cells across, so the
-/// faces are craggy and not smooth bowls. Each shape is the depth of a
-/// half-ellipsoid, $`d\sqrt{1 - r^2}`$, so where two overlap the deeper
-/// shows: spheres that interlock.
+/// and on that a little noise, two octaves, 11 and 5 cells across,
+/// so the faces are craggy and not smooth bowls. Each shape is the depth
+/// of a half-ellipsoid, $`d\sqrt{1 - r^2}`$ ([`profile::dome`]), so where
+/// two overlap the deeper shows: spheres that interlock; and each is read
+/// at the place moved by domain warping, so its rim bends.
+///
+/// The noise is the terrain's (the user, 2026-11-24, of Randomize's noise:
+/// "This should use a shared mechanism with the protrusions rather than
+/// being isolated functionality"): layered gradient noise and domain
+/// warping from [`noise`], as the hills and the pond outlines are. It was
+/// value noise of its own, blockier, on two lattices 5 and 11 across.
 ///
 /// Worked out once for an outline and kept, as its distances are, and laid
 /// as rock in level beds whose pieces join across the cells into slabs
@@ -91,12 +98,15 @@ pub(super) fn underside(far: &[f32], n: [usize; 2], first: DVec2, [protrude, sep
             let p = at(c);
             let t = (far[c] as f64 / most).clamp(0.0, 1.0);
             let bowl = 0.45 * (1.0 - 0.5 * s) * deep * t.powf(0.7);
+            // (each shape read at the place moved by the terrain's domain warping, so that its rim bends as a pond's shore does: lumps that are not ellipses)
+            let bent = p + noise::warp(p / (0.25 * width), 2, seed) * (0.06 * width);
             let lumpy = shapes.iter().map(|&(middle, reach, down, way, long)| {
-                let q = p - middle;
+                let q = bent - middle;
                 let r2 = (q.dot(way) / (reach * long)).powi(2) + (q.perp_dot(way) / reach).powi(2);
-                if r2 < 1.0 { down * (1.0 - r2).sqrt() } else { 0.0 }
+                down * profile::dome(r2)
             }).fold(0.0, f64::max);
-            let crag = (2.5 * (noise(p, 5.0, 60, seed) - 0.5) + 4.0 * (noise(p, 11.0, 61, seed) - 0.5)) * (deep / 20.0).min(1.0);
+            // (the terrain's layered gradient noise, about 11 cells across and half that on it)
+            let crag = 3.0 * noise::fbm(p / 11.0, 2, seed ^ 0x0C2A) * (deep / 20.0).min(1.0);
             // (at least two cells of rock all round: a lip under the soil at the outline)
             (bowl.max(lumpy) + crag).max(2.0 + 2.0 * t) as f32
         })

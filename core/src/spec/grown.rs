@@ -86,9 +86,59 @@ pub const TERRAIN: f64 = 128.0;
 /// number is a whole number a save writes exactly.
 pub const TERRAIN_SEEDS: u32 = 1 << 20;
 
+/// What an added point of a landscape says of a touch whose outline is
+/// bent by noise (Randomize's ponds, see
+/// `crate::grass::profile::pond_distance`): this more than a round
+/// touch's middle number ([`FLATTENS`], [`SHARP`] or 0). Over every
+/// [`TERRAIN`] seed, so no touch before it reads as one, and a whole number
+/// a save writes exactly; and a multiple of [`SHARP`] and [`FLATTENS`], so
+/// that what is left over says what it does as a round touch's does.
+pub const WARPED: f64 = (1u32 << 21) as f64;
+
+/// What an added point of a landscape says of one of a river's control
+/// points (see `crate::grass::river`): this, and 1 more for the first point
+/// of a river; where the point is, how far the river reaches to each side
+/// there in place of a range, and the height its bed is brought to there in
+/// place of an amount. A river is its points in the order they were added,
+/// a spline through them as the Spline form's is, and the build lays its
+/// bed along that, so that moving a point bends the river (the user,
+/// 2026-11-24: "'select' a river and pull out its meander or 'bend' like
+/// you can with the spline already"). Over every [`WARPED`] touch.
+pub const RIVER: f64 = (1u32 << 22) as f64;
+
 /// Whether an added point of a landscape is its terrain (see [`TERRAIN`]).
 pub fn is_terrain(by: DVec3) -> bool {
-    by.y >= TERRAIN
+    by.y >= TERRAIN && by.y < WARPED
+}
+
+/// Whether an added point of a landscape is a river's control point (see
+/// [`RIVER`]), and whether it is the first of its river.
+pub fn river_point(by: DVec3) -> Option<bool> {
+    (by.y >= RIVER).then_some(by.y > RIVER)
+}
+
+/// Whether an added point is a touch of a kind the brush does not make, a
+/// river's point or a pond's touch (see [`RIVER`], [`WARPED`]): what the
+/// panel may change of it is its range and its amount, and not its kind.
+pub fn is_shaped(by: DVec3) -> bool {
+    by.y >= WARPED
+}
+
+/// What a touch's middle number says it does, with [`WARPED`] taken off.
+fn as_round(by: DVec3) -> f64 {
+    if by.y >= WARPED && by.y < RIVER { by.y - WARPED } else { by.y }
+}
+
+/// Whether an added point of a landscape is a stroke of the Foliage
+/// Brush's Grass (see [`TUFTS`]).
+pub fn is_tufts(by: DVec3) -> bool {
+    !is_terrain(by) && river_point(by).is_none() && as_round(by) >= TUFTS
+}
+
+/// Whether an added point of a landscape is a touch with a sharp edge (see
+/// [`SHARP`]).
+pub fn is_sharp(by: DVec3) -> bool {
+    !is_terrain(by) && (SHARP..TUFTS).contains(&as_round(by))
 }
 
 /// The terrain a landscape's added points lay its ground on, from its foot:
@@ -97,10 +147,30 @@ pub fn terrain_of(spec: &Spec, foot: DVec3) -> Option<crate::grass::Terrain> {
     spec.pulls.iter().find(|(_, by)| is_terrain(*by)).map(|(at, by)| crate::grass::Terrain { at: (*at - foot).truncate(), breadth: by.x.max(1.0), height: by.z, seed: (by.y - TERRAIN).clamp(0.0, (TERRAIN_SEEDS - 1) as f64) as u32 })
 }
 
-/// The touches on a patch of grass's ground, as its added points have them.
+/// The touches on a patch of grass's ground, as its added points have them:
+/// a river's points (see [`RIVER`]) as the touches that lay its bed along
+/// the spline through them (`crate::grass::river::bed`), where they are.
 pub(super) fn grass_touches(spec: &Spec, foot: DVec3) -> Vec<crate::tree::Sculpt> {
-    // (anything from 32 up is sharp, and of what is left anything but 0 flattens, as anything but 0 always did; the terrain is no touch of the brush, see `terrain_of`)
-    spec.pulls.iter().filter(|(_, by)| !is_terrain(*by)).map(|(at, by)| crate::tree::Sculpt { at: *at - foot, range: if by.x > 0.0 { by.x } else { spec.pull_reach }, flatten: by.y < TUFTS && by.y % SHARP != 0.0, sharp: by.y < TUFTS && by.y >= SHARP, amount: by.z, tufts: by.y >= TUFTS }).collect()
+    let mut touches = Vec::with_capacity(spec.pulls.len());
+    let mut river: Vec<(DVec2, f64, f64)> = Vec::new();
+    for (at, by) in spec.pulls.iter().filter(|(_, by)| !is_terrain(*by)) {
+        match river_point(*by) {
+            Some(first) => {
+                if first && !river.is_empty() {
+                    touches.extend(crate::grass::river::bed(&std::mem::take(&mut river)));
+                }
+                river.push(((*at - foot).truncate(), by.x, by.z));
+            }
+            None => {
+                touches.extend(crate::grass::river::bed(&std::mem::take(&mut river)));
+                // (anything from 32 up is sharp, and of what is left anything but 0 flattens, as anything but 0 always did; the terrain is no touch of the brush, see `terrain_of`)
+                let kind = as_round(*by);
+                touches.push(crate::tree::Sculpt { at: *at - foot, range: if by.x > 0.0 { by.x } else { spec.pull_reach }, flatten: kind < TUFTS && kind % SHARP != 0.0, sharp: is_sharp(*by), amount: by.z, tufts: is_tufts(*by), warped: by.y >= WARPED });
+            }
+        }
+    }
+    touches.extend(crate::grass::river::bed(&river));
+    touches
 }
 
 /// The plant a spec describes, as the solid its bricks were fitted to:

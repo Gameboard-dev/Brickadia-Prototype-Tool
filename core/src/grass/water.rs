@@ -199,7 +199,7 @@ impl Waters {
             Some((far, flow, _)) if was > flow.level - BED_UNDER => {
                 let deep = was - flow.level + BED_UNDER;
                 let t = ((far - (self.wide - (STREAM_WIDE - 1.0))) / (0.6 * deep).max(1.5)).clamp(0.0, 1.0);
-                flow.level - BED_UNDER + deep * t * t * (3.0 - 2.0 * t)
+                flow.level - BED_UNDER + deep * noise::ease(t)
             }
             _ => was,
         }
@@ -320,7 +320,10 @@ impl Waters {
                 let level = ponds[belongs[c] as usize - 1];
                 (number.get(&hollow[c]) == Some(&belongs[c]) && high[c] + 1.0 < level).then_some(level)
             } else {
-                (high[c] + 1.0 < lower).then_some(lower)
+                // (a cell deeper than the lawn's water needs to stand at all: water open to the edge stands a cell under the lawn's (see
+                // `spill`, which runs after this), as Randomize's pool does with its river, and a stream that ended where the lawn's water
+                // would have stood ended a few cells short of the pool, a strip of land between them; the user, 2026-11-24)
+                (high[c] + 2.0 < lower).then_some(lower)
             }
         };
         // the streams: at most twelve, each a search of the whole grid
@@ -377,10 +380,11 @@ impl Waters {
                     way[i] = (was[i - 1] + was[i] * 2.0 + was[i + 1]) / 4.0;
                 }
             }
-            // along it a cell at a time, wandering to each side by the seed, most in its middle and not at all at its ends
+            // (Along it a cell at a time, wandering to each side by the meander a river winds by (`noise::meander`, a bend about every 14
+            // cells), most in its middle and not at all at its ends. It was a sine of its own, every bend the same, 28 cells a wave.)
             let lengths: Vec<f64> = std::iter::once(0.0).chain(way.windows(2).scan(0.0, |sum, w| { *sum += (w[1] - w[0]).length(); Some(*sum) })).collect();
             let long = *lengths.last().unwrap();
-            let (phase, swing) = (hash(which as i32, 0, 9, seed) * TAU, (long / 10.0).min(2.4));
+            let swing = (long / 10.0).min(2.4);
             let mut leg = 0;
             let mut places: Vec<(DVec3, f64)> = Vec::new();
             for n in 0..=long.floor() as usize {
@@ -391,7 +395,7 @@ impl Waters {
                 let (a, b) = (way[leg], way[leg + 1]);
                 let along = (b - a).normalize_or_zero();
                 let across = DVec3::new(-along.y, along.x, 0.0);
-                let p = a.lerp(b, ((s - lengths[leg]) / (lengths[leg + 1] - lengths[leg]).max(1e-9)).clamp(0.0, 1.0)) + across * swing * (std::f64::consts::PI * s / long).sin() * (phase + s * TAU / 28.0).sin();
+                let p = a.lerp(b, ((s - lengths[leg]) / (lengths[leg + 1] - lengths[leg]).max(1e-9)).clamp(0.0, 1.0)) + across * swing * 4.0 * (s / long) * (1.0 - s / long) * 1.5 * noise::meander(s, 14.0, which, seed);
                 // (the lower of its two banks, so that it stands above neither)
                 let bank = [-1.8, -0.9, 0.0, 0.9, 1.8].iter().map(|side| lifted(p + across * *side * (wide / STREAM_WIDE))).fold(f64::MAX, f64::min);
                 places.push((p, bank));
@@ -702,7 +706,7 @@ pub(super) fn deepened(made: &mut Ground, floor: i32, depths: [i32; 2], narrow: 
             continue;
         }
         // (a cell deep at the shore, `depth` at `bank` cells in, and as deep from there)
-        let deep = (1.0 + (shore[c] as f64 - 1.0) * (depth as f64 - 1.0) / (bank - 1.0)).min(depth as f64).round() as i32;
+        let deep = profile::ramp(shore[c] as f64 - 1.0, bank - 1.0, 1.0, depth as f64).round() as i32;
         let top = (made.level[c] - deep.max(1)).max(least);
         if top == made.top[c] {
             continue;

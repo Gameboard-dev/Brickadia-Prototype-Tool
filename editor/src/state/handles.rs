@@ -688,7 +688,7 @@ impl State {
             // at, as such a tool does. The cursor's place is taken on
             // the level the last touch left its own middle at.
             // (and a touch of the Foliage Brush's tufts is always a stroke: it paints, and has no height to drag)
-            if self.lift || by.y >= brickloft_core::spec::TUFTS {
+            if self.lift || brickloft_core::spec::is_tufts(by) {
                 let Some(&(last, same)) = self.spec.pulls.last() else { return };
                 let level = last.z.floor() + brickloft_core::spec::grass_ground(&self.spec.snapped(), last) + self.standing().z;
                 if dir.z.abs() < 1e-6 || self.spec.pulls.len() >= brickloft_core::spec::MOST_TOUCHES {

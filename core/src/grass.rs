@@ -267,6 +267,9 @@ use std::sync::{Arc, OnceLock};
 
 mod kept;
 pub mod land;
+pub(crate) mod noise;
+pub(crate) mod profile;
+pub(crate) mod river;
 mod plated;
 mod settings;
 pub mod terrain;
@@ -361,32 +364,12 @@ const POOL: u8 = 64;
 /// the water that would stand in the cell drains away down the slope at the edge: the cell is dry ground, its soil soil, with no water beside it
 const DRAIN: u8 = 128;
 
-/// A number from 0 to 1 that changes slowly from cell to cell: the
-/// numbers thrown at the corners of squares seven cells a side, eased
-/// between (value noise: https://en.wikipedia.org/wiki/Value_noise). By
-/// it the edge of a cliff wanders, where steepness alone would draw it
-/// as a ring at one height round every hill.
+/// A number from 0 to 1 that changes slowly from cell to cell, value noise
+/// on squares seven cells a side ([`noise::value_cell`]). By it the edge
+/// of a cliff wanders, where steepness alone would draw it as a ring at
+/// one height round every hill.
 fn wander(x: i32, y: i32, which: i32, seed: u32) -> f64 {
-    const SIDE: i32 = 7;
-    let (i, j) = (x.div_euclid(SIDE), y.div_euclid(SIDE));
-    let ease = |t: f64| t * t * (3.0 - 2.0 * t);
-    let (u, v) = (ease(x.rem_euclid(SIDE) as f64 / SIDE as f64), ease(y.rem_euclid(SIDE) as f64 / SIDE as f64));
-    let at = |i: i32, j: i32| hash(i, j, which, seed);
-    let (low, high) = (at(i, j) + (at(i + 1, j) - at(i, j)) * u, at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * u);
-    low + (high - low) * v
-}
-
-/// A number from 0 to 1 that changes slowly from place to place, for any
-/// place and not only a cell's: [`wander`]'s value noise, on squares
-/// `side` across, for the places of a flood's grid as well as of cells.
-fn noise(p: DVec2, side: f64, which: i32, seed: u32) -> f64 {
-    let q = p / side;
-    let (i, j) = (q.x.floor(), q.y.floor());
-    let ease = |t: f64| t * t * (3.0 - 2.0 * t);
-    let (u, v) = (ease(q.x - i), ease(q.y - j));
-    let at = |a: i32, b: i32| hash(i as i32 + a, j as i32 + b, which, seed);
-    let (low, high) = (at(0, 0) + (at(1, 0) - at(0, 0)) * u, at(0, 1) + (at(1, 1) - at(0, 1)) * u);
-    low + (high - low) * v
+    noise::value_cell(x, y, 7, which, seed)
 }
 
 /// The height `h` the touches make at `p`, made rough by `rough` (0 to 1):
@@ -424,15 +407,15 @@ pub(crate) fn roughened(h: f64, p: DVec2, rough: f64, seed: u32) -> f64 {
     if rough <= 0.0 || relief <= 0.0 {
         return h;
     }
-    let relief = relief * relief * (3.0 - 2.0 * relief);
-    let step = 1.5 + 2.5 * noise(p, 23.0, 50, seed);
-    let tread = 0.2 + 0.55 * noise(p, 13.0, 51, seed);
-    let lift = step * noise(p, 37.0, 52, seed);
+    let relief = noise::ease(relief);
+    let step = 1.5 + 2.5 * noise::value(p, 23.0, 50, seed);
+    let tread = 0.2 + 0.55 * noise::value(p, 13.0, 51, seed);
+    let lift = step * noise::value(p, 37.0, 52, seed);
     let t = (h - lift) / step;
     let k = t.floor();
     let rise = ((t - k - tread) / (1.0 - tread)).clamp(0.0, 1.0);
-    let terraced = (k + rise * rise * (3.0 - 2.0 * rise)) * step + lift;
-    let lumps = 2.0 * (noise(p, 9.0, 53, seed) - 0.5) + (noise(p, 4.0, 54, seed) - 0.5);
+    let terraced = (k + noise::ease(rise)) * step + lift;
+    let lumps = 2.0 * (noise::value(p, 9.0, 53, seed) - 0.5) + (noise::value(p, 4.0, 54, seed) - 0.5);
     let size = (0.4 + 0.08 * h.abs()).min(1.5);
     h + rough * relief * (terraced - h + size * lumps)
 }
@@ -470,9 +453,7 @@ pub(crate) fn roughened(h: f64, p: DVec2, rough: f64, seed: u32) -> f64 {
 /// outline has no low point inside it.
 fn edged(h: f64, far: f64, slope: f64) -> f64 {
     let (high, cap) = (h.abs(), (slope * far).max(0.0));
-    let gap = (KNEE - (high - cap).abs()).max(0.0);
-    let held = (high.min(cap) - gap * gap / (4.0 * KNEE)).max(0.0);
-    held.copysign(h)
+    profile::smooth_min(high, cap, KNEE).max(0.0).copysign(h)
 }
 
 /// How far under the lawn's level its deepest ground is, in whole cells,
@@ -547,9 +528,7 @@ fn banked(h: f64, far: f64, slope: f64, deep: f64) -> f64 {
         return edged(h, far, slope);
     }
     // (through the lawn's level a knee's width outside the outline, so that the smooth minimum's dip, which is under both lines where they meet, is outside it too: level ground inside the outline is not touched)
-    let cap = slope * far + KNEE;
-    let gap = (KNEE - (h - cap).abs()).max(0.0);
-    (h.min(cap) - gap * gap / (4.0 * KNEE)).max(-deep)
+    profile::smooth_min(h, slope * far + KNEE, KNEE).max(-deep)
 }
 
 /// How far a place is inside the outline of a lawn that lies along `run`
@@ -580,7 +559,7 @@ fn inside(run: &Run, spread: f64, closed: bool, p: DVec3) -> f64 {
 fn outline_far(run: &Run, curve: Option<&Run>, spread: f64, lay: &Lay, seed: u32, p: DVec3) -> f32 {
     let straight = inside(run, spread, lay.closed, p);
     let rounded = curve.map_or(straight, |curve| straight + (inside(curve, spread, lay.closed, p) - straight) * lay.curvy);
-    (rounded + lay.wobble * 2.0 * (noise(p.truncate(), 17.0, 90, seed) - 0.5)) as f32
+    (rounded + lay.wobble * 2.0 * (noise::value(p.truncate(), 17.0, 90, seed) - 0.5)) as f32
 }
 
 /// The grid of a lawn's terrain, if it has one (see [`terrain`]), for an
@@ -745,7 +724,7 @@ struct Made {
 
 /// Whether two touches are the very same: every number of them, bit for bit.
 fn same_touch(a: &Sculpt, b: &Sculpt) -> bool {
-    let bits = |t: &Sculpt| (t.at.to_array().map(f64::to_bits), t.range.to_bits(), t.amount.to_bits(), t.flatten, t.sharp, t.tufts);
+    let bits = |t: &Sculpt| (t.at.to_array().map(f64::to_bits), t.range.to_bits(), t.amount.to_bits(), t.flatten, t.sharp, t.tufts, t.warped);
     bits(a) == bits(b)
 }
 

@@ -111,7 +111,7 @@ fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
 
     // The ground as a brush shapes it. A wide push is a hill, not a
     // spike: half way out it is half as high, and at its edge it is gone.
-    let hill = Sculpt { at: DVec3::ZERO, range: 30.0, amount: 10.0, flatten: false, sharp: false, tufts: false };
+    let hill = Sculpt { at: DVec3::ZERO, range: 30.0, amount: 10.0, flatten: false, sharp: false, tufts: false, warped: false };
     let at = |touches: &[Sculpt], x: f64| ground(touches, DVec3::new(x, 0.0, 0.0));
     assert!((at(&[hill], 0.0) - 10.0).abs() < 1e-9 && (at(&[hill], 15.0) - 5.0).abs() < 1e-9 && at(&[hill], 30.0) == 0.0 && at(&[hill], 29.0) < 0.1);
     // level at its top and at its edge: no crease where it meets the flat
@@ -119,10 +119,10 @@ fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
     // two pushes add, and a push down takes a hollow out of raised ground and no more
     let beside = Sculpt { at: DVec3::new(20.0, 0.0, 0.0), ..hill };
     assert!(at(&[hill, beside], 10.0) > at(&[hill], 10.0) + 4.0);
-    let hollow = Sculpt { at: DVec3::ZERO, range: 10.0, amount: -4.0, flatten: false, sharp: false, tufts: false };
+    let hollow = Sculpt { at: DVec3::ZERO, range: 10.0, amount: -4.0, flatten: false, sharp: false, tufts: false, warped: false };
     assert!((at(&[hill, hollow], 0.0) - 6.0).abs() < 1e-9 && at(&[hollow], 0.0) == -4.0);
     // flattening brings the ground to its level within half its range, and leaves it alone beyond it
-    let terrace = Sculpt { at: DVec3::new(12.0, 0.0, 0.0), range: 12.0, amount: 3.0, flatten: true, sharp: false, tufts: false };
+    let terrace = Sculpt { at: DVec3::new(12.0, 0.0, 0.0), range: 12.0, amount: 3.0, flatten: true, sharp: false, tufts: false, warped: false };
     for x in [7.0, 12.0, 17.0] {
         assert!((at(&[hill, terrace], x) - 3.0).abs() < 1e-9, "{} at {x}", at(&[hill, terrace], x));
     }
@@ -790,7 +790,7 @@ fn a_brush_with_a_sharp_edge_makes_ground_steep_enough_for_rock_and_the_easing_b
     let at = |touches: &[Sculpt], x: f64| ground(touches, DVec3::new(x, 0.0, 0.0));
     let steepest = |touch: Sculpt| (0..400).map(|n| (at(&[touch], n as f64 * 0.1) - at(&[touch], n as f64 * 0.1 + 0.1)).abs() / 0.1).fold(0.0, f64::max);
     let (soil, rock) = STEEP[1];
-    let push = Sculpt { at: DVec3::ZERO, range: 30.0, amount: 12.0, flatten: false, sharp: false, tufts: false };
+    let push = Sculpt { at: DVec3::ZERO, range: 30.0, amount: 12.0, flatten: false, sharp: false, tufts: false, warped: false };
     // a hill 12 high from a brush 30 in range is 32 degrees at its steepest: grass all over
     assert!(steepest(push) < 0.75 * soil, "{}", steepest(push));
     // the same push with a sharp edge: level on top out to four fifths of its range, and past the angle for rock in the band beyond
@@ -799,7 +799,7 @@ fn a_brush_with_a_sharp_edge_makes_ground_steep_enough_for_rock_and_the_easing_b
     // a pit, and a terrace cut into a hill, likewise
     assert!(steepest(Sculpt { amount: -12.0, ..table }) > rock && (at(&[Sculpt { amount: -12.0, ..table }], 5.0) + 12.0).abs() < 1e-9);
     let hill = Sculpt { range: 60.0, amount: 30.0, ..push };
-    let terrace = Sculpt { at: DVec3::new(20.0, 0.0, 0.0), range: 15.0, amount: 4.0, flatten: true, sharp: true, tufts: false };
+    let terrace = Sculpt { at: DVec3::new(20.0, 0.0, 0.0), range: 15.0, amount: 4.0, flatten: true, sharp: true, tufts: false, warped: false };
     assert!((at(&[hill, terrace], 20.0) - 4.0).abs() < 1e-9 && (at(&[hill, terrace], 31.0) - 4.0).abs() < 1e-9 && at(&[hill, terrace], 36.0) == at(&[hill], 36.0));
     // and as a form keeps a touch: 0 and 16 are what they were, 32 and 48 the same with a sharp edge
     let spec = Spec { pulls: vec![touch(0.0, 0.0, 30.0, 12.0, 0.0), touch(0.0, 0.0, 30.0, 3.0, FLATTENS), touch(0.0, 0.0, 30.0, 12.0, SHARP), touch(0.0, 0.0, 30.0, 3.0, SHARP + FLATTENS)], ..along(&[(-40.0, 0.0), (40.0, 0.0)], 40.0, false) };
@@ -2363,3 +2363,5 @@ mod hanging;
 mod edge_water;
 // A very wide river is one water, with reeds at its banks (see `Ground::after`'s `calm`)
 mod wide_river;
+// Randomize's water: one where a river meets a pond, ponds neither circles nor strips (see `land::layout`)
+mod water_shapes;

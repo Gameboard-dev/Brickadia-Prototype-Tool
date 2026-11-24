@@ -169,6 +169,8 @@ struct Touch {
     sharp: bool,
     /// brings the ground to `amount`, where otherwise it pushes it up or down by it
     flatten: bool,
+    /// its outline bent by noise into bays and spits (`crate::spec::WARPED`): a pond's
+    warped: bool,
 }
 
 /// A landscape composed for a lawn (see [`compose`]).

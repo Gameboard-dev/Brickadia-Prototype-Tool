@@ -241,7 +241,7 @@ fn foliage(ui: &mut Ui, foliage: &mut crate::state::Foliage) {
 /// can read and change, and a stroke would be hundreds of them. Touches
 /// with a wide range do what strokes do, one at a time.
 fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usize>, s: &mut brickloft_core::spec::Spec, largest: f64) {
-    use crate::state::{Action, Brush, SHARP};
+    use crate::state::{Action, Brush};
     ui.label("Shape the ground: Alt + click on the grass and, with the button still down, drag up to raise the ground there or down to lower it. Then hold Ctrl as well to paint a stroke of touches at that height as you move. The settings here are for touches still to be made. Drag a touch's orange dot up or down to change it, and Alt + right-click takes it off.");
     let named = |action: Action| match action {
         Action::Elevation => "Elevation",
@@ -251,7 +251,7 @@ fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usiz
     let touch = touched.filter(|i| *i < s.pulls.len());
     if let Some(i) = touch {
         let by = s.pulls[i].1;
-        (brush.range, brush.action, brush.sharp) = (if by.x > 0.0 { by.x } else { brush.range }, if Brush::flattens(by) { Action::Flatten } else { Action::Elevation }, by.y >= SHARP);
+        (brush.range, brush.action, brush.sharp) = (if by.x > 0.0 { by.x } else { brush.range }, if Brush::flattens(by) { Action::Flatten } else { Action::Elevation }, brickloft_core::spec::is_sharp(by));
     }
     let was = *brush;
     helped(ui, help("grass_action"), |ui| {
@@ -286,7 +286,9 @@ fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usiz
         let was_level = s.pulls[i].1.z;
         if *brush != was || level != was_level {
             // (made a flattening touch, it flattens to the height it had raised the ground to, or to the floor if it had lowered it)
-            s.pulls[i].1 = brush.touch(if brush.action == Action::Flatten { level.max(0.0) } else { level });
+            // (a river's point or a pond's touch keeps its kind: its range is the river's reach or the pond's there, and its amount its bed's height or depth, see `spec::RIVER`)
+            let by = s.pulls[i].1;
+            s.pulls[i].1 = if brickloft_core::spec::is_shaped(by) { brickloft_core::DVec3::new(brush.range, by.y, level) } else { brush.touch(if brush.action == Action::Flatten { level.max(0.0) } else { level }) };
         }
         ui.horizontal(|ui| {
             ui.label(format!("Changing touch {} of {}.", i + 1, s.pulls.len()));
