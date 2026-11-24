@@ -1234,8 +1234,8 @@ the form's size or the Subject changes. MCP tells the same as
 faces in bricks, one microbrick a cell. It turns any picture into bricks,
 so it is a texture of its own rather than a kind of glass: the user,
 2026-11-23, "It is an image to bricks converter, so it belongs in a
-different place". It is offered where a form has a flat face, and never
-on the Sphere, whose faces are curved.
+different place". It is offered on the four forms that can have a flat
+face, the Arch, Cube, Circle and Spline, and on no other.
 
 | The form | Where the picture goes |
 |---|---|
@@ -1247,9 +1247,10 @@ on the Sphere, whose faces are curved.
 Choosing Canvas on an arch, a circle or a spline ticks **Fill**, since
 an unfilled one has no face, and raises **Depth** to 3; on a cube it
 raises **Thickness** to 3. Both go back when another texture is chosen.
-A frame a microbrick wide runs round each face. The face is at least 3
-deep, so that a slope in the picture has a slice beside it to be cut on
-the slant.
+A frame a microbrick wide runs round each face. The Canvas is at least 3
+microbricks deep so that the face has a layer of cells in front of it:
+where an edge in the picture slopes, it is cut on the slant with a ramp
+in each of the two layers (see below).
 
 The picture comes from the generator on this computer, from what you
 type in **Prompt** (see [generator.md](generator.md)), or from a PNG or
@@ -1284,9 +1285,9 @@ is built again, and one Ctrl + Z puts it back the same way. A change of
 
 A large face keeps more of a picture than a small one, since each cell
 covers less of it. A picture with fine lines needs a larger face than a
-bold one to keep all its shapes, and the editor measures from what size
-across it does (in a second or less, behind the window, once there is a
-picture and a shape of face). A smaller face is still built from the
+bold one to keep all its shapes. Once a Canvas has both a picture and a
+face, the editor measures the least size across at which the face keeps
+them all, in a second or less, behind the window. A smaller face is still built from the
 picture, at its own coarser resolution, and a line under the controls
 says so in three parts: "This face is 41 across; the picture keeps all
 its shapes from 107 across, so finer shapes and lines merge. Set Radius
@@ -1300,7 +1301,8 @@ and measure, and the window does not freeze meanwhile. A picture is kept
 at 640 pixels along its longer side, enough for three pixels a
 microbrick on a face 200 across.
 
-A form whose face is lost is set to what is built, and a line under the
+A change that leaves a Canvas with no flat face is not built as asked:
+the editor sets the form to what it can build, and a line under the
 Texture list says why, what it means and what to set. Unticking Fill on
 a circle with a Canvas ticks it again: "A ring has no flat face for a
 Canvas: the picture is laid on a filled circle. Fill is ticked; for a

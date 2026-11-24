@@ -18,15 +18,17 @@ it.
 
 ## What the picture must be
 
-The converter turns each pixel of the picture into bricks as it is
+The Canvas turns the picture into bricks as it is, each microbrick of
+the face taking the colour of the part of the picture it covers
 ([algorithm.md](algorithm.md), section 7.14, "The Canvas: a face drawn
 from a picture"). It looks for nothing in the picture and cuts nothing
 out, so the picture must already be what the face shows, and nothing
-else. A Canvas is any bricks, opaque or glass, so the editor asks for a
-flat picture; a stained-glass look is for the prompt's own words. It
-asked for a stained-glass panel with lead lines while the converter was
-part of stained glass. Five things follow, and the editor puts them
-round every prompt, in one place in the code (`full_prompt` in
+else. A Canvas may be plain bricks or glass, so the editor asks for a
+flat picture in no particular style, and a stained-glass look has to be
+asked for in the prompt's own words. (While the converter was part of
+stained glass, the editor asked for a stained-glass panel with lead
+lines.) The editor puts five requirements round every prompt, written
+in one place in the code (`full_prompt` in
 [core/src/canvas/picture.rs](../core/src/canvas/picture.rs)):
 
 - **Flat and seen from directly in front.** A photograph of a cathedral
@@ -86,8 +88,8 @@ three fifths of the size its picture was made for asks for a simpler
 picture. Each is asked only once the Canvas has kept its size for a
 moment, so a drag of its dots does not ask at every step.
 
-The service's answers are read by an allowlist: only the keys named in
-`generator.rs`, each of its type, with strings short and printable and
-sizes held to a limit. Its own words are never shown; the editor says its
+The editor reads only the parts of the service's answers it expects: the
+keys named in `generator.rs`, each of its own type, with strings short
+and printable and sizes held to a limit, and nothing else is read. Its own words are never shown; the editor says its
 own sentence for each error code, since another program may hold the
 port. The service's token is kept on this computer, never in a save.

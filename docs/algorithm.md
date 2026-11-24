@@ -6855,30 +6855,35 @@ its own that lays a picture on a form's flat faces: a box's sides, a
 filled arch, a circle or a spline's filled outline, never a sphere. It
 was stained glass's Pictorial family until 2026-11-23, when the user
 moved it ("It is an image to bricks converter, so it belongs in a
-different place"). It is laid by the layout of glass above
-(`canvas::glazed`): the form is glazed as stained glass with a frame a
-microbrick wide and no border, and its face is drawn from the picture in
-place of a stained map. That layout already finds every flat face these
-forms have, holds the face 3 deep and cuts a picture's ramps into its
-slices, and joins each colour's cells into the fewest bricks, so a second
-layout for plain bricks would be the same code again. With no picture
-yet the face is one off-white colour (`canvas::BLANK`).
+different place"). A Canvas is laid out as the glass above is
+(`canvas::glazed`): the form is treated as a stained-glass window with a
+frame a microbrick wide and no border, and the colour of each cell of its
+face comes from the picture instead of from a stained-glass design. The
+glass layout already finds every flat face these forms have, keeps the
+form 3 microbricks deep so that the face has a layer in front of it,
+cuts a slanted edge into ramps across those layers (see Ramps, below)
+and joins each colour's cells into the fewest bricks. Laying plain bricks
+some other way would repeat all of that code. With no picture yet the
+face is one off-white colour (`canvas::BLANK`).
 
-**Transparency.** The Canvas's Transparency, 0 to 10, is not read by the
-build: the bricks are the same at every value (the core test
-`transparency_changes_no_brick_and_zero_is_opaque`). It sets the alpha
-the face's bricks are drawn and written in (`canvas::alpha`): 255 at 0,
-so that they are plain bricks of the picture's colours, and the game's
-step of glass from 1 to 10 (`glass::alpha_clear`). A change of it
-colours the bricks in hand and builds nothing.
+**Transparency.** The Canvas's Transparency, 0 to 10, plays no part in
+building: the bricks are the same at every value (the core test
+`transparency_changes_no_brick_and_zero_is_opaque`). It sets only how
+opaque the face's bricks are, both on screen and in the file written for
+the game (their alpha, `canvas::alpha`). At 0 they are fully opaque,
+plain bricks in the picture's colours; from 1 to 10 they are glass, with
+the same steps of clearness as the glass textures (`glass::alpha_clear`).
+A change of Transparency therefore recolours the bricks already built and
+builds nothing.
 
 **The method.** The picture is a
 bitmap, and the method treats the bitmap as what it already is: a grid of
 small squares of colour. The face is a grid of cells, a cell a
 microbrick, so the conversion lays one grid over the other and gives each
-cell the colour of the part of the picture it covers. Three rounds of
-tracing lead lines through the picture came before this method, and their
-lines stayed jagged and lost shapes; the user's direction on 2026-11-23
+cell the colour of the part of the picture it covers. Three earlier
+attempts traced outlines through the picture, as the lead lines of a
+stained-glass window are drawn, and their lines stayed jagged and lost
+shapes; the user's direction on 2026-11-23
 was to take the bitmap as the most faithful drawing there is and to merge
 only what is alike. The code is in
 [core/src/canvas/pixels.rs](../core/src/canvas/pixels.rs),
@@ -6922,21 +6927,23 @@ pub fn joined_within(detail: i32) -> f32 {
 At 20 nothing joins and every cell keeps its own colour; at the usual 16
 colours under 0.04 apart join, about twice the least difference the eye
 tells apart side by side, which takes in a photograph's grain and a
-generated picture's soft shading. Joins are made nearest first, as
-Kruskal's algorithm makes them, each with a union of two sets, so the
-result does not depend on where a scan starts. A join is kept only while
-every cell of the piece stays within the threshold of the piece's mean,
-which is checked on the box of the piece's Oklab colours: a long
-gradient is then cut into several pieces, and no cell ends up far from
-the colour it is shown in. The pieces of one colour are laid as the
+generated picture's soft shading. Joins are made in order of closeness,
+the closest pair of neighbouring pieces first (the order Kruskal's
+algorithm joins the points of a graph in), so the result does not depend
+on which corner of the face a scan starts from. A join is kept only while
+every cell of the piece stays within that distance of the piece's mean
+colour. The check uses the lowest and highest value of each of the
+piece's three Oklab numbers, so it never has to visit every cell again.
+A long, smooth change of colour is then cut into several pieces, and no
+cell ends up far from the colour it is shown in. The pieces of one colour are laid as the
 fewest rectangles that cover them exactly, a colour at a time, so a flat
 patch of sky is a few large bricks.
 
 **Ramps.** Where an edge of the picture runs at a slope, cells along it
 step like a staircase. A run of cells `n` by 1 or 1 by `n` (`n` up to 8)
 is cut corner to corner instead, one colour each side of the cut, as two
-stretched ramps: the first side in the glass's slice, the second in the
-slice in front of it, so that seen from either face the two triangles
+stretched ramps: one in the face's own layer of cells and the other in
+the layer in front of it, so that from either side the two triangles
 meet along the cut (`slants::slants`, laid by `glass::forms::Tinted::cut`). A
 run is cut only where the picture shows the cut. Each cell of the run is
 sampled 5 by 5 on the picture, and a run passes when both sides are each
@@ -6944,8 +6951,8 @@ one colour (their samples on the whole within 0.035 of it), the two
 colours are at least 0.06 apart, no cell has more than a fifth of its
 samples on the wrong side, the cut is wrong on at most three quarters of
 the samples the cubes are wrong on, and the cut does not cross the
-picture's edge. The last rule stops a saw of teeth along a curve, where
-each short cut alone passes the others. Runs are taken best first, no
+picture's edge. The last rule stops a row of saw-teeth along a curve,
+where each short cut on its own would pass the other tests. Runs are taken best first, no
 two sharing a cell; a slope no run fits keeps its staircase of cubes.
 On the eight test pictures, 4 to 20 per cent of a face's cells are cut.
 
@@ -6956,9 +6963,10 @@ Wang and others, 2004), the mean over every 8 by 8 window of how alike
 two pictures are in mean, contrast and structure, which falls when edges
 step and small shapes vanish (`picture::likeness`). The least size
 across whose likeness reaches 0.45 (`picture::FAITHFUL`, chosen by
-looking at the eight test pictures at a ladder of sizes) is found by
-halving between 20 and the size at which a cell is a pixel
-(`picture::least_across`). A smaller face is built all the same, at
+looking at the eight test pictures at a range of sizes) is found by a
+binary search: the range between 20 microbricks and the size at which a
+cell is one pixel of the picture is halved again and again, keeping the
+half where the likeness crosses 0.45 (`picture::least_across`). A smaller face is built all the same, at
 its own coarser resolution, with the same method; the panel and MCP then
 say from what size it keeps all its shapes and which Radius gives that
 (`canvas::picture_notice`). The size is kept for each picture and
@@ -6966,15 +6974,16 @@ proportion, so moving Detail never measures it again, and it is found on
 a thread of its own, so it never holds up a build.
 
 **Speed.** The ramp search was nine tenths of a build: every run length,
-both ways, at every cell, 25 samples a cell. It is shared over the cores
-by the row a run starts on, each run's geometry (which side of the cut
-each sample lies on) is worked out once per length and corner rather
-than at every place, and a run stops growing at the first cell with no
-edge in it. The runs found are put in one order before any is chosen, so
+both ways, at every cell, 25 samples a cell. Three changes made it fast.
+The search is shared over the processor's cores, each taking the rows
+where runs start; which side of the cut each sample lies on is worked
+out once for each run length and corner, rather than at every place; and
+a run stops growing at the first cell with no edge in it. The runs found are put in one order before any is chosen, so
 the bricks are the same on any number of threads; `picture_sheet --bricks`
 fingerprints every brick of 64 faces and showed none changed. The
-halving of the size check measures the next three steps' sizes at once
-on the cores and walks through them as one step at a time would. A
+binary search for the least size measures the sizes of its next three
+steps at once, on separate cores, and then takes them in turn, as one
+step at a time would. A
 face 100 across now builds in about 0.06 to 0.2 s and one 200 across
 in 0.2 to 0.7 s on a 16-thread desktop, against 0.4 to 2.7 s and 1 to
 3.6 s before (brickloft-notes/pixel84).
