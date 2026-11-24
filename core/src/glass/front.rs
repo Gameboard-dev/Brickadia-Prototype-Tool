@@ -50,7 +50,7 @@ impl Front {
         for (i, b) in built.bricks.iter().enumerate() {
             let Some(info) = shape_info(b.mask) else { continue };
             let colour = built.shades.get(i).copied().unwrap_or(0);
-            let own = built.tints.get(i).copied().flatten();
+            let own = built.colours.get(i).copied().flatten();
             let (eu, ev, ed) = (b.ext[u] as usize * per, b.ext[v] as usize * per, b.ext[axis] as usize * per);
             for a in 0..eu {
                 for c in 0..ev {

@@ -359,7 +359,7 @@ fn least_at(source: &Source, face: [i32; 2], t: f64) -> i32 {
 /// (FNV-1a over their printed form): two builds with the same number laid
 /// the same bricks. <https://en.wikipedia.org/wiki/Fowler%E2%80%93Noll%E2%80%93Vo_hash_function>
 fn fingerprint(built: &Built) -> u64 {
-    let text = format!("{:?}{:?}{:?}{:?}", built.bricks, built.shades, built.tints, built.seams);
+    let text = format!("{:?}{:?}{:?}{:?}", built.bricks, built.shades, built.colours, built.seams);
     text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
 }
 

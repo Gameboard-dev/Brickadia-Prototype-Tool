@@ -31,9 +31,11 @@ pub struct Painter {
     /// and not its index. Few bricks have any, and none for other paints.
     seams: Vec<(([i32; 3], [i32; 3], u8), Vec<i32>)>,
     /// for a window drawn from a picture, each brick of its glass's own colour
-    /// (see `brickloft_core::spec::Built::tints`), by its place, size and
+    /// (see `brickloft_core::spec::Built::colours`), by its place, size and
     /// shape as `seams` are; empty for every other form
     tints: Vec<(([i32; 3], [i32; 3], u8), [u8; 3])>,
+    /// for a glazed form, the alpha its panes are coloured in ([`pane_alpha`])
+    panes: Option<u8>,
 }
 
 impl Painter {
@@ -53,9 +55,9 @@ impl Painter {
             }
             seams.sort_unstable_by_key(|s| s.0);
         }
-        let mut tints: Vec<(([i32; 3], [i32; 3], u8), [u8; 3])> = if patterned { built.bricks.iter().zip(&built.tints).filter_map(|(b, t)| t.map(|t| ((b.min, b.ext, b.mask), t))).collect() } else { Vec::new() };
+        let mut tints: Vec<(([i32; 3], [i32; 3], u8), [u8; 3])> = if patterned { built.bricks.iter().zip(&built.colours).filter_map(|(b, t)| t.map(|t| ((b.min, b.ext, b.mask), t))).collect() } else { Vec::new() };
         tints.sort_unstable_by_key(|t| t.0);
-        Painter { paint: paint.clone(), patterned, bounds: (!patterned).then(|| bounds.unwrap_or(([0; 3], [1; 3]))), along, place, water, seams, tints }
+        Painter { paint: paint.clone(), patterned, bounds: (!patterned).then(|| bounds.unwrap_or(([0; 3], [1; 3]))), along, place, water, seams, panes: pane_alpha(spec), tints }
     }
 
     /// Where `brick` was joined from ramps that run on: see [`Painter::seams`].
@@ -71,6 +73,8 @@ impl Painter {
     /// cut where the colour changes along it (see `Paint::cut_along`), and
     /// any other is put whole.
     pub fn paint(&self, brick: &CellBrick, shade: u8, mut put: impl FnMut(CellBrick, Option<crate::paint::Rgba>)) {
+        // (a glazed form's panes in its Transparency's alpha: see `glazed`)
+        let mut put = |piece: CellBrick, colour| put(piece, glazed(self.panes, Some(shade), colour));
         if self.patterned {
             let tint = self.tints.binary_search_by_key(&(brick.min, brick.ext, brick.mask), |t| t.0).ok().map(|n| self.tints[n].1);
             return put(*brick, tinted(self.paint.shade(shade), tint));
@@ -121,9 +125,9 @@ pub(super) fn water_of(paint: &Paint, spec: &Spec) -> Option<(crate::paint::Rgba
 pub(super) type Shown<'a> = (&'a Built, &'a Paint, Option<Bounds>, [i32; 3], &'a Spec);
 
 /// What is left of a form's bricks that a join cut, joined up again and
-/// coloured (see [`loose_joined`]), with the paint and the box it was
-/// coloured by.
-pub(super) type Loose = ((Paint, Option<Bounds>), Vec<(CellBrick, Option<crate::paint::Rgba>)>);
+/// coloured (see [`loose_joined`]), with the paint, the box and the glass
+/// it was coloured by (see `drawing::DrawnBy`).
+pub(super) type Loose = ((Paint, Option<Bounds>, Option<brickloft_core::glass::Glass>), Vec<(CellBrick, Option<crate::paint::Rgba>)>);
 
 /// One form's share of a join: its pieces; what is left of its cut bricks,
 /// joined up and coloured on the join's own thread (none where it was put
@@ -161,7 +165,7 @@ impl Part {
     /// which nothing reads of a form's own share).
     pub(super) fn drawn_apart(form: Shown, dim: Option<bool>) -> Part {
         let mut part = Part::own(&form, 0);
-        let by = super::drawing::DrawnBy { paint: form.1.clone(), bounds: form.2, water: water_of(form.1, form.4), dim };
+        let by = super::drawing::DrawnBy { paint: form.1.clone(), bounds: form.2, water: water_of(form.1, form.4), dim, glass: form.4.glass };
         part.drawing = Some(Arc::new(super::drawing::draw(form, &part, by, None)));
         part
     }
@@ -241,10 +245,31 @@ pub(super) fn colour_of(form: Shown, from: Option<usize>, brick: &CellBrick) -> 
     let (lo, hi) = bounds.unwrap_or(([0; 3], [1; 3]));
     // (a plant's blend or stripes run up it, from its foot, however it has been turned)
     let (axis, back) = grows_along(spec).unwrap_or((paint.axis.min(2), false));
-    match from {
-        Some(n) if patterned => tinted(paint.shade(built.shades[n]), built.tints.get(n).copied().flatten()),
+    let colour = match from {
+        Some(n) if patterned => tinted(paint.shade(built.shades[n]), built.colours.get(n).copied().flatten()),
         Some(n) => paint.colour_along(&built.bricks[n], lo, hi, axis, back),
         None => paint.colour_along(brick, lo, hi, axis, back),
+    };
+    glazed(pane_alpha(spec), from.and_then(|n| built.shades.get(n).copied()), colour)
+}
+
+/// The alpha a glazed form's panes are coloured in, by its glass's
+/// Transparency (see `brickloft_core::glass::Glass::transparency`); `None`
+/// for a form with no glass.
+pub(super) fn pane_alpha(spec: &Spec) -> Option<u8> {
+    spec.glass.map(|glass| brickloft_core::glass::alpha_clear(glass.transparency))
+}
+
+/// `colour`, for a brick of part `shade` of a form whose panes are in
+/// `alpha` ([`pane_alpha`]): a pane (any part but the frame or lead,
+/// `brickloft_core::glass::FRAME`) in that alpha whatever its colour's own,
+/// so that one slider sets how clear a whole window is (the user,
+/// 2026-11-23). Only here, where a brick is coloured, and not in the build:
+/// a change of it fits no brick (see `state::unbuilt`).
+pub(super) fn glazed(alpha: Option<u8>, shade: Option<u8>, colour: Option<crate::paint::Rgba>) -> Option<crate::paint::Rgba> {
+    match (alpha, shade) {
+        (Some(alpha), Some(shade)) if shade != brickloft_core::glass::FRAME => colour.map(|[r, g, b, _]| [r, g, b, alpha]),
+        _ => colour,
     }
 }
 

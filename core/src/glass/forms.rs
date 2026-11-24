@@ -101,7 +101,7 @@ pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> 
                 Some(direction) => {
                     let pitch = (glass.piece + glass.lead) as f64;
                     let keys: Vec<Option<u64>> = (0..w * h).map(|i| inside[i].then(|| stained::stripe(DVec2::new((i % w) as f64 + 0.5 - w as f64 / 2.0, (i / w) as f64 + 0.5 - edge as f64), direction, pitch, seed) as u64)).collect();
-                    stained::Picture::of(w, h, &keys, |k| stained::stripe_colour(seed, k as i64, glass.colours))
+                    stained::Picture::hued(w, h, &keys, |k| hue::Hue::Stripe { seed, k: k as i64 }, |hue| hued(&glass, hue).0)
                 }
                 None => match source {
                     // (a picture: each cell of glass its own colour, see `Tinted`; each face cut on the slant once the box is laid, below)
@@ -126,6 +126,9 @@ pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> 
                 laid.tints.extend(&t.colours);
             }
         }
+    }
+    for (seed, groups) in pictures.iter().flatten().flatten().filter_map(|drawing| if let Drawing::Pieces(picture, _) = drawing { picture.groups.as_ref() } else { None }) {
+        laid.hues.groups(*seed, groups);
     }
     for z in 0..n[2] {
         for y in 0..n[1] {
@@ -154,12 +157,12 @@ pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> 
                     let k = face.unwrap_or(through);
                     let (a, b) = plane_axes(k);
                     let colour = match drawing {
-                        Drawing::Pieces(picture, lead) => picture.colour_at(at[a], at[b]).filter(|_| !lead[at[a] + n[a] * at[b]]).map(|c| (c, NO_TONE)),
-                        Drawing::Tinted(t) => Some(t.tone[at[a] + n[a] * at[b]]).filter(|&tone| tone != NO_TONE).map(|tone| (TINTED, first_tone[k][side] + tone)),
+                        Drawing::Pieces(picture, lead) => picture.colour_at(at[a], at[b]).filter(|_| !lead[at[a] + n[a] * at[b]]).map(|_| (picture.tint_at(at[a], at[b]), NO_TONE)),
+                        Drawing::Tinted(t) => Some(t.tone[at[a] + n[a] * at[b]]).filter(|&tone| tone != NO_TONE).map(|tone| ((TINTED, hue::Hue::Fixed), first_tone[k][side] + tone)),
                     };
                     match colour {
-                        Some((colour, tone)) if sheet(depth).contains(&inward[k]) => {
-                            laid.put(index, Choice::WHOLE, colour);
+                        Some((tint, tone)) if sheet(depth).contains(&inward[k]) => {
+                            laid.put_hued(index, Choice::WHOLE, tint);
                             if tone != NO_TONE {
                                 laid.tone[index] = tone;
                             }
@@ -178,15 +181,15 @@ pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> 
                     across[a][at[a]] || across[b][at[b]]
                 });
                 if pane || frame {
-                    let part = match face.filter(|_| pane && glass.stained()) {
+                    let tint = match face.filter(|_| pane && glass.stained()) {
                         // (a quarry: one colour by its face and its place on it)
                         Some(k) => {
                             let (a, b) = ((k + 1) % 3, (k + 2) % 3);
-                            glass.piece_colour(((2 * k + side) as u64) << 48 | quarry[a][at[a]] << 24 | quarry[b][at[b]])
+                            hued(&glass, hue::Hue::Piece(((2 * k + side) as u64) << 48 | quarry[a][at[a]] << 24 | quarry[b][at[b]]))
                         }
-                        None => plain(pane),
+                        None => fixed(plain(pane)),
                     };
-                    laid.put(index, Choice::WHOLE, part);
+                    laid.put_hued(index, Choice::WHOLE, tint);
                 }
             }
         }
@@ -217,7 +220,7 @@ pub(super) fn cube(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> 
 /// An arch and a circle are the same outline in every slice along their
 /// axis, so the outline's cells are decided once each, and a form a
 /// hundred deep costs no more to lay than one slice of it.
-pub(super) fn pushed<T>(axis: usize, flat: Flat, most: i64, decide: impl Fn(usize, &Cell) -> T, slice: impl Fn(&T, usize) -> Option<(Choice, u8)>) -> Option<Laid> {
+pub(super) fn pushed<T>(axis: usize, flat: Flat, most: i64, decide: impl Fn(usize, &Cell) -> T, slice: impl Fn(&T, usize) -> Option<(Choice, Tint)>) -> Option<Laid> {
     let (ua, va) = plane_axes(axis);
     let (nu, nv) = ((flat.max[0] - flat.min[0]).max(0) as usize, (flat.max[1] - flat.min[1]).max(0) as usize);
     let mut low = [0; 3];
@@ -230,9 +233,9 @@ pub(super) fn pushed<T>(axis: usize, flat: Flat, most: i64, decide: impl Fn(usiz
         for y in 0..n[1] {
             for x in 0..n[0] {
                 let at = [x, y, z];
-                if let Some((choice, part)) = slice(&outline[at[ua] + nu * at[va]], at[axis]) {
+                if let Some((choice, tint)) = slice(&outline[at[ua] + nu * at[va]], at[axis]) {
                     let index = laid.index(at);
-                    laid.put(index, choice, part);
+                    laid.put_hued(index, choice, tint);
                 }
             }
         }
@@ -320,7 +323,7 @@ pub(super) fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, 
     let sheet = |p: DVec3| wall(p).max(stroke.nearest(p).d - half_pane);
     let faces = faces(spec);
     if !stained {
-        return pushed(axis, flat, spec.most_cells, |_, cell| (cell.against(&wall, faces), cell.told(&wall, &sheet, &bar, faces)), |(rib, inner), w| if ribs[w] { rib.map(|c| (c, FRAME)) } else { inner.map(|(c, pane)| (c, plain(pane))) });
+        return pushed(axis, flat, spec.most_cells, |_, cell| (cell.against(&wall, faces), cell.told(&wall, &sheet, &bar, faces)), |(rib, inner), w| if ribs[w] { rib.map(|c| (c, fixed(FRAME))) } else { inner.map(|(c, pane)| (c, fixed(plain(pane)))) });
     }
     // The lead in the pane: across the curve a piece's length apart (or a
     // stripe's, striped across it; none, striped along it, where the
@@ -358,19 +361,19 @@ pub(super) fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, 
     let between_purlins = |p: DVec3| at(p).map_or(0, |s| lead_purlins.partition_point(|m| *m < s) as u64);
     pushed(axis, flat, spec.most_cells, |_, cell| (cell.against(&wall, faces), cell.told(&wall, &sheet, &bar, faces), between_purlins(cell.middle), leaded(cell.middle), cell.against(&lead_wall, faces)), |(rib, inner, purlin, lead, came), w| {
         if ribs[w] {
-            return rib.map(|c| (c, FRAME));
+            return rib.map(|c| (c, fixed(FRAME)));
         }
         // (the lead, where the cell is the pane's and not a bar of the frame's)
         if (lead_ribs[w] || *lead) && inner.is_some_and(|(_, pane)| pane) {
-            return came.map(|c| (c, FRAME));
+            return came.map(|c| (c, fixed(FRAME)));
         }
         // (a piece's colour: by its place between the purlins and the ribs, or a stripe's by its place along whichever runs across it)
-        let colour = match striped {
-            Some(Direction::Across) => stained::stripe_colour(glass.seed, *purlin as i64, glass.colours),
-            Some(_) => stained::stripe_colour(glass.seed, between_ribs[w] as i64, glass.colours),
-            None => glass.piece_colour(purlin << 20 | between_ribs[w]),
+        let hue = match striped {
+            Some(Direction::Across) => hue::Hue::Stripe { seed: glass.seed, k: *purlin as i64 },
+            Some(_) => hue::Hue::Stripe { seed: glass.seed, k: between_ribs[w] as i64 },
+            None => hue::Hue::Piece(purlin << 20 | between_ribs[w]),
         };
-        inner.map(|(c, pane)| (c, if pane { colour } else { FRAME }))
+        inner.map(|(c, pane)| (c, if pane { hued(&glass, hue) } else { fixed(FRAME) }))
     })
 }
 
@@ -487,16 +490,26 @@ pub(super) fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, ax
     const SWELL: f64 = 0.15;
     let wall = |p: DVec3| stroke.eval(p).min(fill.eval(DVec2::new(p.x, p.y))) - SWELL;
     let roles = match face {
-        None => (outline_roles(flat, |p| plain(bar(p) > 0.0)), None, None),
+        None => outline_roles(flat, |p| plain(bar(p) > 0.0)),
         Some(subject) => {
             // the frame: the band and the sill, as in plain glass
             let framed = |p: DVec3| stroke.eval(p) <= 0.0 || p.y < bottom + rail;
             let pitch = (glass.piece + glass.lead) as f64;
             let key = |p: DVec3| quarry(p, middle, bottom, pitch);
-            stained_roles(glass, (spec.picture.drawable(), threads), flat, subject, stripes_of(spec), stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| glass.piece_colour(mirrored(k)))
+            // (a picture: drawn over the whole box, the face being the fill inside the frame, as `face_box` has it)
+            let source = spec.picture.drawable().filter(|_| subject.0.from_picture());
+            if source.is_some() {
+                return windowed(spec, axis, flat, &wall, &stained_roles(glass, (source, threads), flat, subject, None, stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| hue::Hue::Piece(mirrored(k))));
+            }
+            // (the picture drawn on the box less the room it has past the band, the box a fill's outline has, so
+            // that a picture laid out by its canvas's size, a Floral or a Grisaille one, is where it was: the face
+            // is inside the fill, and the room is all frame; see `spec::band_room`)
+            let room = crate::spec::band_room(spec);
+            let canvas = Flat { min: [flat.min[0] + room, flat.min[1]], max: [flat.max[0] - room, flat.max[1] - room], ..flat };
+            widened(canvas, flat, stained_roles(glass, (None, threads), canvas, subject, stripes_of(spec), stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| hue::Hue::Piece(mirrored(k))))
         }
     };
-    windowed(spec, axis, flat, &wall, &roles.0, roles.1.as_ref(), roles.2.as_ref())
+    windowed(spec, axis, flat, &wall, &roles)
 }
 
 /// Which quarry of a grid `pitch` apart a place is in, its columns
@@ -524,10 +537,22 @@ pub(super) fn mirrored(k: u64) -> u64 {
 
 /// The middles of the cells of a flat outline's box, x fastest, as
 /// [`Cell::over`] places them, each given its part by `part`.
-pub(super) fn outline_roles(flat: Flat, part: impl Fn(DVec3) -> u8) -> Vec<u8> {
+pub(super) fn outline_roles(flat: Flat, part: impl Fn(DVec3) -> u8) -> Roles {
     let nu = (flat.max[0] - flat.min[0]).max(0) as usize;
     let nv = (flat.max[1] - flat.min[1]).max(0) as usize;
-    (0..nu * nv).map(|i| part(DVec3::new((flat.min[0] + (i % nu) as i32) as f64 + 0.5, (flat.min[1] + (i / nu) as i32) as f64 + 0.5, 0.0))).collect()
+    let tint = (0..nu * nv).map(|i| fixed(part(DVec3::new((flat.min[0] + (i % nu) as i32) as f64 + 0.5, (flat.min[1] + (i / nu) as i32) as f64 + 0.5, 0.0)))).collect();
+    Roles { tint, ridge: None, groups: None, tinted: None }
+}
+
+/// The parts of a flat window's outline cells, x fastest, each with the
+/// hue it follows (see [`hue`]); with its lead's own layer where it has one
+/// ([`Ridge`]), and the parts of the picture its hues colour by group.
+pub(super) struct Roles {
+    pub(super) tint: Vec<Tint>,
+    pub(super) ridge: Option<Ridge>,
+    pub(super) groups: Option<(u64, Vec<palette::Group>)>,
+    /// a face drawn from a picture (see [`Tinted`])
+    pub(super) tinted: Option<Tinted>,
 }
 
 /// A flat outline pushed through a depth as a window: each cell of the
@@ -553,16 +578,17 @@ pub(super) fn outline_roles(flat: Flat, part: impl Fn(DVec3) -> u8) -> Vec<u8> {
 /// A face drawn from a picture (`tinted`, see [`Tinted`]) has each cell of
 /// its glass the colour of its piece, and its slants laid as two ramps a
 /// run (see [`Tinted::lay`]).
-pub(super) fn windowed(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec3) -> f64, roles: &[u8], ridge: Option<&Ridge>, tinted: Option<&Tinted>) -> Option<Laid> {
-    let mut laid = windowed_cells(spec, axis, flat, wall, roles, ridge)?;
-    if let Some(t) = tinted {
+pub(super) fn windowed(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec3) -> f64, roles: &Roles) -> Option<Laid> {
+    let mut laid = windowed_cells(spec, axis, flat, wall, roles)?;
+    if let Some(t) = &roles.tinted {
         t.lay(&mut laid, axis, flat);
     }
     Some(laid)
 }
 
 /// [`windowed`]'s cells, before a picture's colours are given them.
-fn windowed_cells(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec3) -> f64, roles: &[u8], ridge: Option<&Ridge>) -> Option<Laid> {
+fn windowed_cells(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec3) -> f64, roles: &Roles) -> Option<Laid> {
+    let ridge = roles.ridge.as_ref();
     let depth = flat.depth.max(1);
     let thick = if depth % 2 == 1 { 1 } else { 2.min(depth) };
     let from = (depth - thick) / 2;
@@ -574,21 +600,26 @@ fn windowed_cells(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec3) ->
     // the step is half a cell, and a line of lead, a cell wide, is in the first alone; see `orders`)
     let n = orders(flat.depth) as usize;
     let decide = |i: usize, cell: &Cell| {
-        let layer = ridge.filter(|r| r.face[i]).map(|r| ((1..=n).map(|k| cell.fitted(&|p: DVec3| r.picture.dark(p.x - x0, p.y - y0).map_or(1.0, |d| d + 0.5 * (k - 1) as f64))).collect::<Vec<_>>(), r.glass[i]));
-        (roles[i], cell.against(wall, faces), layer)
+        let layer = ridge.filter(|r| r.face[i]).map(|r| ((1..=n).map(|k| cell.fitted(&|p: DVec3| r.picture.dark(p.x - x0 - r.at[0] as f64, p.y - y0 - r.at[1] as f64).map_or(1.0, |d| d + 0.5 * (k - 1) as f64))).collect::<Vec<_>>(), r.glass[i]));
+        (roles.tint[i], cell.against(wall, faces), layer)
     };
     // (in a slice that stands proud of the glass, a cell that is not frame is empty)
-    pushed(axis, flat, spec.most_cells, decide, |(role, choice, layer), w| {
+    let mut laid = pushed(axis, flat, spec.most_cells, decide, |(role, choice, layer), w| {
         let glass_slice = (from..from + thick).contains(&(w as i32));
         // (how many slices out from the glass this one is, 1 the nearest)
         let out = if (w as i32) < from { from - w as i32 } else { w as i32 - from - thick + 1 };
         match layer {
-            Some((_, part)) if glass_slice => choice.map(|c| (c, *part)),
-            Some((lead, _)) => lead[(out.max(1) as usize).min(n) - 1].map(|c| (c, FRAME)),
-            None if glass_slice || *role == FRAME => choice.map(|c| (c, *role)),
+            // (the glass under the lead's layer says nothing of its hue: see `stained::paint`)
+            Some((_, part)) if glass_slice => choice.map(|c| (c, if *part == FRAME { fixed(FRAME) } else { (*part, hue::Hue::Unknown) })),
+            Some((lead, _)) => lead[(out.max(1) as usize).min(n) - 1].map(|c| (c, fixed(FRAME))),
+            None if glass_slice || role.0 == FRAME => choice.map(|c| (c, *role)),
             None => None,
         }
-    })
+    })?;
+    if let Some((seed, groups)) = &roles.groups {
+        laid.hues.groups(*seed, groups);
+    }
+    Some(laid)
 }
 
 /// How many orders a window of `depth` slices has its tracery in: one
@@ -764,6 +795,9 @@ pub(super) struct Ridge {
     picture: stained::Picture,
     face: Vec<bool>,
     pub(super) glass: Vec<u8>,
+    /// Where the picture's low corner is in the outline's box, in cells:
+    /// nothing but where it was drawn on a part of the box (see [`widened`]).
+    at: [i32; 2],
 }
 
 impl Ridge {
@@ -789,8 +823,32 @@ impl Ridge {
                 }
             })
             .collect();
-        Ridge { picture, face, glass }
+        Ridge { picture, face, glass, at: [0, 0] }
     }
+}
+
+/// The parts of a flat window's cells and its lead's layer, drawn on the
+/// part `canvas` of its box, as the whole box `whole` has them: frame
+/// outside `canvas`, and no face there. For an arched window, whose box
+/// reaches past its band's outer half (see `spec::band_room`) while its
+/// picture is drawn where it was before.
+pub(super) fn widened(canvas: Flat, whole: Flat, Roles { tint: roles, ridge, groups, .. }: Roles) -> Roles {
+    let (nu, nv) = ((whole.max[0] - whole.min[0]).max(0) as usize, (whole.max[1] - whole.min[1]).max(0) as usize);
+    let (cu, cv) = ((canvas.max[0] - canvas.min[0]).max(0) as usize, (canvas.max[1] - canvas.min[1]).max(0) as usize);
+    let at = [canvas.min[0] - whole.min[0], canvas.min[1] - whole.min[1]];
+    // (each cell of the whole box, as the index of the canvas's cell it is, where it is one)
+    let from = |i: usize| {
+        let (x, y) = ((i % nu) as i32 - at[0], (i / nu) as i32 - at[1]);
+        (x >= 0 && y >= 0 && (x as usize) < cu && (y as usize) < cv).then(|| x as usize + cu * y as usize)
+    };
+    let tint = (0..nu * nv).map(|i| from(i).map_or(fixed(FRAME), |j| roles[j])).collect();
+    let ridge = ridge.map(|r| Ridge {
+        face: (0..nu * nv).map(|i| from(i).is_some_and(|j| r.face[j])).collect(),
+        glass: (0..nu * nv).map(|i| from(i).map_or(FRAME, |j| r.glass[j])).collect(),
+        at: [r.at[0] + at[0], r.at[1] + at[1]],
+        picture: r.picture,
+    });
+    Roles { tint, ridge, groups, tinted: None }
 }
 
 thread_local! {
@@ -824,15 +882,15 @@ pub fn face_picture(spec: &Spec) -> Option<stained::Picture> {
 /// Drawn from a picture (`source`, where the subject is one), the face is
 /// [`TINTED`] glass with no lead of its own, each cell its piece's colour
 /// (see [`Tinted`]), and the frame round it.
-pub(super) fn stained_roles(glass: Glass, (source, threads): (Option<&super::pictorial::Source>, Threads), flat: Flat, (subject, size): (Subject, i32), stripes: Option<Direction>, outline: stained::Outline, face: impl Fn(DVec3) -> bool, key: impl Fn(DVec3) -> u64, colour: impl Fn(u64) -> u8) -> (Vec<u8>, Option<Ridge>, Option<Tinted>) {
+pub(super) fn stained_roles(glass: Glass, (source, threads): (Option<&super::pictorial::Source>, Threads), flat: Flat, (subject, size): (Subject, i32), stripes: Option<Direction>, outline: stained::Outline, face: impl Fn(DVec3) -> bool, key: impl Fn(DVec3) -> u64, hue: impl Fn(u64) -> hue::Hue) -> Roles {
     let nu = (flat.max[0] - flat.min[0]).max(0) as usize;
     let nv = (flat.max[1] - flat.min[1]).max(0) as usize;
     let middle = |i: usize| DVec3::new((flat.min[0] + (i % nu) as i32) as f64 + 0.5, (flat.min[1] + (i / nu) as i32) as f64 + 0.5, 0.0);
     let inside: Vec<bool> = (0..nu * nv).map(|i| face(middle(i))).collect();
     if let Some(source) = source.filter(|_| subject.from_picture()) {
         let drawn = super::pictorial::paint(source, &stained::Canvas { w: nu, h: nv, inside: inside.clone(), outline, size, orders: orders(flat.depth) }, glass.detail, threads);
-        let roles = inside.iter().map(|&i| if i { TINTED } else { FRAME }).collect();
-        return (roles, None, Some(Tinted::of(drawn)));
+        let tint = inside.iter().map(|&i| fixed(if i { TINTED } else { FRAME })).collect();
+        return Roles { tint, ridge: None, groups: None, tinted: Some(Tinted::of(drawn)) };
     }
     let picture = if stained::PICTURES.contains(&subject) {
         stained::paint(subject, &stained::Canvas { w: nu, h: nv, inside: inside.clone(), outline, size, orders: orders(flat.depth) }, &glass, glass.seed)
@@ -841,17 +899,18 @@ pub(super) fn stained_roles(glass: Glass, (source, threads): (Option<&super::pic
         let origin = DVec2::new((flat.min[0] + flat.max[0]) as f64 / 2.0, (flat.min[1] + 1) as f64);
         let pitch = (glass.piece + glass.lead) as f64;
         let keys: Vec<Option<u64>> = (0..nu * nv).map(|i| inside[i].then(|| { let m = middle(i); stained::stripe(DVec2::new(m.x, m.y) - origin, direction, pitch, glass.seed) as u64 })).collect();
-        stained::Picture::of(nu, nv, &keys, |k| stained::stripe_colour(glass.seed, k as i64, glass.colours))
+        stained::Picture::hued(nu, nv, &keys, |k| hue::Hue::Stripe { seed: glass.seed, k: k as i64 }, |h| hued(&glass, h).0)
     } else {
         let keys: Vec<Option<u64>> = (0..nu * nv).map(|i| inside[i].then(|| key(middle(i)))).collect();
-        stained::Picture::of(nu, nv, &keys, colour)
+        stained::Picture::hued(nu, nv, &keys, hue, |h| hued(&glass, h).0)
     };
     FACE.with(|f| if let Some(kept) = f.borrow_mut().as_mut() { *kept = Some(picture.clone()) });
     let lead = picture.lead(glass.lead);
-    let roles = (0..nu * nv).map(|i| if lead[i] { FRAME } else { picture.colour_at(i % nu, i / nu).unwrap_or(FRAME) }).collect();
+    let tint = (0..nu * nv).map(|i| if lead[i] { fixed(FRAME) } else { picture.tint_at(i % nu, i / nu) }).collect();
+    let groups = picture.groups.clone();
     // (a picture with a lead's own layer, the Cathedral's, comes with it, for `windowed` to lay)
     let ridge = picture.ridge.is_some().then(|| Ridge::of(picture, inside));
-    (roles, ridge, None)
+    Roles { tint, ridge, groups, tinted: None }
 }
 
 /// A circle glazed as a round window, after the user's own: a rim round
@@ -964,7 +1023,7 @@ pub(super) fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, fl
     const SWELL: f64 = 0.15;
     let wall = |p: DVec3| region.eval(DVec2::new(p.x, p.y)) - SWELL;
     let roles = match face {
-        None => (outline_roles(flat, |p| plain(bar(p) > 0.0)), None, None),
+        None => outline_roles(flat, |p| plain(bar(p) > 0.0)),
         Some(subject) => {
             let rim = glass.lead.max(CURVED_FRAME) as f64;
             let polar = |p: DVec3| {
@@ -997,14 +1056,11 @@ pub(super) fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, fl
                 let n = spokes[band - 1];
                 (band as u64) << 32 | ((angle / std::f64::consts::TAU * n as f64).floor() as u64).min(n - 1)
             };
-            // (each ring in two colours in turn round it, and the boss and the rings in colours counted on from one the seed chooses, so that no two next to each other are alike while there are three colours or more)
-            let first = stained::mix(glass.seed, 0x705e);
-            // (in a period's colours, each ring's two drawn in its shares; Mixed as before the periods)
-            let colour = |k: u64| if glass.period == Period::Mixed { 1 + ((first + ((k >> 32) << 1 | (k & 1))) % glass.colours as u64) as u8 } else { glass.piece_colour((k >> 32) << 1 | (k & 1)) };
-            stained_roles(glass, (spec.picture.drawable(), threads), flat, subject, stripes_of(spec), stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, colour)
+            // (each ring in two colours in turn round it: see `Glass::ring_colour`)
+            stained_roles(glass, (spec.picture.drawable(), threads), flat, subject, stripes_of(spec), stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, hue::Hue::Ring)
         }
     };
-    windowed(spec, axis, flat, &wall, &roles.0, roles.1.as_ref(), roles.2.as_ref())
+    windowed(spec, axis, flat, &wall, &roles)
 }
 
 /// A spline's filled outline glazed as a window: its edge a rim, a rail's
@@ -1035,14 +1091,14 @@ pub(super) fn outline(spec: &Spec, glass: Glass, fill: &Fill, axis: usize, flat:
             let posts: Vec<f64> = middles(right - left, post, glass.width as f64).into_iter().map(|m| left + m).collect();
             let rails: Vec<f64> = middles(top - bottom, rail, glass.height as f64).into_iter().map(|m| bottom + m).collect();
             let bar = |p: DVec3| (fill.eval(DVec2::new(p.x, p.y)) + rim).min(from_nearest(&posts, p.x) - post / 2.0).min(from_nearest(&rails, p.y) - rail / 2.0);
-            (outline_roles(flat, |p| plain(bar(p) > 0.0)), None, None)
+            outline_roles(flat, |p| plain(bar(p) > 0.0))
         }
         Some(subject) => {
             let rim = glass.lead.max(CURVED_FRAME) as f64;
             let pitch = (glass.piece + glass.lead) as f64;
             let key = |p: DVec3| quarry(p, middle, bottom, pitch);
-            stained_roles(glass, (spec.picture.drawable(), threads), flat, subject, stripes_of(spec), stained::Outline::Free, |p| fill.eval(DVec2::new(p.x, p.y)) < -rim, key, |k| glass.piece_colour(mirrored(k)))
+            stained_roles(glass, (spec.picture.drawable(), threads), flat, subject, stripes_of(spec), stained::Outline::Free, |p| fill.eval(DVec2::new(p.x, p.y)) < -rim, key, |k| hue::Hue::Piece(mirrored(k)))
         }
     };
-    windowed(spec, axis, flat, &wall, &roles.0, roles.1.as_ref(), roles.2.as_ref())
+    windowed(spec, axis, flat, &wall, &roles)
 }

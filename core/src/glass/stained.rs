@@ -430,9 +430,43 @@ pub struct Picture {
     /// that glass there, the glass laid under the line as a glazier lays
     /// it under the lead. Empty for a picture without a layer.
     pub behind: Vec<u8>,
+    /// Each piece's hue, what its colour follows (see [`super::hue`]), so
+    /// that a change of Period or Colours recolours the form's bricks
+    /// without fitting them again. Empty where the picture does not say:
+    /// the form is then built again for such a change.
+    pub hue: Vec<super::hue::Hue>,
+    /// The parts its [`super::hue::Hue::Group`]s are of, with the seed
+    /// they were coloured with (see [`super::palette::colour_groups`]).
+    pub groups: Option<(u64, Vec<super::palette::Group>)>,
 }
 
 impl Picture {
+    /// [`Picture::of`], each piece of the hue `hue_of` its key, in the
+    /// colour `colour` gives that hue.
+    pub fn hued(w: usize, h: usize, key: &[Option<u64>], hue_of: impl Fn(u64) -> super::hue::Hue, colour: impl Fn(super::hue::Hue) -> u8) -> Picture {
+        // (`of` asks for each piece's colour once, in the order of the pieces)
+        let hues = std::cell::RefCell::new(Vec::new());
+        let mut picture = Picture::of(w, h, key, |k| {
+            let hue = hue_of(k);
+            hues.borrow_mut().push(hue);
+            colour(hue)
+        });
+        picture.hue = hues.into_inner();
+        picture
+    }
+
+    /// The cell `(x, y)`'s colour and the hue it follows: the frame's
+    /// outside the face, and [`super::hue::Hue::Unknown`] for glass of a
+    /// picture that does not say.
+    pub(super) fn tint_at(&self, x: usize, y: usize) -> (u8, super::hue::Hue) {
+        use super::hue::Hue;
+        match self.piece.get(x + self.w * y).copied().filter(|p| *p != OUTSIDE) {
+            None => (super::FRAME, Hue::Fixed),
+            Some(p) if self.colour[p as usize] == super::FRAME => (super::FRAME, Hue::Fixed),
+            Some(p) => (self.colour[p as usize], self.hue.get(p as usize).copied().unwrap_or(Hue::Unknown)),
+        }
+    }
+
     /// A picture from a key for each cell (`None` outside the face): each
     /// patch of cells with one key, joined side to side, a piece, its
     /// colour `colour_of` its key. Two patches of one key apart from each
@@ -460,7 +494,7 @@ impl Picture {
                 }
             }
         }
-        Picture { w, h, piece, colour, ridge: None, behind: Vec::new() }
+        Picture { w, h, piece, colour, ridge: None, behind: Vec::new(), hue: Vec::new(), groups: None }
     }
 
     /// How far the place `(x, y)` (in cells from the picture's low
@@ -731,7 +765,10 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
     use super::cut;
     use super::palette::{self, Group, Period};
     if subject == Subject::Rose {
-        return super::flower::paint(canvas, seed, glass.piece, glass.border);
+        // (in its own colours, whatever Period and Colours say)
+        let mut picture = super::flower::paint(canvas, seed, glass.piece, glass.border);
+        picture.hue = vec![super::hue::Hue::Fixed; picture.colour.len()];
+        return picture;
     }
     let (w, h) = (canvas.w, canvas.h);
     let Some(place) = Place::of(canvas) else { return Picture::of(w, h, &vec![None; w * h], |_| 0) };
@@ -788,7 +825,27 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
         cut::join_slivers(w, h, &mut key, &drawn.group, (wide * wide / 3.0) as usize);
     }
     let keys: Vec<Option<u64>> = key.iter().map(|k| (*k != u64::MAX).then_some(*k)).collect();
-    let mut picture = Picture::of(w, h, &keys, |k| if k >> 52 == 0xfff { 0 } else { colours[(k >> 52) as usize] });
+    // Each part's hue (see `super::hue`): a Floral picture's its group's,
+    // which a period recolours as `palette::colour_groups` colours it here;
+    // a Grisaille's fixed, in grisaille's colours whatever the period; and a
+    // Cathedral's not said, since the glass under its lead's own layer is
+    // laid part to part, and a period that makes two parts beside each
+    // other one colour joins their bricks.
+    use super::hue::Hue;
+    let colour = |k: u64| if k >> 52 == 0xfff { 0 } else { colours[(k >> 52) as usize] };
+    let mut picture = match subject {
+        Subject::Floral => {
+            let mut picture = Picture::hued(w, h, &keys, |k| if k >> 52 == 0xfff { Hue::Fixed } else { Hue::Group { seed, g: (k >> 52) as u32 } }, |hue| if let Hue::Group { g, .. } = hue { colours[g as usize] } else { 0 });
+            picture.groups = Some((seed, drawn.groups.clone()));
+            picture
+        }
+        Subject::Grisaille => {
+            let mut picture = Picture::of(w, h, &keys, colour);
+            picture.hue = vec![Hue::Fixed; picture.colour.len()];
+            picture
+        }
+        _ => Picture::of(w, h, &keys, colour),
+    };
     picture.ridge = drawn.ridge.take();
     if picture.ridge.is_some() {
         picture.behind = drawn.behind.iter().map(|&g| if g == OUTSIDE || g == STONE { 0 } else { colours[g as usize] }).collect();

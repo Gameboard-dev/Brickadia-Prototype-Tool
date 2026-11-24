@@ -323,6 +323,8 @@ pub(super) fn workspace(state: &State) -> Value {
             "still_building": building[index],
             // (the form being edited's landscape edge, below)
             "landscape_edge": Value::Null,
+            // (and the form being edited's Pillar height, below)
+            "pillar_height": Value::Null,
         });
         // (and its notes, below)
         for (name, _) in State::NOTES {
@@ -333,6 +335,8 @@ pub(super) fn workspace(state: &State) -> Value {
     let mut listed: Vec<Value> = brickloft_core::par::Threads::available().map_ranges(forms.len(), 64, |range| range.map(one).collect::<Vec<Value>>()).concat();
     // (a landscape's edge: how far lowering its ground grew it past its points, and where its dots are, on that edge)
     listed[0]["landscape_edge"] = json!(state.landscape_edge().map(|(grown, dots)| json!({ "grown_past_points": (grown * 100.0).round() / 100.0, "dots": dots.iter().map(|d| rounded(*d)).collect::<Vec<_>>() })));
+    // (how high an arch on legs stands on them, as the panel's Pillar height says it: where it stands, which its settings do not hold)
+    listed[0]["pillar_height"] = json!(state.arch_pillar_height());
     // (why a setting of the form being edited fell back or is held back, each note the panel shows: see `State::NOTES`)
     for (name, note) in State::NOTES {
         listed[0][name] = json!(note(state));
@@ -686,6 +690,29 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             if !state.line_up() {
                 return Err("an arch that has been given quarter turns cannot be lined up; set `turned` back to 16 first".into());
             }
+        }
+        "level_arch_feet" => {
+            let at = index(&forms)?;
+            if at > 0 {
+                state.activate(at - 1);
+            }
+            if !state.uneven_feet() {
+                return Err("that form is not an arch with its feet at different heights: they are level already, or it is not an arch".into());
+            }
+            state.record();
+            state.level_feet();
+        }
+        "set_pillar_height" => {
+            let at = index(&forms)?;
+            let height = arguments.get("height").and_then(Value::as_f64).filter(|h| (0.0..=brickloft_core::spec::MAX_SPAN).contains(h)).ok_or("height is a number of microbricks, 0 or more")?;
+            if at > 0 {
+                state.activate(at - 1);
+            }
+            if state.arch_pillar_height().is_none() {
+                return Err("that form is not an arch with legs: give it `legs` first".into());
+            }
+            state.record();
+            state.set_arch_pillar_height(height);
         }
         "remove_form" => {
             let at = index(&forms)?;

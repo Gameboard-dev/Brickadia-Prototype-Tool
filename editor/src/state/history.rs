@@ -140,9 +140,13 @@ impl State {
         }
         // (and the bricks set aside the last time, for a form that comes back: see below)
         kept.append(&mut self.spare);
+        // (and where none was built from the form as it is, bricks of it in other colours of glass, coloured anew: so an undo or redo of a
+        // change of Period, and a change of it from MCP, which puts the workspace back whole, fit nothing; see `State::recolour`)
         let mut again = |spec: &Spec| -> Option<(Arc<Built>, Option<Bounds>)> {
             let wanted = fitted(most, spec);
-            let at = kept.iter().position(|(from, ..)| *from == wanted)?;
+            let Some(at) = kept.iter().position(|(from, ..)| *from == wanted) else {
+                return kept.iter().find_map(|(from, built, bounds)| built.recoloured(from, &wanted).map(|built| (Arc::new(built), *bounds)));
+            };
             // (taken, not copied, unless another of the snapshot's forms is the same again)
             Some(kept.iter().skip(at + 1).any(|(from, ..)| *from == wanted).then(|| (kept[at].1.clone(), kept[at].2)).unwrap_or_else(|| { let (_, built, bounds) = kept.swap_remove(at); (built, bounds) }))
         };

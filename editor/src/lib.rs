@@ -378,6 +378,13 @@ pub fn run_form(launch: launch::Launch) {
         let mut asked = panel::Asked::default();
         gui.update(&mut frame.events, frame.accumulated_time, frame.viewport, frame.device_pixel_ratio, |ui| {
             asked = panel::show(ui, &mut state);
+            // Here with the panel's own changes, before the frame's change is
+            // noted, and not noted first as a button's is: a slid height is
+            // then one step to undo when the slider is let go, as any
+            // slider's change is, the last pixel of the slide among it.
+            if let Some(height) = asked.pillar_height {
+                state.set_arch_pillar_height(height);
+            }
             // (a cross for the pointer while the eyedropper waits for a click on a brick)
             if eyedropper::waiting(ui.ctx()) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -789,6 +796,10 @@ pub fn run_form(launch: launch::Launch) {
         if asked.line_up {
             state.record();
             state.line_up();
+        }
+        if asked.level_feet {
+            state.record();
+            state.level_feet();
         }
         if asked.best {
             state.snap_best(None);

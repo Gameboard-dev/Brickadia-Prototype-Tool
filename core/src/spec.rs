@@ -335,14 +335,33 @@ pub struct Built {
     /// colour along the slope cut it there, so that it is coloured as the
     /// ramps it was joined from were (`editor/src/paint.rs`).
     pub seams: Vec<(u32, i32)>,
+    /// For a glazed form, what each brick's colour follows, where a change
+    /// of colour alone (Period, Colours) leaves every brick where it is (see
+    /// [`crate::glass::hue`]): to recolour it by, [`Built::recoloured`].
+    /// `None` for every other build, which is built again for any change.
+    pub tints: Option<std::sync::Arc<crate::glass::hue::Tints>>,
     /// For a window drawn from a picture (`glass::TINTED`): each brick's own
     /// colour, sRGB, in the order of `bricks`, `None` for a brick coloured by
     /// its shade alone (the frame). Empty for every other form. A picture's
     /// colours are as many as it has, more than a shade's byte can number.
-    pub tints: Vec<Option<[u8; 3]>>,
+    pub colours: Vec<Option<[u8; 3]>>,
 }
 
 impl Built {
+    /// These bricks, built from `from`, coloured as `to` colours them:
+    /// where `to` is `from` changed in nothing but the colours of its glass
+    /// ([`crate::glass::Glass::uncoloured`]) and the build kept what its
+    /// colours follow ([`Built::tints`]), the same bricks in the same
+    /// places and order with their colour numbers made anew, in a
+    /// millisecond or so where fitting them again took up to seconds.
+    /// `None` where `to` must be built.
+    pub fn recoloured(&self, from: &Spec, to: &Spec) -> Option<Built> {
+        let tints = self.tints.as_ref()?;
+        let glass = to.glass?.clamped();
+        let uncoloured = |s: &Spec| Spec { glass: s.glass.map(crate::glass::Glass::uncoloured), ..s.clone() };
+        (uncoloured(from) == uncoloured(to)).then(|| Built { shades: tints.shades(&glass, &self.shades), ..self.clone() })
+    }
+
     /// The places along its slope where brick `i` was joined from ramps
     /// that run on (see [`Built::seams`]); none for most bricks.
     pub fn seams_of(&self, i: usize) -> Vec<i32> {
@@ -895,9 +914,11 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     // (a glazed form is laid out by `glass`, which tells its frame from its panes: `None` for any other)
     let glazed = if grain == 1 && quick.is_none() { part(0.05, fitted, Stage::Fitting, || crate::glass::fit(&coarse, &solid, &path, threads)) } else { None };
     let is_glazed = glazed.is_some();
+    // (the hue of each of its cells, for each brick's once they are joined: see `glass::hue`)
+    let (glazed, tinting) = glazed.map_or((None, None), |(built, tinting)| (Some(built), tinting));
     let mut built = match (glazed, quick) {
         (Some(glazed), _) => glazed,
-        (None, Some(bricks)) => Built { seams: Vec::new(), tints: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new() },
+        (None, Some(bricks)) => Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new(), tints: None, colours: Vec::new() },
         (None, None) => part(0.05, fitted, Stage::Fitting, || fit(&coarse, &solid, path, g, threads)),
     };
     // (a mesh with nothing to show at this size says so: an empty build of it looked like a file that had not opened)
@@ -1012,36 +1033,63 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     // fill and not of how many there are; but where they are what measuring
     // the bricks finds, they are moved by what measuring them joined finds
     // otherwise (`report::rejoined`), at the form's place before the flip.
+    // A glazed form's bricks each take the hue of their middle cell, as a
+    // stretched ramp takes its colour (see `glass::hue`), and carry it
+    // through the join beside their colour numbers, no part of what makes
+    // two alike: the volume of each hue before and after shows whether the
+    // join joined bricks of two hues, which another colour might have kept
+    // apart. (A glazed form is always joined: it is never Bricks or a
+    // Landscape.)
+    let mut hued = tinting.as_ref().map(|t| {
+        let numbers = t.numbers(&built.bricks, &flips);
+        (t.tally(&built.bricks, &numbers), numbers)
+    });
     if !matches!(coarse.form, Form::Bricks | Form::Landscape) {
         let before = (by_report && !built.bricks.is_empty()).then(|| built.bricks.clone());
         // (a piece of furniture too: its lamps are found by place, `placed`)
-        // (an arch's legs, added since its glass was laid, are coloured by their shade)
-        if !built.tints.is_empty() {
-            built.tints.resize(built.bricks.len(), None);
+        // (a window drawn from a picture: its glass is joined a colour at a time as it is laid, and a shade is not
+        // its colour, so its bricks are set apart and only those coloured by their shade alone, the frame and an
+        // arch's legs added since its glass was laid, are joined here; see `glass::TINTED`)
+        let mut apart: Vec<(CellBrick, u8, Option<[u8; 3]>, u32)> = Vec::new();
+        if !built.colours.is_empty() {
+            built.colours.resize(built.bricks.len(), None);
+            let mut kept = 0;
+            for i in 0..built.bricks.len() {
+                let number = hued.as_ref().map_or(0, |(_, numbers)| numbers[i]);
+                if built.colours[i].is_some() {
+                    apart.push((built.bricks[i], built.shades[i], built.colours[i], number));
+                    continue;
+                }
+                (built.bricks[kept], built.shades[kept]) = (built.bricks[i], built.shades[i]);
+                if let Some((_, numbers)) = hued.as_mut() {
+                    numbers[kept] = number;
+                }
+                kept += 1;
+            }
+            built.bricks.truncate(kept);
+            built.shades.truncate(kept);
+            if let Some((_, numbers)) = hued.as_mut() {
+                numbers.truncate(kept);
+            }
         }
-        if built.tints.is_empty() {
-            crate::fit_volume::join_alike(&mut built.bricks, &mut built.shades, coarse.max_ext, &mut built.seams);
-        } else {
-            // (a window drawn from a picture: its glass is joined a colour at a time as it is laid, and a shade is
-            // not its colour, so only the bricks coloured by their shade alone, the frame, are joined here; see
-            // `glass::TINTED`)
-            let (mut plain, mut plain_shades, mut toned, mut toned_shades, mut tints) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-            for ((b, s), t) in built.bricks.iter().zip(&built.shades).zip(&built.tints) {
-                if t.is_some() {
-                    toned.push(*b);
-                    toned_shades.push(*s);
-                    tints.push(*t);
-                } else {
-                    plain.push(*b);
-                    plain_shades.push(*s);
+        match hued.as_mut() {
+            Some((_, numbers)) => {
+                let mut shaded: Vec<(u8, u32)> = built.shades.iter().copied().zip(numbers.iter().copied()).collect();
+                crate::fit_volume::join_alike(&mut built.bricks, &mut shaded, coarse.max_ext, &mut built.seams);
+                (built.shades, *numbers) = shaded.into_iter().unzip();
+            }
+            None => _ = crate::fit_volume::join_alike(&mut built.bricks, &mut built.shades, coarse.max_ext, &mut built.seams),
+        }
+        if !built.colours.is_empty() {
+            built.colours = vec![None; built.bricks.len()];
+            for (brick, shade, colour, number) in apart {
+                built.bricks.push(brick);
+                built.shades.push(shade);
+                built.colours.push(colour);
+                if let Some((_, numbers)) = hued.as_mut() {
+                    numbers.push(number);
                 }
             }
-            crate::fit_volume::join_alike(&mut plain, &mut plain_shades, coarse.max_ext, &mut built.seams);
-            built.tints = vec![None; plain.len()];
-            built.tints.extend(tints);
-            (built.bricks, built.shades) = (plain, plain_shades);
-            built.bricks.extend(toned);
-            built.shades.extend(toned_shades);
         }
         if let Some(mut before) = before {
             let mut after = built.bricks.clone();
@@ -1054,10 +1102,14 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
         if let Some(before) = plain_measured.filter(|plain| !plain.is_empty()) {
             let mut after = before.clone();
             flip(&mut after);
-            crate::fit_volume::join_alike(&mut after, &mut Vec::new(), coarse.max_ext, &mut Vec::new());
+            crate::fit_volume::join_alike(&mut after, &mut Vec::<u8>::new(), coarse.max_ext, &mut Vec::new());
             flip(&mut after);
             built.error += crate::report::rejoined(&form, &before, &after)? as f64 / (fit_volume::K * fit_volume::K * fit_volume::K) as f64;
         }
+    }
+    if let (Some(tinting), Some((before, numbers)), Some(glass)) = (tinting, hued, coarse.glass) {
+        let after = tinting.tally(&built.bricks, &numbers);
+        built.tints = tinting.tints(numbers, &before, &after, &glass.clamped(), &built.shades).map(std::sync::Arc::new);
     }
     for b in &mut built.bricks {
         b.min = b.min.map(|v| v * grain);

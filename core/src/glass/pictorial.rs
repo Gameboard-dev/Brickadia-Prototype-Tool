@@ -602,13 +602,13 @@ mod tests {
         let spec = window(40.0, Subject::Image, Some((320, quarters(320, 8))), pixels::MOST_DETAIL - 4);
         assert_eq!(subject_used(&spec), Some(Subject::Image));
         let built = crate::spec::build(&spec).unwrap();
-        assert_eq!(built.tints.len(), built.bricks.len());
-        let tints: std::collections::BTreeSet<[u8; 3]> = built.tints.iter().flatten().copied().collect();
+        assert_eq!(built.colours.len(), built.bricks.len());
+        let tints: std::collections::BTreeSet<[u8; 3]> = built.colours.iter().flatten().copied().collect();
         for c in [[200, 30, 40], [40, 80, 200], [240, 200, 40], [40, 160, 70]] {
             assert!(tints.iter().any(|t| (0..3).all(|k| (t[k] as i32 - c[k] as i32).abs() <= 2)), "{c:?} not among {} colours", tints.len());
         }
         // (wedges of glass: sloped bricks with a colour of their own)
-        let wedges = built.bricks.iter().zip(&built.tints).filter(|(b, t)| t.is_some() && b.mask != crate::shapes::CUBE).count();
+        let wedges = built.bricks.iter().zip(&built.colours).filter(|(b, t)| t.is_some() && b.mask != crate::shapes::CUBE).count();
         assert!(wedges >= 10, "{wedges} wedges of glass");
         assert_eq!(subject_used(&window(40.0, Subject::Generated, None, 16)), Some(Subject::Geometric));
     }
@@ -616,7 +616,7 @@ mod tests {
     /// The wedges of glass a build has: sloped bricks with a colour of their own.
     fn wedges(spec: &crate::spec::Spec) -> usize {
         let built = crate::spec::build(spec).unwrap();
-        built.bricks.iter().zip(&built.tints).filter(|(b, t)| t.is_some() && b.mask != crate::shapes::CUBE).count()
+        built.bricks.iter().zip(&built.colours).filter(|(b, t)| t.is_some() && b.mask != crate::shapes::CUBE).count()
     }
 
     /// The user, 2026-11-23, of a window drawn from a picture in the
@@ -678,7 +678,7 @@ mod tests {
         let note = picture_notice(&small).expect("a notice");
         assert!(note.starts_with("This window is 61 across; the picture keeps all its shapes from ") && note.contains("so finer shapes and lines merge") && note.contains("Set Radius to") && note.ends_with("for the full picture."), "{note}");
         // (the window is drawn from its picture: each brick of glass its own colour)
-        assert!(crate::spec::build(&small).unwrap().tints.iter().flatten().count() > 0);
+        assert!(crate::spec::build(&small).unwrap().colours.iter().flatten().count() > 0);
         // (the radius the notice gives is large enough)
         let r: f64 = note.split("Set Radius to ").nth(1).and_then(|r| r.split(" or more").next()).and_then(|r| r.parse().ok()).unwrap();
         let grown = window(r, Subject::Image, Some((320, fine)), 16);

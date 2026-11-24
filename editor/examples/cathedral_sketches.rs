@@ -15,7 +15,11 @@
 //! scaled into the first tile; it is only read, never written anywhere).
 //! Given a folder of the editor's renders (`render-seed-S-rR.png` and
 //! `render-seed-5-arch.png`), writes each sketch beside its render as
-//! `beside-NAME.png`.
+//! `beside-NAME.png`. Given `lower` after the second reference, writes
+//! only a round arch of half width 50 at Lower arches' height 0, 60 and
+//! 100 (`pair-` and `beside-arch-round-50-lowerL.png`, the renders from
+//! the `arch_renders` example) and its rose at 0 beside a rose alone of
+//! the same radius.
 
 use brickloft_core::curves::ArchType;
 use brickloft_core::glass::cathedral::Window;
@@ -230,6 +234,48 @@ fn main() {
         tiles.push(r);
     }
     let renders = args.get(3).map(String::as_str).filter(|r| *r != "-");
+    // (the arch's tracery on a round, an elliptical and a pointed head at two sizes each, and nothing else, given
+    // `arches` after the second reference)
+    if args.get(5).map(String::as_str) == Some("arches") {
+        for (kind, word, rise) in [(ArchType::Round, "round", 1.0), (ArchType::Elliptical, "elliptical", 1.25), (ArchType::Pointed, "pointed", 1.6)] {
+            for half in [30.0, 50.0] {
+                let spec = Spec { form: Form::Arch(kind), rise: Some(rise * half), ..arched(5, half) };
+                let (drawn, built, _, _) = compare(&spec, TILE, &|_, _| true);
+                let name = format!("arch-{word}-{half}");
+                let (sw, out) = pair(&drawn, &built);
+                save(&format!("{dir}/pair-{name}.png"), sw, TILE, &out);
+                beside(dir, renders, &name, &drawn);
+            }
+        }
+        return;
+    }
+    // (a round arch of half width 50 at Lower arches' height 0, 60 and 100, beside its bricks and, given RENDERS,
+    // the editor's render from `arch_renders`; and the rose at 0 beside a rose alone in a round window of the same
+    // radius, each the upper middle of a sketch twice the tile's size, to compare their detail, given `lower`)
+    if args.get(5).map(String::as_str) == Some("lower") {
+        let half = 50.0;
+        for lower in [0, 60, 100] {
+            let mut spec = Spec { form: Form::Arch(ArchType::Round), rise: Some(half), ..arched(5, half) };
+            spec.glass = spec.glass.map(|g| Glass { lower_arches: lower, ..g });
+            let (drawn, built, _, _) = compare(&spec, TILE, &|_, _| true);
+            let name = format!("arch-round-50-lower{lower}");
+            println!("{name}: rose radius {:.1}", brickloft_core::glass::cathedral::arch_rose(half, half, lower));
+            let (sw, out) = pair(&drawn, &built);
+            save(&format!("{dir}/pair-{name}.png"), sw, TILE, &out);
+            beside(dir, renders, &name, &drawn);
+            if lower == 0 {
+                // (the arch is 4 half widths tall, so at twice the tile its head, 2 half widths across, is the tile's
+                // width: the upper middle quarter)
+                let (big, _, _, _) = compare(&spec, 2 * TILE, &|_, _| true);
+                let head: Vec<[u8; 3]> = (0..TILE * TILE).map(|i| big[TILE / 2 + i % TILE + 2 * TILE * (i / TILE)]).collect();
+                let rho = brickloft_core::glass::cathedral::arch_rose(half, half, 0);
+                let (alone, _, _, _) = compare(&round(5, rho.round()), TILE, &|_, _| true);
+                let (sw, out) = pair(&head, &alone);
+                save(&format!("{dir}/rose-lower0-beside-round-r{}.png", rho.round()), sw, TILE, &out);
+            }
+        }
+        return;
+    }
     for seed in [1u64, 2, 3, 4, 5, 6] {
         let (drawn, _, _, _) = compare(&round(seed, 40.0), TILE, &|_, _| true);
         save(&format!("{dir}/seed-{seed}-r40.png"), TILE, TILE, &drawn);

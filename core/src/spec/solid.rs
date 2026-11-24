@@ -223,6 +223,18 @@ pub(crate) fn window_opening(spec: &Spec) -> Option<(f64, f64, f64)> {
     Some((opening.left, opening.right, opening.bottom))
 }
 
+/// How many whole cells an arched window's box (`Region::Both`, see
+/// `fitters::planar`) reaches past a filled outline's, on each side and
+/// above: the band's outer half, which lies outside the path the box is
+/// measured from. Not below, where the band ends at its feet or on the
+/// ground, so that what is counted from the box's bottom (a stripe's
+/// origin) stays where it was. `glass::across` takes it off again, and the
+/// stained picture is drawn on the box without it (`glass::forms::window`),
+/// so that the face's size and its picture are what they were.
+pub(crate) fn band_room(spec: &Spec) -> i32 {
+    (spec.thick / 2.0).ceil().max(0.0) as i32
+}
+
 pub(super) fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildError> {
     // (how many points a form needs is one of its facts; each arm asks for them before anything else it does)
     let needs = spec.form.facts().points;

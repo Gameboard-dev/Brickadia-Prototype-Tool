@@ -58,7 +58,7 @@ pub use super::tracery::Head;
 
 mod arch;
 use arch::{arch_of, Tracery};
-pub use arch::{slots, Arch, Slot};
+pub use arch::{arch_rose, share, slots, Arch, Slot, ROUNDEL};
 
 /// What a filled arch's cathedral window is, below its rose: the user
 /// (2026-11-22) wanted cathedral windows as types on the filled Arch, and
@@ -1082,7 +1082,7 @@ pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Draw
     let design = Design::of(glass.seed);
     let nominal = reach(canvas.outline, canvas.size, glass.lead);
     let tall = canvas.outline == Outline::Arched && place.tall > 2.2;
-    let tracery = (tall && glass.window == Window::Lancets).then(|| Tracery::of(arch_of(canvas, place), &design, s, piece));
+    let tracery = (tall && glass.window == Window::Lancets).then(|| Tracery::of(arch_of(canvas, place), &design, s, piece, glass.lower_arches));
     // (the rose's middle and the room it has, in the picture's units: at the head of a tall window, else at the middle)
     let (cy, room) = if tall { (place.tall - 1.0, 0.92) } else { (place.tall / 2.0, (place.tall / 2.0).min(1.0) * if canvas.outline == Outline::Round { 1.0 } else { 0.96 }) };
     // (a round window's rim is the rose's outer circle of stone, so the rose reaches it with its glass: a circle of
@@ -1257,6 +1257,46 @@ pub(super) fn stone_slivers(picture: &mut super::stained::Picture) {
 mod tests {
     use super::*;
 
+    /// The roundel holding a tall arched window's rose, at Lower arches'
+    /// height's two ends, its start and between, on a round head, an
+    /// elliptical one (rise 1.25 half widths), a pointed one (1.6), an
+    /// equilateral one and a lancet's (2.5), at two sizes: it touches the
+    /// arch and both halves at every setting; it grows as the arches go
+    /// lower; at the top end (100) the halves spring on the arch's own
+    /// springing; at the start (60) it is at least [`ROUNDEL`] of the half
+    /// width (three tenths of the width: the user, 2026-11-24: "The arches
+    /// tops are too high. They eat away at the rose"; on the halves' own
+    /// springing a round head's was a third of the half width); at the low
+    /// end (0) it is the whole half width (the user: "the minimum height
+    /// should be lower because the rose still doesn't have enough space").
+    #[test]
+    fn an_arch_windows_rose_is_three_tenths_of_its_width_or_more() {
+        for w in [30.0, 50.0] {
+            for rise in [1.0, 1.25, 1.6, 3f64.sqrt(), 2.5] {
+                let arch = Arch { x: 0.0, w, y: 0.0, r: (w * w + (rise * w).powi(2)) / (2.0 * w) };
+                let mut last = f64::INFINITY;
+                for lower in [0, 20, 40, 60, 80, 100] {
+                    let rho = arch_rose(w, rise * w, lower);
+                    // (touching: the arch's arc from inside, the right half's left arc from outside)
+                    let (c, _) = arch.roundel(share(lower));
+                    let half = arch.halves(share(lower))[1];
+                    let k = arch.r - arch.w;
+                    assert!((DVec2::new(k, c).length() - (arch.r - rho)).abs() < 1e-6, "rise {rise}, lower {lower}: not touching the arch");
+                    assert!((DVec2::new(half.r, c - half.y).length() - (half.r + rho)).abs() < 1e-6, "rise {rise}, lower {lower}: not touching the halves");
+                    assert!(rho <= last + 1e-9, "rise {rise}: the rose shrank as the arches went lower, at {lower}");
+                    last = rho;
+                    match lower {
+                        0 => assert!(rho > w - 1e-3, "rise {rise}, half width {w}: at the lowest the rose's roundel is {rho:.2}"),
+                        60 => assert!(rho >= ROUNDEL * w - 1e-6, "rise {rise}, half width {w}: the rose's roundel is {rho:.2}"),
+                        100 => assert!((half.y - arch.y).abs() < 1e-9, "rise {rise}: the halves dropped {} at the top end", arch.y - half.y),
+                        _ => {}
+                    }
+                }
+                assert!(arch_rose(w, rise * w, 0) > arch_rose(w, rise * w, 100) + 0.3 * w, "rise {rise}: the lowest arches gave the rose little more room than the highest");
+            }
+        }
+    }
+
     /// Any two of the first seeds' designs differ in at least two of the
     /// eight structural choices, block by block.
     #[test]
@@ -1372,7 +1412,7 @@ mod tests {
         for seed in 1..=4 {
             for w in [30.0, 60.0] {
                 let main = Arch { x: 0.0, w, y: 2.2 * w, r: 1.6 * w };
-                let tracery = Tracery::of(main, &Design::of(seed), stone(1), 8.0);
+                let tracery = Tracery::of(main, &Design::of(seed), stone(1), 8.0, crate::glass::Glass::DEFAULT.lower_arches);
                 let hit = |p: DVec2| { let at = p + DVec2::new(0.0, 2.0 * w); tracery.hit(DVec2::new(at.x.abs(), at.y), (at.x > 0.0) as u32) };
                 check(format!("seed {seed} arch {w}"), sampled(hit, 2.0 * w, |p| -main.outside(p + DVec2::new(0.0, 2.0 * w)).min(p.y + 2.0 * w)));
             }

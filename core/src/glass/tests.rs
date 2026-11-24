@@ -528,7 +528,7 @@ fn glass_on_another_form_changes_nothing() {
 #[test]
 fn glass_is_saved_and_read_back() {
     use crate::report::{parse_spec, spec_text};
-    for glass in [Glass::DEFAULT, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, frame: Bars::Poles, floor: true, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Floral, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern: Pattern::Striped, direction: Direction::Across, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Grisaille, period: Period::Fifteenth, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Cathedral, period: Period::Thirteenth, window: Window::Rose, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Rose, ..Glass::DEFAULT }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, frame: Bars::Blocks, floor: false, ..Glass::DEFAULT }, Glass { corners: 5, floor: true, ..Glass::DEFAULT }] {
+    for glass in [Glass::DEFAULT, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, frame: Bars::Poles, floor: true, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Floral, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern: Pattern::Striped, direction: Direction::Across, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Grisaille, period: Period::Fifteenth, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Cathedral, period: Period::Thirteenth, window: Window::Rose, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Cathedral, lower_arches: 15, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Rose, ..Glass::DEFAULT }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, frame: Bars::Blocks, floor: false, ..Glass::DEFAULT }, Glass { corners: 5, floor: true, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, transparency: 9, ..Glass::DEFAULT }, Glass { transparency: 0, ..Glass::DEFAULT }] {
         let spec = Spec { glass: Some(glass), ..dome(6) };
         let text = spec_text(&spec);
         let frame = if glass.frame == Bars::Poles { "poles" } else { "blocks" };
@@ -538,8 +538,8 @@ fn glass_is_saved_and_read_back() {
         let direction = DIRECTIONS.iter().find(|w| w.0 == glass.direction).unwrap().1;
         let period = PERIODS.iter().find(|w| w.0 == glass.period).unwrap().1;
         let window = WINDOWS.iter().find(|w| w.0 == glass.window).unwrap().1;
-        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{},{pattern},{direction},{period},{window},{}
-", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8, glass.piece, glass.lead, glass.colours, glass.border, glass.seed, glass.detail)), "{text}");
+        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{},{pattern},{direction},{period},{window},{},{},{}
+", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8, glass.piece, glass.lead, glass.colours, glass.border, glass.seed, glass.lower_arches, glass.transparency, glass.detail)), "{text}");
         assert_eq!(parse_spec(&text).unwrap().glass, Some(glass));
     }
     // a form with none says nothing of it, so its save is as it was before glass
@@ -592,7 +592,7 @@ fn alpha_maps_to_intensity() {
 fn against_exact(spec: &Spec) -> (f64, [f64; 2]) {
     let spec = spec.snapped();
     let glass = spec.glass.unwrap().clamped();
-    let built = sphere(&spec, glass, Threads::ONE).unwrap().finish(false, 80, Threads::ONE);
+    let built = sphere(&spec, glass, Threads::ONE).unwrap().finish(false, 80, Threads::ONE).0;
     let dome = Dome::new(&spec, glass).unwrap();
     let mut held: HashMap<[i32; 3], &crate::shapes::CellBrick> = HashMap::new();
     for b in &built.bricks {
@@ -759,7 +759,8 @@ fn plain_glass_is_unchanged() {
         ("round window", 215, 0x5ad80393c73f269),
         ("glass cube", 18, 0x10fc79cb093247f),
         // (re-pinned on purpose, 2026-11-19: plain glass had thin sloped pieces of glass on top of an arched window's band, and they are frame now; see `no_glass_lies_outside_a_glazed_arch`)
-        ("arched window", 62, 0x22876e9dfb41c795),
+        // (and again, 2026-11-23: the box it was laid in cut its band's outer half, 62 to 71 bricks; see `an_arched_window_is_its_arch_at_any_thickness_and_glass`)
+        ("arched window", 71, 0xc96ef1192d8ac6ef),
     ];
     let mut got = Vec::new();
     for (name, spec) in plain_glass_forms() {
@@ -778,7 +779,8 @@ fn plain_glass_forms() -> [(&'static str, Spec); 9] {
 /// bricks fill in each colour number (frame, pane), cell by cell
 /// (`occupied::digest`), and not to the bricks: taken before ramps that
 /// run on came to be joined into one (2026-11-21), which changed the
-/// bricks and no shape.
+/// bricks and no shape. The arched window taken again on 2026-11-23, its
+/// band's outer half no longer cut by its box (4116 to 4371 cells).
 #[test]
 fn plain_glass_fills_the_room_it_did() {
     let got: Vec<(&str, (usize, u64))> = plain_glass_forms().into_iter().map(|(name, spec)| {
@@ -788,7 +790,7 @@ fn plain_glass_fills_the_room_it_did() {
     assert_eq!(got.as_slice(), PLAIN_GLASS_SHAPES.as_slice());
 }
 
-const PLAIN_GLASS_SHAPES: [(&str, (usize, u64)); 9] = [("dome", (12580, 3800734308076944761)), ("octagon dome", (13578, 2285503792921194306)), ("sphere", (22110, 531225539306574034)), ("greenhouse", (12480, 15906371384954678501)), ("room", (12480, 10400644213332797733)), ("window", (4005, 4940938543751307762)), ("round window", (2755, 4220957407898537512)), ("glass cube", (6264, 17169892415739073253)), ("arched window", (4116, 4172961431998114113))];
+const PLAIN_GLASS_SHAPES: [(&str, (usize, u64)); 9] = [("dome", (12580, 3800734308076944761)), ("octagon dome", (13578, 2285503792921194306)), ("sphere", (22110, 531225539306574034)), ("greenhouse", (12480, 15906371384954678501)), ("room", (12480, 10400644213332797733)), ("window", (4005, 4940938543751307762)), ("round window", (2755, 4220957407898537512)), ("glass cube", (6264, 17169892415739073253)), ("arched window", (4371, 3080688752419632322))];
 
 /// The same form's glass made stained, with `subject` and the usual
 /// stained settings otherwise.
@@ -1384,4 +1386,45 @@ fn a_filled_arch_without_glass_refuses_columns_and_says_why() {
     let note = crate::spec::settle_orders(&mut wall).expect("a filled arch's column said nothing");
     assert!(note.contains("untick Fill") && note.contains("set to none"), "{note}");
     assert_eq!(wall.legs.and_then(|l| l.column), None);
+}
+
+/// An arched window is its arch's whole outline at any thickness and
+/// under any glass (the user, 2026-11-23: "The arch loses its shapes and
+/// becomes flat at the top when any glass texture is used"): the band and
+/// all it encloses, every cell whose middle is inside it built; and every
+/// kind of glass builds the same outline, cell for cell.
+///
+/// The box the window was laid in was padded as a fill's, a cell past the
+/// band's middle line, and a band more than 2 thick reached past it and
+/// was cut: a pointed arch 8 thick had a level row of twelve cubes three
+/// cells under its point, and its sides were cut straight where the curve
+/// leaves the piers, cubes where its ramps were. (That nothing is built
+/// outside the outline is `no_glass_lies_outside_a_glazed_arch`.)
+#[test]
+fn an_arched_window_is_its_arch_at_any_thickness_and_glass() {
+    let stained = |subject| Glass { kind: Kind::Stained, subject, ..Glass::DEFAULT };
+    let glasses = [Glass::DEFAULT, stained(Subject::Geometric), stained(Subject::Cathedral), stained(Subject::Grisaille), stained(Subject::Rose), stained(Subject::Floral)];
+    let kinds = [(ArchType::Pointed, None), (ArchType::Round, None), (ArchType::Elliptical, Some(18.0)), (ArchType::Triangular, None), (ArchType::Catenary, None), (ArchType::Conic, None)];
+    for (kind, rise) in kinds {
+        for thick in [2.0, 4.0, 8.0] {
+            let arch = Spec { form: Form::Arch(kind), points: vec![DVec3::new(-30.5, 0.5, 60.5), DVec3::new(30.5, 0.5, 60.5)], rise, thick, depth: 3, fill: true, legs: Some(crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: Some(Glass::DEFAULT), ..Spec::default() };
+            // (the outline: the cells, across x and up z, whose middles are inside the band or what it encloses)
+            let solid = crate::spec::solid_of(&Spec { depth: depth(&arch), ..arch.snapped() }).unwrap();
+            let Solid::Flat { region: region @ Region::Both(..), .. } = &solid else { panic!("{kind:?}: an arched window is not a band and its fill") };
+            let inside: Vec<(i32, i32)> = (-50..50).flat_map(|x| (-5..140).map(move |z| (x, z))).filter(|(x, z)| region.eval(DVec2::new(*x as f64 + 0.5, *z as f64 + 0.5)) <= 0.0).collect();
+            let mut first: Option<HashSet<(i32, i32)>> = None;
+            for glass in glasses {
+                let name = format!("{kind:?} {thick} thick, {:?} {:?}", glass.kind, glass.subject);
+                let built = glazed(Spec { glass: Some(glass), ..arch.clone() });
+                // (the cells built, seen from the front through the window's depth)
+                let seen: HashSet<(i32, i32)> = crate::occupied::cells(&built.bricks, &[]).into_iter().map(|(c, ..)| (c[0], c[2])).collect();
+                let missing: Vec<&(i32, i32)> = inside.iter().filter(|c| !seen.contains(c)).collect();
+                assert!(missing.is_empty(), "{name}: {} cells of the outline are not built, the highest at {:?}", missing.len(), missing.iter().max_by_key(|c| c.1));
+                match &first {
+                    None => first = Some(seen),
+                    Some(plain) => assert!(*plain == seen, "{name}: the outline is not plain glass's"),
+                }
+            }
+        }
+    }
 }

@@ -61,6 +61,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // (whether the glazed form is a band, a greenhouse or a curved wall, and how its coloured pieces are laid out now)
         let band = brickloft_core::glass::band(&as_built);
         let pattern_used = brickloft_core::glass::pattern_used(&as_built);
+        let tracery = brickloft_core::glass::has_tracery(&as_built);
         // (what a picture leaves out at this size, a rose's rings: see `State::detail_note`)
         let detail_note = state.detail_note();
         // (and the long part of it, the parts left out, for the line's tooltip: the note itself says only what to set)
@@ -325,6 +326,10 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                     })
                     .response
                 });
+                // (how high the arches under the rose stand: only where there is tracery under it, the user, 2026-11-24)
+                if tracery {
+                    slider(ui, &mut glass.lower_arches, &G.lower_arches);
+                }
             }
             let picture = subject_used.is_some_and(|used| PICTURES.contains(&used));
             // Which period's colours: for random pieces, a cathedral rose and a floral picture, not for
@@ -393,9 +398,14 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // is gone until poles are built (the user, 2026-11-20), since a list
         // of one choice chooses nothing. A save or MCP asking for poles is
         // set to blocks with a note: see `brickloft_core::glass::settle`.)
-        // (How see-through the panes are is the alpha of their colour, the
-        // second, below; the Transparency slider that was here is gone, as
-        // the user asked when colours were given an alpha, 2026-11-18.)
+        // How see-through the panes are, plain or stained: one of the
+        // game's steps of glass for every pane, over each colour's own
+        // alpha. The slider that was here went when colours were given an
+        // alpha (2026-11-18), and each pane then took its colour's; the
+        // user, 2026-11-23: "there should be a slider for transparency for
+        // windows because they are too transparent for the game right
+        // now". A change of it builds nothing (see `state::unbuilt`).
+        slider(ui, &mut glass.transparency, &G.transparency);
         // (a box glazed as one window has no floor, so there the tick is greyed and keeps its value for when the box is large enough)
         if state.form == Menu::Cube {
             helped(ui, G.floor.help, |ui| ui.add_enabled(boxed, egui::Checkbox::new(&mut glass.floor, G.floor.label)));

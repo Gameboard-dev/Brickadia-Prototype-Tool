@@ -408,6 +408,20 @@ fn a_tube_arch_offers_legs_and_says_its_legs_are_tubes() {
     assert_eq!(brickloft_core::spec::legs_refused(&state.full_spec()), None);
 }
 
+/// Pillar height is offered with Pillars to the ground ticked, and not
+/// without, saying the arch's height now.
+#[test]
+fn pillar_height_is_offered_only_with_pillars_to_the_ground() {
+    let mut state = State::new();
+    state.form = Menu::Arch;
+    state.preset();
+    assert!(!panel_text(&mut state).contains("Pillar height"));
+    state.spec.legs = Some(brickloft_core::spec::Legs::default());
+    let said = panel_text(&mut state);
+    let height = state.arch_pillar_height().unwrap();
+    assert!(said.contains("Pillar height") && said.contains(&format!("{height}")), "{height}:\n{said}");
+}
+
 /// The user, 2026-11-20: "I'm not seeing any pillar type options for
 /// the Arch anymore? The dropdown has disappeared." A filled arch of
 /// brick has no columns, and the list went without a word: it says why
