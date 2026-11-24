@@ -90,6 +90,8 @@ impl State {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn refresh_behind(&mut self, now_ms: impl Fn() -> f64 + Copy) -> bool {
         let wanted = |state: &State| fitted(state.most_cells, &state.full_spec());
+        // (a change of how it is drawn that builds nothing: see `note_look`)
+        self.note_look();
         let mut taken = false;
         if let Some(behind) = self.behind.take() {
             match behind.answer.try_recv() {
@@ -590,6 +592,8 @@ impl State {
     pub(super) fn rebuild(&mut self, now_ms: impl Fn() -> f64) -> bool {
         self.settle_orders();
         self.show_blend();
+        // (a change of how it is drawn that builds nothing: see `note_look`)
+        self.note_look();
         // (the angle of its grid changes nothing about how a form is fitted, nor does what it is joined to)
         let spec = fitted(self.most_cells, &self.full_spec());
         // Built while something was being dragged, a form is left unmeasured

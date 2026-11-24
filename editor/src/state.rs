@@ -671,6 +671,9 @@ pub struct State {
     /// being edited (colours, forms added, removed or swapped), so the view
     /// knows to redraw.
     pub scene: u64,
+    /// What the form being edited was last drawn by that builds nothing
+    /// (see [`State::note_look`]): its panes' alpha and its pond's water.
+    pub(crate) look: Option<Look>,
     /// whether opening a saved form adds it to the workspace or replaces
     /// the form being edited
     pub open_adds: bool,
@@ -1331,6 +1334,7 @@ impl State {
             paint: Paint::default(),
             others: Vec::new(),
             scene: 0,
+            look: None,
             open_adds: false,
             panel_right: 0.0,
             view_top: 0.0,
