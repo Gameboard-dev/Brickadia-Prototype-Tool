@@ -53,8 +53,8 @@ pub(crate) fn touch_share(d: f64, range: f64, sharp: bool, flatten: bool) -> f64
 /// times the range. Its outline is a closed spline, the Spline form's own
 /// (centripetal Catmull-Rom, [`crate::curves::catmull_rom_span`]), through
 /// sixteen points round the middle, each pushed in from [`FULL`] of the
-/// range by up to [`WARP`] of it by the shared noise ([`noise::fbm`], two
-/// octaves round a circle two and a half lattice squares across):
+/// range by up to [`WARP`] of it by the shared noise ([`noise::fbm`], three
+/// octaves round a circle 3.2 lattice squares across):
 /// bays where the noise pushes a run of points in, spits where it leaves
 /// one out between them (the user, 2026-11-24: "the river and pond shapes
 /// are still unnatural circles"; "Why not just use the same algorithm as
@@ -71,17 +71,18 @@ pub(crate) fn touch_share(d: f64, range: f64, sharp: bool, flatten: bool) -> f64
 ///
 /// The outline is read a span at a time, the three about the way `p` lies
 /// in, each as eight straight pieces, and not flattened whole as a Spline
-/// is: a pond 40 across has 5,000 cells, each of which asks.
-pub(crate) fn pond_distance(at: DVec2, range: f64, p: DVec2) -> f64 {
+/// is: a pond 40 across has 5,000 cells, each of which asks. `radii` are
+/// how far its sixteen points are from the middle, the ways
+/// [`noise::WAYS`] go: the noise's ([`pond_radii`]), or where its points
+/// have been dragged (`crate::spec::pond_outline`).
+pub(crate) fn pond_distance(at: DVec2, range: f64, radii: &[f32; 16], p: DVec2) -> f64 {
     let q = p - at;
     let d = q.length();
     if d >= range || d < 1e-9 {
         return d;
     }
-    let seed = noise::lattice(at.x.floor() as i32, at.y.floor() as i32, 0x9_0DD);
     let way = |k: usize| DVec2::from(noise::WAYS[k % 16]);
-    // (the noise's own spread stretched to reach the whole of 0 to 1: two octaves of it round a circle stay within about a half either way)
-    let point = |k: usize| (way(k) * range * FULL * (1.0 - WARP * (0.5 + 0.5 * (1.8 * noise::fbm(way(k) * 2.4, 2, seed)).clamp(-1.0, 1.0)))).extend(0.0);
+    let point = |k: usize| (way(k) * radii[k % 16] as f64).extend(0.0);
     // (the sector of the sixteen `p` is in, and the ray from the middle through it against the spans of it and either side)
     let k = (0..16).find(|&k| way(k).perp_dot(q) >= 0.0 && q.perp_dot(way(k + 1)) > 0.0).unwrap_or(0);
     let u = q / d;
@@ -105,11 +106,30 @@ pub(crate) fn pond_distance(at: DVec2, range: f64, p: DVec2) -> f64 {
     if out == f64::MAX { range } else { d / out * range }
 }
 
+/// The outline the noise gives a pond's touch at `at` reaching `range`:
+/// how far its shore is from the middle each of the sixteen ways round
+/// ([`noise::WAYS`]), each pushed in from [`FULL`] of the range by up to
+/// [`WARP`] of it by the shared noise ([`noise::fbm`]). Its numbers from
+/// the touch's own place, so a pond keeps its shape however the lawn round
+/// it changes, and differs from the next. Randomize keeps these as the
+/// pond's points (`crate::spec::POND_POINT`), which may then be dragged.
+pub(crate) fn pond_radii(at: DVec2, range: f64) -> [f32; 16] {
+    let seed = noise::lattice(at.x.floor() as i32, at.y.floor() as i32, 0x9_0DD);
+    // (the noise's own spread stretched to reach the whole of 0 to 1: octaves of it round a circle stay within about a half either way)
+    std::array::from_fn(|k| {
+        let way = DVec2::from(noise::WAYS[k]);
+        (range * FULL * (1.0 - WARP * (0.5 + 0.5 * (1.8 * noise::fbm(way * 3.2, 3, seed)).clamp(-1.0, 1.0)))) as f32
+    })
+}
+
 /// How far in from [`FULL`] of a pond's range the noise pushes a point of
 /// its outline at the most (see [`pond_distance`]), as a share of the
-/// range: two fifths, so that a bay or a spit is seen, and no point is
-/// pushed in so far that the pond is pinched in two.
-pub(crate) const WARP: f64 = 0.4;
+/// range: a little over half, so that a bay or a spit is seen, and no
+/// point is pushed in so far that the pond is pinched in two. It was two
+/// fifths, with two octaves on a circle 2.4 across, and the bays were soft
+/// and the spits mild (land105's pictures): the third octave, finer,
+/// makes the narrow spits and coves between the broad bays.
+pub(crate) const WARP: f64 = 0.55;
 
 /// How far out a pond's outline goes, as a share of its range, where the
 /// noise does not push it in: a little inside, so that the spline, which

@@ -67,6 +67,8 @@ mod fitters;
 use fitters::*;
 mod grown;
 pub use grown::*;
+mod water_points;
+pub use water_points::*;
 
 /// A form to build. Lengths are in cells; points sit in cell space, where
 /// whole numbers are cell corners and halves are cell centres.

@@ -176,8 +176,8 @@ fn a_ponds_touch_digs_water_with_bays_and_spits() {
 #[test]
 fn moving_a_rivers_point_bends_it() {
     let lawn = land::settings(&plain(216.0, 144.0));
-    // (the first seed whose river has three points or more)
-    let (made, points) = (1..=8).map(|seed| { let made = land::compose(&lawn, seed, None).unwrap(); let points: Vec<usize> = (0..made.pulls.len()).filter(|i| crate::spec::river_point(made.pulls[*i].1) == Some(false)).collect(); (made, points) }).find(|(_, points)| points.len() >= 2).unwrap();
+    // (the first seed whose river has three points or more on its bed: the main river's, the first run of them, and not a channel's to a mere; and not the sill at its end, off the lawn)
+    let (made, points) = (1..=8).map(|seed| { let made = land::compose(&lawn, seed, None).unwrap(); let first = made.pulls.iter().position(|(_, by)| crate::spec::river_point(*by) == Some(true)).unwrap_or(made.pulls.len()); let points: Vec<usize> = (first + 1..made.pulls.len()).take_while(|i| crate::spec::river_point(made.pulls[*i].1) == Some(false)).filter(|i| made.pulls[*i].1.z == -(lawn.grass.water as f64 + 3.5)).collect(); (made, points) }).find(|(_, points)| points.len() >= 2).unwrap();
     assert!(points.len() * 3 < made.pulls.len() * 2, "{} river points of {} touches", points.len(), made.pulls.len());
     let wet = |pulls: &[(DVec3, DVec3)]| {
         let ground = crate::spec::lawn_ground(&Spec { pulls: pulls.to_vec(), ..lawn.clone() }.snapped()).unwrap();
@@ -192,7 +192,7 @@ fn moving_a_rivers_point_bends_it() {
     let (gone, new) = (before.difference(&after).count(), after.difference(&before).count());
     assert!(gone + new > 100 && new > 20, "moving a river's middle point 12 cells moved {gone} cells of water out and {new} in");
     // (and the water by the river's first point is where it was)
-    let first = made.pulls[points[0] - 1].0;
+    let first = made.pulls[..points[0]].iter().rev().find(|(_, by)| crate::spec::river_point(*by) == Some(true)).unwrap().0;
     let near = |set: &std::collections::HashSet<(i32, i32)>| set.iter().filter(|(x, y)| (*x as f64 - first.x).hypot(*y as f64 - first.y) < 4.0).count();
     assert_eq!(near(&before), near(&after));
 }

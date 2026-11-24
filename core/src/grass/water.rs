@@ -328,6 +328,10 @@ impl Waters {
         };
         // the streams: at most twelve, each a search of the whole grid
         let mut near = vec![f32::MAX; nx * ny];
+        // (None longer than three tenths of the landscape's breadth, and 80 cells at the least: a pond whose way down to lower water is longer
+        // keeps its water, as a lake with no outlet does. A hollow dammed behind the fall's table on a landscape 1000 by 800 sent its stream 700
+        // cells round along the edge to the river, the user, 2026-11-24: shorter hill-pond streams; "they run a long way round near the edge".)
+        let longest = (0.3 * (inside.iter().filter(|b| **b).count() as f64).sqrt() * step).max(80.0);
         for (pond, &(own, which)) in raised.iter().enumerate().take(12) {
             let mine = pond as u16 + 1;
             let (mut cost, mut from) = (vec![f64::MAX; nx * ny], vec![u32::MAX; nx * ny]);
@@ -369,8 +373,8 @@ impl Waters {
                 top = top.max(high[c]);
                 way.push(at(c));
             }
-            // no way that does not climb over more than its own rim: no stream
-            if top > rim + 1.0 || way.len() < 2 {
+            // no way that does not climb over more than its own rim: no stream; nor one too long
+            if top > rim + 1.0 || way.len() < 2 || way.windows(2).map(|w| (w[1] - w[0]).length()).sum::<f64>() > longest {
                 continue;
             }
             way.reverse();
@@ -386,16 +390,28 @@ impl Waters {
             let long = *lengths.last().unwrap();
             let swing = (long / 10.0).min(2.4);
             let mut leg = 0;
+            let straight: Vec<(DVec3, DVec3)> = (0..=long.floor() as usize)
+                .map(|n| {
+                    let s = (n as f64).min(long);
+                    while leg + 2 < way.len() && lengths[leg + 1] < s {
+                        leg += 1;
+                    }
+                    let (a, b) = (way[leg], way[leg + 1]);
+                    let along = (b - a).normalize_or_zero();
+                    (a.lerp(b, ((s - lengths[leg]) / (lengths[leg + 1] - lengths[leg]).max(1e-9)).clamp(0.0, 1.0)), DVec3::new(-along.y, along.x, 0.0))
+                })
+                .collect();
+            // (Only on gentle ground: within three cells of a place where the ground under the unbent way falls more than about half a cell
+            // a cell, it does not wander, and goes straight down the slope as water does where it is steep; meanders are a lowland river's
+            // (<https://en.wikipedia.org/wiki/Meander>). Wandering there took the stream off the notch it cuts through a table's lip,
+            // whose sides are then its banks, and its water fell a cell before the edge.)
+            let under: Vec<f64> = straight.iter().map(|(p, _)| lifted(*p)).collect();
+            let fall: Vec<f64> = (0..under.len()).map(|n| under[n.saturating_sub(1)..(n + 2).min(under.len())].windows(2).map(|w| (w[0] - w[1]).abs()).fold(0.0, f64::max)).collect();
             let mut places: Vec<(DVec3, f64)> = Vec::new();
-            for n in 0..=long.floor() as usize {
+            for (n, &(on, across)) in straight.iter().enumerate() {
                 let s = (n as f64).min(long);
-                while leg + 2 < way.len() && lengths[leg + 1] < s {
-                    leg += 1;
-                }
-                let (a, b) = (way[leg], way[leg + 1]);
-                let along = (b - a).normalize_or_zero();
-                let across = DVec3::new(-along.y, along.x, 0.0);
-                let p = a.lerp(b, ((s - lengths[leg]) / (lengths[leg + 1] - lengths[leg]).max(1e-9)).clamp(0.0, 1.0)) + across * swing * 4.0 * (s / long) * (1.0 - s / long) * 1.5 * noise::meander(s, 14.0, which, seed);
+                let steep = fall[n.saturating_sub(3)..(n + 4).min(fall.len())].iter().fold(0.0, |a: f64, b| a.max(*b));
+                let p = on + across * swing * 4.0 * (s / long) * (1.0 - s / long) * 1.5 * noise::meander(s, 14.0, which, seed) * (1.0 - noise::smoothstep(0.3, 0.6, steep));
                 // (the lower of its two banks, so that it stands above neither)
                 let bank = [-1.8, -0.9, 0.0, 0.9, 1.8].iter().map(|side| lifted(p + across * *side * (wide / STREAM_WIDE))).fold(f64::MAX, f64::min);
                 places.push((p, bank));

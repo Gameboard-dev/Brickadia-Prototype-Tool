@@ -59,6 +59,8 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Result<Landscape,
     let ground = crate::spec::try_lawn_ground(&flat)?;
     let patch = Patch::of(&ground);
     let Some(floor) = flat.points.first().map(|p| p.z) else { return Ok(none) };
+    // (the lawn's foot, which the build reads a pond's noise from: see `crate::spec::pond_outline`)
+    let base = flat.points[0];
     if patch.cells < 1.0 {
         return Ok(none);
     }
@@ -83,7 +85,12 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Result<Landscape,
         // (as a form keeps a touch: where, on the lawn's own level, and its range, what it does and its amount, in whole and half cells)
         let half = |v: f64| (v * 2.0).round() / 2.0;
         let kept = |touch: &Touch, kind: f64| (DVec3::new(touch.at.x.floor() + 0.5, touch.at.y.floor() + 0.5, floor), DVec3::new(half(touch.range).max(crate::tree::LEAST_RANGE), kind, half(touch.amount)));
-        let shaped = touches.iter().map(|touch| kept(touch, if touch.sharp { SHARP } else { 0.0 } + if touch.flatten { FLATTENS } else { 0.0 } + if touch.warped { crate::spec::WARPED } else { 0.0 }));
+        // (and a pond's touch followed by the points of its outline, as the noise gives it (`profile::pond_radii`), each where its shore is, on the cell: see `crate::spec::POND_POINT`)
+        let shaped = touches.iter().flat_map(|touch| {
+            let pull = kept(touch, if touch.sharp { SHARP } else { 0.0 } + if touch.flatten { FLATTENS } else { 0.0 } + if touch.warped { crate::spec::WARPED } else { 0.0 });
+            let radii = if touch.warped { profile::pond_radii((pull.0 - base).truncate(), pull.1.x).to_vec() } else { Vec::new() };
+            std::iter::once(pull).chain(radii.into_iter().enumerate().map(move |(k, r)| (((pull.0.truncate() + DVec2::from(noise::WAYS[k]) * r as f64).floor() + DVec2::splat(0.5)).extend(floor), DVec3::new(0.0, crate::spec::POND_POINT, 0.0))))
+        });
         // (and each river as its control points, the first of each marked so: see `crate::spec::RIVER`)
         let rivers = rivers.iter().flat_map(|run| run.iter().enumerate().map(|(i, touch)| kept(touch, crate::spec::RIVER + (i == 0) as u8 as f64)).collect::<Vec<_>>());
         let pulls: Vec<(DVec3, DVec3)> = terrain.into_iter().chain(shaped).chain(rivers).collect();
@@ -231,9 +238,15 @@ fn course(patch: &Patch, lie: &Lie, from: DVec2, away: DVec2, avoid: &[(DVec2, f
         if k > key(cost[c]) {
             continue;
         }
+        // (Off the patch the way it is to go, within sixty degrees of `away`: the river runs away from the fall, across the landscape towards the
+        // view the fall faces, and not out over the nearest edge to one side, which on a landscape 1000 by 800 was a straight run of 200 cells
+        // with no room for a meander, land105's pictures. Off it any other way, a dead end: the low ground round the outline is no way round.)
         if !patch.covers(at(c)) {
-            end = Some(c);
-            break;
+            if (at(c) - from).normalize_or_zero().dot(away) >= 0.5 {
+                end = Some(c);
+                break;
+            }
+            continue;
         }
         let (i, j) = ((c % n[0]) as i64, (c / n[0]) as i64);
         for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
@@ -317,50 +330,86 @@ fn pond_hollow(at: DVec2, size: f64, amount: f64) -> Touch {
 }
 
 /// The control points a river is kept as (`crate::spec::RIVER`), from the
-/// touches that lay its bed half a reach apart: every sixth, about three
-/// reaches apart as the points of its line are (see [`river_line`]), the
-/// first and the last, and both sides of where its bed steps up to the
-/// sill at its end, so that the step is where it was. The build lays the
-/// bed again along the spline through them (`crate::grass::river::bed`),
-/// the reach and the bed's height going evenly between, so that moving a
-/// point bends the river.
-fn river_points(run: &[Touch]) -> Vec<Touch> {
+/// touches that lay its bed: every `every`th, as far apart as the points of
+/// its line are (see [`river_line`]), the first and the last, and both
+/// sides of where its bed steps up to the sill at its end, so that the step
+/// is where it was. The build lays the bed again along the spline through
+/// them (`crate::grass::river::bed`), the reach and the bed's height going
+/// evenly between, so that moving a point bends the river. Each kept point
+/// is on the line the touches were laid along, and as close together as
+/// that line's own points, so the spline through them is that line.
+fn river_points(run: &[Touch], every: usize) -> Vec<Touch> {
     let last = run.len().saturating_sub(1);
     let steps = |i: usize| (i > 0 && run[i - 1].amount != run[i].amount) || (i < last && run[i + 1].amount != run[i].amount);
-    run.iter().enumerate().filter(|(i, _)| *i % 6 == 0 || *i == last || steps(*i)).map(|(_, touch)| *touch).collect()
+    run.iter().enumerate().filter(|(i, _)| *i % every.max(1) == 0 || *i == last || steps(*i)).map(|(_, touch)| *touch).collect()
+}
+
+/// How long one whole meander of a river `reach` to each side and `long`
+/// long is, from a bend one way to the next bend the same way: twelve
+/// river widths (24 reaches), as alluvial rivers' are, ten to fourteen
+/// widths (Leopold and Wolman, 1960, "River meanders",
+/// <https://doi.org/10.1130/0016-7606(1960)71[769:RM]2.0.CO;2>), but no
+/// longer than a third of the river, so that three bends or more fit on the
+/// landscape; and no shorter than two and a half widths, under which a bend
+/// of a river so wide could swing too little to be seen (see
+/// [`river_line`]).
+///
+/// It was nine reaches a bend whatever the river: a river 40 to each side
+/// on a landscape 1000 by 800, three or four bends' length, made one long
+/// sweep (land105).
+fn meander_wave(reach: f64, long: f64) -> f64 {
+    (24.0 * reach).min(long / 3.0).max(5.0 * reach)
 }
 
 /// The line a river `reach` to each side is laid along, from its `route`
-/// over the terrain (see [`course`]): the route thinned to a point every
-/// three reaches, each point pushed across the way the route heads by the
-/// shared meander (`noise::meander`, up to about one and a half reaches, on
-/// bends some nine reaches long, so that they come unevenly), and the
-/// Spline form's own curve through them (`curves::catmull_rom`, centripetal
-/// Catmull-Rom). So the river turns where the terrain's valleys turn, which
-/// the route follows, and winds on the valley floor between, a smooth curve
-/// with no corner (the user, 2026-11-24: rivers in "unnatural ... straight
-/// lines"; "Why not just use the same algorithm as the spline for a
-/// river?").
+/// over the terrain (see [`course`]), and how far apart its control points
+/// are: the route taken at a point every eighth of a meander (see
+/// [`meander_wave`]) and three reaches at the most, each point pushed
+/// across the way the route heads by the shared meander (`noise::meander`,
+/// two octaves of gradient noise, so that the bends come unevenly, some
+/// tight and some long), and the Spline form's own curve through them
+/// (`curves::catmull_rom`, centripetal Catmull-Rom). So the river turns
+/// where the terrain's valleys turn, which the route follows, and winds on
+/// the valley floor between, a smooth curve with no corner (the user,
+/// 2026-11-24: rivers in "unnatural ... straight lines"; "Why not just use
+/// the same algorithm as the spline for a river?").
+///
+/// How far it swings is three tenths of a meander at the most, less where
+/// the bend would be tighter than the river is wide, and that itself goes up and down along the river by a slower noise of its own,
+/// from a third of that to all of it, so that some reaches wind in deep
+/// loops and others run nearly straight, as a river's do. A point is taken
+/// across the way the route heads over a meander's eighth to each side, and
+/// not at that point alone: the route is a line of a grid's places, which
+/// turns by eighths of a turn.
 ///
 /// Not at its head, which stays where the pool is and swings out over its
 /// first three reaches; and a point the bend would take into `avoid` (the
-/// fall's table, the pool) bends half as far, or not at all. It was the
-/// route smoothed by averaging each place with its neighbours a few times,
-/// which straightened it.
-fn river_line(route: &[DVec2], reach: f64, avoid: &[(DVec2, f64)], seed: u64) -> Vec<DVec2> {
-    let (swing, bend, gap) = (1.5 * reach, 9.0 * reach, 3.0 * reach);
-    let blocked = |p: DVec2| avoid.iter().any(|(at, r)| p.distance(*at) < *r);
+/// fall's table, the pool) or off `patch` bends half as far, or not at all.
+/// It was the route smoothed by averaging each place with its neighbours a
+/// few times, which straightened it.
+fn river_line(patch: &Patch, route: &[DVec2], reach: f64, avoid: &[(DVec2, f64)], seed: u64) -> (Vec<DVec2>, f64) {
     let long = length(route);
+    let wave = meander_wave(reach, long);
+    let gap = (wave / 8.0).min(3.0 * reach).max(2.0);
+    // (A sine `a` to each side and `wave` long bends at its crests round a circle of radius `wave^2 / (4 pi^2 a)`; the meander's second octave,
+    // twice as fine, about halves that. So `a` is held to where that radius is half the river's reach or more: a tighter bend folds the inner
+    // bank over itself, a blob and not a bend. A river 40 to each side with bends of 200 cells can swing 50 cells to each side.)
+    let swing = (0.3 * wave).min(wave * wave / (20.0 * reach));
+    let blocked = |p: DVec2, at: DVec2| avoid.iter().any(|(c, r)| p.distance(*c) < *r) || (patch.covers(at) && !patch.covers(p));
     let pieces = (long / gap).round().max(1.0) as usize;
     let points: Vec<DVec3> = (0..=pieces)
         .map(|k| {
             let s = long * k as f64 / pieces as f64;
             let (at, heading) = along(route, s);
-            let aside = heading.perp() * swing * noise::smoothstep(0.0, 3.0 * reach, s) * noise::meander(s, bend, 0, seed as u32);
-            [1.0, 0.5, 0.0].iter().map(|share| at + aside * *share).find(|p| !blocked(*p)).unwrap_or(at).extend(0.0)
+            let heading = (along(route, s + gap).0 - along(route, (s - gap).max(0.0)).0).normalize_or(heading);
+            // (the meander's noise on a lattice half a meander apart: gradient noise turns about once between two of its lattice's places)
+            let deep = 0.33 + 0.67 * (0.5 + 0.9 * noise::meander(s, 1.5 * wave, 2, seed as u32)).clamp(0.0, 1.0);
+            let aside = heading.perp() * swing * deep * noise::smoothstep(0.0, 3.0 * reach, s) * noise::meander(s, 0.5 * wave, 0, seed as u32);
+            [1.0, 0.5, 0.0].iter().map(|share| at + aside * *share).find(|p| !blocked(*p, at)).unwrap_or(at).extend(0.0)
         })
         .collect();
-    crate::curves::catmull_rom(&points, false).map_or_else(|_| route.to_vec(), |line| line.iter().map(|p| p.truncate()).collect())
+    let line = crate::curves::catmull_rom(&points, false).map_or_else(|_| route.to_vec(), |line| line.iter().map(|p| p.truncate()).collect());
+    (line, gap)
 }
 
 /// The touches of try `tries` at a landscape for `patch`, whose terrain
@@ -426,7 +475,10 @@ fn laid_out(patch: &Patch, lie: &Lie, water: f64, bank: f64, sizes: Sizes, seed:
     let (low_m, high_m) = (along_middle(-1.0), along_middle(1.0));
     let slack = (high_m - low_m - 4.0 - long).max(0.0).min((high_m - low_m - 2.0 - lower - to_upper - clear(tall)).max(0.0));
     // (the room there is to spare given first to the river, up to two and a half reaches of it past the pool's rim, so that it has a bed between the pool and the edge; on a patch with less to spare the pool came to the edge, and with no bed the river is a sill that lets the pool down a cell, see below: larger ponds held less water than the usual on seed 2)
-    let river_room = (2.5 * (RIVER_REACH.0 + RIVER_REACH.1 * sizes.river) - 0.25 * lower).max(0.0).min(slack);
+    // (And where there is more to spare, up to ten reaches and two fifths of what is spare: a river two and a half reaches long had room for no
+    // meander, and a wide one on a large landscape was a short sweep from the pool to the edge, land105's pictures; see `meander_wave`.)
+    let reach_asked = RIVER_REACH.0 + RIVER_REACH.1 * sizes.river;
+    let river_room = (2.5 * reach_asked - 0.25 * lower).max((10.0 * reach_asked).min(0.4 * slack)).max(0.0).min(slack);
     let on = |along: f64, aside: f64| patch.middle + up * along + across * aside;
     // (how far along the way uphill the table's edge, the table and the upper pond are from the pool's middle)
     let edge_of = |foot: f64| foot + 0.6 * lower + 3.0;
@@ -440,13 +492,25 @@ fn laid_out(patch: &Patch, lie: &Lie, water: f64, bank: f64, sizes: Sizes, seed:
     let (foot, aside) = tried.iter().copied().filter(|t| fits(*t)).fold(None, |best: Option<(f64, f64)>, t| if best.is_none_or(|b| under(t) < under(b)) { Some(t) } else { best }).unwrap_or((feet[0], (left + right) / 2.0));
     let (edge, at_table, at_upper) = (edge_of(foot), table_of(foot), upper_of(foot));
     let (pool, tarn, table_at) = (on(foot, aside), on(at_upper, aside), on(at_table, aside));
+    // (the terrain under the table, which it is brought level to: see below)
+    let table_high = lie.at(patch, table_at);
     if bank > 0.0 {
-        tall = tall.min(((patch.room(tarn) - upper) / bank - crate::grass::KNEE).max(water + 6.0));
+        // (as tall as the bank at the edge lets the table stand at the upper pond, over the terrain it stands on: the table's top over the
+        // bank's line was cut down by it at its back, and the upper pond's rim with it, and the pond was dry, 180 by 120, seed 1)
+        tall = tall.min(((patch.room(tarn) - upper) / bank - crate::grass::KNEE - table_high).max(water + 6.0));
     }
     // (The fall's pool in the lowland, the terrain under it and a little round it brought down to the lawn's level: in full to half the flattening's reach, past the pool's rim, and easing back to the terrain over the other half, as steeply as about one in one where the terrain is high. The table stands on the terrain as it is, which rises behind it where the fall was set well (see `under`), and the fall comes down its face to the pool.)
     let pool_high = lie.most(patch, pool, 0.6 * lower);
     if pool_high >= 1.0 {
         valley.push(Touch { at: pool, range: level_round(lower, pool_high), amount: 0.0, sharp: false, flatten: true, warped: false });
+    }
+    // (The terrain under the table brought level, to its height at the table's middle, over the table's own footprint and band: so that
+    // the table is level on top and the upper pond's rim as high all round. The table is pushed up from the terrain, and with hills all
+    // over the landscape (`terrain::spread_out`) a rise of eight cells under one side of the upper pond and two under the other filled its
+    // hollow to its low rim, and it held no water and nothing fell: 180 by 120, seed 7, on every try. Past the footprint the terrain is as it
+    // is, rising behind the table where the fall was set well.)
+    if table_high > 0.0 {
+        valley.push(Touch { at: table_at, range: table, amount: table_high, sharp: true, flatten: true, warped: false });
     }
     let mut touches = vec![
         Touch { at: table_at, range: table, amount: tall, sharp: true, flatten: false, warped: false },
@@ -470,7 +534,7 @@ fn laid_out(patch: &Patch, lie: &Lie, water: f64, bank: f64, sizes: Sizes, seed:
     let apart = 0.5 * reach;
     // (its way: from the head, kept off the table and out of the pool)
     let avoid = [(table_at, table + reach), (pool, 0.6 * lower)];
-    let way = river_line(&course(patch, lie, head, -up, &avoid, seed), reach, &avoid, seed);
+    let (way, gap) = river_line(patch, &course(patch, lie, head, -up, &avoid, seed), reach, &avoid, seed);
     // (Laid last, after the ponds, which keep clear of it but whose easing edges reached into it: a bed brought level before them was lifted a cell in places, and the river was two waters with dry ground between.)
     let mut river_touches = vec![Touch { at: head, range: reach, amount: -(water + 3.5), sharp: true, flatten: true, warped: false }];
     let mut river: Vec<DVec2> = vec![head];
@@ -537,15 +601,30 @@ fn laid_out(patch: &Patch, lie: &Lie, water: f64, bank: f64, sizes: Sizes, seed:
     // stream runs down the valleys to lower water, and a mere in the
     // lowlands. A tarn on a shelf of its own, the terrain round it brought
     // to its height, so that its rim is level and holds water all round; on
-    // the highest of the places tried that are fairly level already. Where
-    // the terrain is too low for one, a mere in its place.
+    // the highest of the places tried that are fairly level already, less
+    // for how far it is from lower water. Where the terrain is too low for
+    // one, a mere in its place.
     let wanted = ((patch.cells / 9000.0).round() as usize + 1).clamp(2, 6);
-    let (mut hollows, mut channels): (Vec<Touch>, Vec<Vec<Touch>>) = (Vec::new(), Vec::new());
+    let (mut hollows, mut channels): (Vec<Touch>, Vec<(Vec<Touch>, usize)>) = (Vec::new(), Vec::new());
+    // (The lower water a tarn's stream may run to: the river, the pool and the meres so far. A tarn is placed nearer it: its height counts
+    // for less by the terrain's whole height for every six tenths of the landscape's breadth it is from the nearest (at 1000 by 800, a cell of
+    // height for every five or six cells further off). On the highest ground alone, a tarn on a landscape 1000 by 800 sat on a ridge by the
+    // edge, and its stream ran a long way round along the edge to the river, land105's pictures.)
+    let mut lowers: Vec<DVec2> = river.iter().copied().chain(std::iter::once(pool)).collect();
+    // (And none where the straight way down to the nearest of it climbs over ground higher than the tarn or crosses the fall's table, or is
+    // over a third of the landscape's breadth long: its stream cannot go that way, and went round, along the edge, 1000 by 800 seed 1. A
+    // mere is laid in its place.)
+    let far_off = |p: DVec2, here: f64, lowers: &[DVec2]| {
+        let to = lowers.iter().copied().min_by(|a, b| p.distance(*a).total_cmp(&p.distance(*b)))?;
+        let pieces = (p.distance(to) / 4.0).ceil().max(1.0);
+        let barred = (1..pieces as usize).any(|k| { let q = p.lerp(to, k as f64 / pieces); lie.at(patch, q) > here + 1.0 || q.distance(table_at) < table + 2.0 });
+        (!barred && p.distance(to) < u / 3.0).then(|| p.distance(to) * lie.top / (0.6 * u))
+    };
     for pond in 2..wanted {
         let hollow = (0.07 * u).clamp(6.0, 15.0) * rest.between(0.85, 1.15) * sizes.pond.min(1.6);
         let shelf = 2.4 * hollow + 4.0;
         let hilly = lie.top >= 3.0 * (water + 3.0);
-        let tarn = (pond % 2 == 0 && hilly).then(|| place(&mut rest, &taken, shelf, &|p| { let (here, round) = (lie.at(patch, p), lie.most(patch, p, shelf)); (here >= 0.3 * lie.top && round - here < 0.25 * shelf).then_some(here - 2.0 * (round - here)) })).flatten();
+        let tarn = (pond % 2 == 0 && hilly).then(|| place(&mut rest, &taken, shelf, &|p| { let (here, round) = (lie.at(patch, p), lie.most(patch, p, shelf)); (here >= 0.3 * lie.top && round - here < 0.25 * shelf).then(|| far_off(p, here, &lowers)).flatten().map(|off| here - 2.0 * (round - here) - off) })).flatten();
         if let Some(at) = tarn {
             let level = (lie.at(patch, at) * 2.0).round() / 2.0;
             valley.push(Touch { at, range: shelf, amount: level, sharp: false, flatten: true, warped: false });
@@ -561,13 +640,14 @@ fn laid_out(patch: &Patch, lie: &Lie, water: f64, bank: f64, sizes: Sizes, seed:
             }
             hollows.push(pond_hollow(at, range, -(water + rest.between(7.0, 11.0))));
             taken.push((at, range));
+            lowers.push(at);
             // (A mere whose shore comes within a few of its own reaches of the river's or the pool's is joined to it by a channel, the
             // river's bed from the mere to the nearest of them, winding as the river does: one water, the mere a lake on the river, and
             // never a slice of land between them (the user, 2026-11-24: "a river directly next to a pond should connect or merge with it").)
             let waters = river.iter().map(|p| (*p, 1.35 * reach)).chain(std::iter::once((pool, lower)));
             if let Some((to, r)) = waters.min_by(|a, b| (at.distance(a.0) - a.1).total_cmp(&(at.distance(b.0) - b.1))).filter(|(to, r)| at.distance(*to) - r - 1.05 * range < 0.6 * range + 6.0) {
                 let wide = (0.7 * reach).max(crate::tree::LEAST_RANGE);
-                let way = river_line(&[at, to], wide, &[], seed ^ ponds as u64);
+                let (way, gap) = river_line(patch, &[at, to], wide, &[], seed ^ ponds as u64);
                 let long = length(&way);
                 let (mut s, mut channel) = (0.3 * range, Vec::new());
                 while s < long - 0.5 * r {
@@ -576,15 +656,14 @@ fn laid_out(patch: &Patch, lie: &Lie, water: f64, bank: f64, sizes: Sizes, seed:
                     taken.push((p, wide + 2.0));
                     s += 0.5 * wide;
                 }
-                channels.push(channel);
+                channels.push((channel, (gap / (0.5 * wide)).floor() as usize));
             }
         }
         ponds += 1;
     }
     valley.append(&mut touches);
     valley.extend(hollows);
-    // (the river and the channels as their control points, laid last: see 
-iver_points)
-    let rivers = std::iter::once(river_touches).chain(channels).map(|run| river_points(&run)).filter(|run| !run.is_empty()).collect();
+    // (the river and the channels as their control points, laid last: see `river_points`)
+    let rivers = std::iter::once((river_touches, (gap / apart).floor() as usize)).chain(channels).map(|(run, every)| river_points(&run, every)).filter(|run| !run.is_empty()).collect();
     (valley, rivers, ponds)
 }

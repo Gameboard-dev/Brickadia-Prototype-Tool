@@ -26,7 +26,7 @@ use crate::tree::Sculpt;
 /// that they overlap into one bed; the first on the first point and the
 /// last on the last.
 pub(crate) fn bed(points: &[(DVec2, f64, f64)]) -> Vec<Sculpt> {
-    let touch = |at: DVec2, range: f64, amount: f64| Sculpt { at: at.extend(0.0), range, amount, flatten: true, sharp: true, tufts: false, warped: false };
+    let touch = |at: DVec2, range: f64, amount: f64| Sculpt { at: at.extend(0.0), range, amount, flatten: true, sharp: true, tufts: false, outline: None };
     match points.len() {
         0 => return Vec::new(),
         1 => return vec![touch(points[0].0, points[0].1, points[0].2)],

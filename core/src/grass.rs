@@ -724,7 +724,7 @@ struct Made {
 
 /// Whether two touches are the very same: every number of them, bit for bit.
 fn same_touch(a: &Sculpt, b: &Sculpt) -> bool {
-    let bits = |t: &Sculpt| (t.at.to_array().map(f64::to_bits), t.range.to_bits(), t.amount.to_bits(), t.flatten, t.sharp, t.tufts, t.warped);
+    let bits = |t: &Sculpt| (t.at.to_array().map(f64::to_bits), t.range.to_bits(), t.amount.to_bits(), t.flatten, t.sharp, t.tufts, t.outline.map(|radii| radii.map(f32::to_bits)));
     bits(a) == bits(b)
 }
 

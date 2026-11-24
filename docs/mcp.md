@@ -126,7 +126,7 @@ options and what a hidden editor cannot do.
 | `set_view` | Switches the rulers, rings, arrows and dots on and off, lowers the floor, and sets the brick bar's search. |
 | `move_point` | Moves one of the points a form is drawn through (a yellow dot), leaving the others where they are. |
 | `add_pull_point` | A landscape only: touches a lawn's ground with its brush (an orange dot), as Alt + click and a drag do. Any other form is refused. |
-| `move_pull_point` | A landscape only: changes what one touch of the brush does. |
+| `move_pull_point` | A landscape only: changes what one touch of the brush does, or with `to` moves it over the ground as dragging its dot does: a river's control point bends the river, a point of a pond's shore goes out or in along its own way, a pond's touch moves the pond; a river that runs into a pond stays joined to it. |
 | `remove_pull_point` | A landscape only: takes one touch off, so the ground is as the other touches leave it. |
 | `clear_plants` | A landscape only: takes away every plant randomize_lawn set on it, those changed since among them, and keeps plants added by hand. One step to undo. |
 | `level_arch_feet` | Sets an arch's two feet at one height, the mean of their two, each where it is across, so the span is unchanged. One step to undo. |

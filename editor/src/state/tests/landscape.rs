@@ -1168,3 +1168,44 @@ fn the_foliage_brush_paints_tufts_and_plants_where_it_goes_and_clears_them() {
     // each stroke one step to undo: the last first
     assert!(state.undo() && state.others.len() == with_trees, "Remove's stroke is one step");
 }
+
+/// A river is bent as a Spline is: its point's dot, at the lawn's level
+/// and not down at its bed, chosen shows the river's line as small dots,
+/// and dragged over the ground over several frames moves there and the
+/// river with it, the rest of the touches as they were; and the whole drag
+/// is one step to undo (the user, 2026-11-24: "'select' a river and pull
+/// out its meander or 'bend' like you can with the spline already").
+#[test]
+fn a_rivers_point_is_dragged_over_the_ground_with_its_line_shown_and_undone_in_one_step() {
+    use brickloft_core::spec::river_point;
+    let mut state = State::new();
+    state.form = Menu::Landscape;
+    state.preset();
+    state.refresh(|| 0.0);
+    state.randomize_lawn(1, 0).unwrap();
+    state.refresh(|| 0.0);
+    state.record();
+    let pulls = state.spec.pulls.clone();
+    let i = (0..pulls.len()).filter(|i| river_point(pulls[*i].1) == Some(false)).nth(1).expect("a river of three points");
+    let dot = state.dots().into_iter().find(|(h, _)| *h == Handle::Pull(i)).unwrap().1;
+    assert_eq!(dot, pulls[i].0, "a river's dot is where its point is, on the lawn's level");
+    assert!(state.guide_dots().is_empty(), "a line shown before a river is chosen");
+    state.choose_touch(i);
+    let line = state.guide_dots();
+    assert!(state.touched == Some(i) && line.len() > 10, "{} dots of the river's line", line.len());
+    // (dragged from above and in front, five frames of two cells each)
+    let from = pulls[i].0;
+    for step in 1..=5 {
+        let to = from + DVec3::new(0.0, 2.0 * step as f64, 0.0) + state.standing();
+        let eye = to + DVec3::new(0.0, -60.0, 200.0);
+        state.drag(Handle::Pull(i), eye, (to - eye).normalize(), DVec3::Y);
+    }
+    let moved = state.spec.pulls[i].0 - from;
+    assert!((moved - DVec3::new(0.0, 10.0, 0.0)).length() <= 1.0, "the point moved {moved}");
+    assert!(state.spec.pulls.iter().zip(&pulls).enumerate().all(|(j, (now, was))| j == i || now == was), "another touch moved");
+    assert!(state.guide_dots() != line, "the river's line did not follow its point");
+    assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
+    state.record();
+    assert!(state.undo());
+    assert_eq!(state.spec.pulls, pulls, "one undo did not take the whole drag back");
+}

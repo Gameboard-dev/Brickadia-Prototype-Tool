@@ -3808,21 +3808,31 @@ the terrain, in order:
 |---|---|
 | The terrain | as above |
 | Valleys | the terrain brought down to the lawn's level, flattening in full to half their range and easing back over the other half: under the fall's lower pond and each mere, twice the larger of 0.65 of the pond's range and 3 more, and 1.6 times the terrain's height about it (so level just past the water, and no steeper than about one in one easing back); along the river's way, twice the larger of 1.1 river ranges and 2 more, and 1.25 times the terrain's height, at most $`u/5`$; a tarn's shelf, brought to the terrain's height where it is. The larger of the two and not their sum, as until 2026-11-24: then the level ground round each pond reached as far past it as the hills were high, and on a landscape 1000 by 800 the ponds and their plains were most of it |
-| The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high, on the terrain as it is; a hollow on it by its rim; a hollow $`0.17u`$ in range under that rim |
-| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a tarn, a hollow on a shelf high in the hills on the highest fairly level place tried, whose stream runs down the valleys to lower water, and a mere, a hollow in the lowest place tried. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the meres by $`q`$, and a tarn's hollow by $`q`$ up to 1.6. On a landscape larger across than the one a landscape starts at, $`q`$ grows by the square root of how many times larger (the river's width by the whole of it), so that water is a feature of a large landscape and not most of it |
-| A river | a level bed laid last, by touches that flatten with a sharp edge, $`1 + 3.5r`$ in range (no wider than the room about its head) every half that along its way from the lower pond to past the outline, $`r`$ being **River width** (1 at 100%): at its head a sill whose soil is at the lawn's water, which keeps the pond apart at its level; then a bed 3.5 under the water; and from half a reach inside the outline, on down a sloped edge's bank until it is under the water, a sill a cell higher, the lip its water drains over (see *A pond open to the edge*) |
+| The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high, on the terrain brought level under it to its height at the table's middle (a sharp flattening of the table's own range before it), so that its top is level and the upper pond's rim as high all round, and no taller than the bank at a sloped edge lets it stand over that terrain; a hollow on it by its rim; a pond's hollow (below) $`0.17u`$ in range under that rim |
+| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a tarn, a hollow on a shelf high in the hills, and a mere, a hollow in the lowest place tried. A tarn goes on the place tried that is highest and fairly level, less the terrain's height for every $`0.6u`$ it is from the nearest lower water (the river, the fall's lower pond, the meres so far), and only where the straight way down to that water is under the tarn's level, misses the table and is under $`u/3`$ long; with no such place, a mere. Every pond but the table's is a pond's hollow: a bell over the distance to a closed spline (the Spline form's centripetal Catmull-Rom) through sixteen points, one each sixteenth of a turn round its middle, each from 0.95 of its range in to 0.43 of it by three octaves of gradient noise read round a circle, so that its shore has bays and spits. Randomize keeps the sixteen points after the pond's touch (`POND_POINT`), and dragging one moves the shore out or in along its way. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the meres by $`q`$, and a tarn's hollow by $`q`$ up to 1.6. On a landscape larger across than the one a landscape starts at, $`q`$ grows by the square root of how many times larger (the river's width by the whole of it), so that water is a feature of a large landscape and not most of it |
+| A river | kept as its control points (`RIVER`): a level bed laid last by touches that flatten with a sharp edge, half their reach apart along the spline through the points, each point saying the river's reach there ($`1 + 3.5r`$ wide, wider and narrower by up to a third by noise; no wider than the room about its head) and its bed's height. From inside the lower pond, the two one water, a bed 3.5 under the water; and from half a reach inside the outline, on down a sloped edge's bank until it is under the water, a sill a cell higher, the lip its water drains over (see *A pond open to the edge*). A mere near the river or the pool is joined to it by a channel kept the same way |
 
 The river's way is the cheapest over the terrain from the lower pond's
-rim to off the patch (Dijkstra's, on a grid $`u/150`$ apart and 2 cells
-at the least), a step costing its length and that again for each twelfth
-of the terrain's height the ground there stands, with a little noise so
-that on level ground it winds; kept off the table and out of the pond,
-and smoothed over about its own reach. So it keeps to the lowlands and
-the valleys between the hills, and crosses a saddle only where there is
-no way round. The fall is set where its pool stands lowest on the
-terrain, of eight places across at each of four up the room to spare,
-and the table no lower; each pond at the place, of two dozen tried, that
-is clear of everything there and best for it. Uphill
+rim to off the patch within sixty degrees of downhill from the fall
+(Dijkstra's, on a grid $`u/150`$ apart and 2 cells at the least), a step
+costing its length and that again for each twelfth of the terrain's
+height the ground there stands, with a little noise so that on level
+ground it winds; kept off the table and out of the pond. So it keeps to
+the lowlands and the valleys between the hills, and crosses a saddle only
+where there is no way round. It then meanders: the way is taken at a
+point every eighth of a meander (three reaches at most), each pushed
+across it by two octaves of gradient noise, and the Spline form's curve
+laid through them. A meander is 12 river widths (24 reaches) long, as
+alluvial rivers' are, but no longer than a third of the river and no
+shorter than 2.5 widths; the swing to each side is up to 0.3 of a
+meander, held to where a bend's radius is half the river's reach or
+more, and goes up and down along the river by a slower noise from a third
+of that to all of it. The fall is set where its pool stands lowest on the
+terrain, of eight places across at each of four up the room to spare
+(given first to the river, up to ten river reaches and two fifths of what
+is spare, so that it has room to meander), and the table no lower; each
+pond at the place, of two dozen tried, that is clear of everything there
+and best for it. Uphill
 is the way the editor's view looks when Randomize is first pressed,
 rounded to 5 degrees, so the table is beyond the fall and its cliff faces
 the camera (the user's request, docs/plan/plants.md §5.3.1). The lawn

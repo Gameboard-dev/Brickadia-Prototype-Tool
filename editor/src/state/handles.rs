@@ -193,6 +193,55 @@ impl State {
         self.dots().into_iter().map(|(h, at)| (h, out_of_grid(&self.spec, turn.point(at - standing) + standing))).collect()
     }
 
+    /// Choose touch `i` of a lawn for the panel to change, if it is a
+    /// river's point, a pond's or a point of its shore: clicked, before it
+    /// is dragged at all, so that its river's line is drawn (see
+    /// [`State::guide_dots`]).
+    pub fn choose_touch(&mut self, i: usize) {
+        if self.is_grass() && self.spec.pulls.get(i).is_some_and(|(_, by)| brickloft_core::spec::is_shaped(*by)) {
+            self.touched = Some(i);
+        }
+    }
+
+    /// The line of the river or the shore of the pond the touch the panel
+    /// is changing belongs to, as small dots every three cells along it
+    /// (`State::touched`, the river point or pond point last dragged): the
+    /// Spline form's curve through its points (`curves::catmull_rom`), the
+    /// one the build lays the river's bed along and the pond's shore is
+    /// (`brickloft_core::spec::RIVER`, `POND_POINT`), on the lawn's level
+    /// where their dots are. None for any other touch. Not handles: they
+    /// are not taken hold of, only show which points make one river and
+    /// where it runs between them (the user, 2026-11-24: "'select' a river
+    /// and pull out its meander").
+    pub fn guide_dots(&self) -> Vec<DVec3> {
+        use brickloft_core::spec::{is_pond, is_pond_point, river_point};
+        let Some(i) = self.touched.filter(|_| self.is_grass()) else { return Vec::new() };
+        let pulls = &self.spec.pulls;
+        let Some(&(_, by)) = pulls.get(i) else { return Vec::new() };
+        let (points, closed): (Vec<DVec3>, bool) = if river_point(by).is_some() {
+            let start = (0..=i).rev().find(|j| river_point(pulls[*j].1) == Some(true)).unwrap_or(i);
+            let end = (start + 1..pulls.len()).find(|j| river_point(pulls[*j].1) != Some(false)).unwrap_or(pulls.len());
+            (pulls[start..end].iter().map(|p| p.0).collect(), false)
+        } else if is_pond(by) || is_pond_point(by) {
+            let pond = if is_pond(by) { i } else { (0..i).rev().find(|j| !is_pond_point(pulls[*j].1)).unwrap_or(i) };
+            (pulls[pond + 1..].iter().take_while(|p| is_pond_point(p.1)).map(|p| p.0).collect(), true)
+        } else {
+            return Vec::new();
+        };
+        let Ok(line) = brickloft_core::curves::catmull_rom(&points, closed) else { return Vec::new() };
+        let (turn, standing) = (brickloft_core::spec::Turn::of(&self.spec.snapped()), self.standing());
+        let (mut out, mut gone) = (Vec::new(), 0.0);
+        for w in line.windows(2) {
+            let long = w[0].distance(w[1]);
+            while gone <= long {
+                out.push(out_of_grid(&self.spec, turn.point(w[0].lerp(w[1], gone / long.max(1e-9)) - standing) + standing));
+                gone += 3.0;
+            }
+            gone -= long;
+        }
+        out
+    }
+
     /// The dots of the form as it is fitted, before it is turned: where
     /// dragging works, since the form's points and sizes are kept that way.
     pub(super) fn dots(&self) -> Vec<(Handle, DVec3)> {
@@ -202,7 +251,7 @@ impl State {
         let mut all: Vec<(Handle, DVec3)> = p.iter().enumerate().filter(|_| !self.is_bricks()).map(|(i, q)| (Handle::Point(i), *q + self.grown_out(i))).collect();
         // a touch on grass's ground, the only added points there are, is shown on the ground as that touch left it at its middle: for a push, as high as it pushed
         // (and not the terrain Randomize laid, which is no touch of the brush and has nothing at its middle to take hold of: see `brickloft_core::spec::TERRAIN`)
-        all.extend(self.spec.pulls.iter().enumerate().filter(|(_, (_, by))| !brickloft_core::spec::is_terrain(*by)).map(|(i, (at, by))| (Handle::Pull(i), *at + DVec3::Z * by.z)));
+        all.extend(self.spec.pulls.iter().enumerate().filter(|(_, (_, by))| !brickloft_core::spec::is_terrain(*by)).map(|(i, (at, by))| (Handle::Pull(i), pull_dot(*at, *by))));
         let standing = self.standing();
         match self.form {
             // the sides of the brick picked, those it may be resized along (see `brick_sides`); first, since a Bricks form's points are not read and a paste may give it none
@@ -586,7 +635,7 @@ impl State {
         }
         let place = |state: &State| match handle {
             Handle::Point(i) => state.spec.points.get(i).map(|p| *p + state.grown_out(i)),
-            Handle::Pull(i) => state.spec.pulls.get(i).map(|(at, by)| *at + DVec3::Z * by.z),
+            Handle::Pull(i) => state.spec.pulls.get(i).map(|(at, by)| pull_dot(*at, *by)),
             _ => None,
         };
         if let Handle::Spin(axis) = handle {
@@ -681,6 +730,29 @@ impl State {
         }
         if let (Handle::Pull(i), true) = (handle, self.is_grass()) {
             let Some(&(from, by)) = self.spec.pulls.get(i) else { return };
+            // A river's point, a pond's touch or a point of its shore is
+            // dragged over the ground, on the lawn's level where its dot
+            // is, as a Spline's point is: the river bends through it, the
+            // shore comes out or in, the pond moves; and a river stays
+            // joined to the pond it runs into (see
+            // `brickloft_core::spec::move_touch`). Its depth is the panel's.
+            // It is then the touch the panel changes, and its river's line
+            // is drawn (see `State::guide_dots`).
+            if brickloft_core::spec::is_shaped(by) {
+                let level = from.z + self.standing().z;
+                if dir.z.abs() < 1e-6 {
+                    return;
+                }
+                let along = (level - origin.z) / dir.z;
+                if !(along > 0.0 && along < 4000.0) {
+                    return;
+                }
+                let hit = origin + dir * along - self.standing();
+                let limit = self.handle_limit();
+                brickloft_core::spec::move_touch(&mut self.spec, i, brickloft_core::DVec2::new(hit.x.clamp(-limit, limit), hit.y.clamp(-limit, limit)));
+                self.touched = Some(i);
+                return;
+            }
             // With Ctrl held it is a stroke: the brush is dragged over
             // the ground, and wherever the cursor has gone 0.4 of the
             // brush's range from the last touch, the same touch is made
@@ -890,4 +962,14 @@ impl State {
             },
         }
     }
+}
+
+/// Where a touch of a lawn's ground shows its dot: on the ground as that
+/// touch left it at its middle, for a push as high as it pushed; and a
+/// river's point, a pond's touch and the points of its shore at the lawn's
+/// own level, where the water is, which they are dragged over (see
+/// `brickloft_core::spec::move_touch`): their amount is a bed's or a pond's
+/// depth, and the dot was down under the water.
+pub(crate) fn pull_dot(at: DVec3, by: DVec3) -> DVec3 {
+    if brickloft_core::spec::is_shaped(by) { at } else { at + DVec3::Z * by.z }
 }

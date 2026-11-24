@@ -470,7 +470,7 @@
     {
       "name": "move_pull_point",
       "title": "Change one touch of a lawn's brush",
-      "description": "A landscape only: change what one touch of a lawn's brush does. get_workspace lists each form's `added_points`, numbered from 0; only grass has any. Returns the workspace afresh.",
+      "description": "A landscape only: change what one touch of a lawn's brush does, or move it. get_workspace lists each form's `added_points`, numbered from 0; only grass has any. `to` moves it over the ground as dragging its dot does: a river's control point (flatten 4194304, or 4194305 for a river's first) bends the river through it; a point of a pond's shore (8388608, the 16 after a pond's touch of 2097152 and more) goes out or in along its own way from the pond's middle; a pond's touch moves the pond and its shore. A river that ran into a pond still does: moved out of it, the pond's shore comes out to meet it; the pond moved or its shore brought in, the river's end comes with it. Returns the workspace afresh.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -492,12 +492,20 @@
               "type": "number"
             },
             "description": "What the touch now does, [range, flatten, amount], as add_pull_point takes it."
+          },
+          "to": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            },
+            "description": "Where the touch now is, [x, y, z] in microbricks measured as the form's points are; z is not read. Give this, pulled_by, or both."
           }
         },
         "required": [
           "index",
-          "added_point",
-          "pulled_by"
+          "added_point"
         ],
         "additionalProperties": false
       }

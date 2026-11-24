@@ -111,7 +111,7 @@ fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
 
     // The ground as a brush shapes it. A wide push is a hill, not a
     // spike: half way out it is half as high, and at its edge it is gone.
-    let hill = Sculpt { at: DVec3::ZERO, range: 30.0, amount: 10.0, flatten: false, sharp: false, tufts: false, warped: false };
+    let hill = Sculpt { at: DVec3::ZERO, range: 30.0, amount: 10.0, flatten: false, sharp: false, tufts: false, outline: None };
     let at = |touches: &[Sculpt], x: f64| ground(touches, DVec3::new(x, 0.0, 0.0));
     assert!((at(&[hill], 0.0) - 10.0).abs() < 1e-9 && (at(&[hill], 15.0) - 5.0).abs() < 1e-9 && at(&[hill], 30.0) == 0.0 && at(&[hill], 29.0) < 0.1);
     // level at its top and at its edge: no crease where it meets the flat
@@ -119,10 +119,10 @@ fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
     // two pushes add, and a push down takes a hollow out of raised ground and no more
     let beside = Sculpt { at: DVec3::new(20.0, 0.0, 0.0), ..hill };
     assert!(at(&[hill, beside], 10.0) > at(&[hill], 10.0) + 4.0);
-    let hollow = Sculpt { at: DVec3::ZERO, range: 10.0, amount: -4.0, flatten: false, sharp: false, tufts: false, warped: false };
+    let hollow = Sculpt { at: DVec3::ZERO, range: 10.0, amount: -4.0, flatten: false, sharp: false, tufts: false, outline: None };
     assert!((at(&[hill, hollow], 0.0) - 6.0).abs() < 1e-9 && at(&[hollow], 0.0) == -4.0);
     // flattening brings the ground to its level within half its range, and leaves it alone beyond it
-    let terrace = Sculpt { at: DVec3::new(12.0, 0.0, 0.0), range: 12.0, amount: 3.0, flatten: true, sharp: false, tufts: false, warped: false };
+    let terrace = Sculpt { at: DVec3::new(12.0, 0.0, 0.0), range: 12.0, amount: 3.0, flatten: true, sharp: false, tufts: false, outline: None };
     for x in [7.0, 12.0, 17.0] {
         assert!((at(&[hill, terrace], x) - 3.0).abs() < 1e-9, "{} at {x}", at(&[hill, terrace], x));
     }
@@ -564,11 +564,15 @@ fn print_of(built: &crate::spec::Built) -> u64 {
 ///
 /// Taken again on 2026-11-22, when the ground became studded plates
 /// under tufts of grass, one style (the user): every lawn here is plates.
+///
+/// And on 2026-11-24 (land105, land107), 'two levels' and 'a fall' with
+/// the edge's slope: their streams wind by the shared meander, and not on
+/// steep ground (see the test above).
 #[test]
 fn the_held_lawns_fill_the_room_they_did() {
     let were = [("sculpted", false, 0x77b6e994b5502f15u64), ("rough", false, 0x22c27ef5300a3f52), ("two hollows", false, 0x89db975beba118a3), ("tall", false, 0xa943e9245b506e19), ("closed", false, 0x4d8dff12c7ef8468),
-        ("sculpted", true, 0xdbe68f89833cc706), ("two levels", true, 0x584e645a93c2817a), ("rough", true, 0x660c28c423c0599f), ("two hollows", true, 0x2cceb4d79247d42f), ("tall", true, 0x68803493c804f098),
-        ("large, two levels", true, 0x58af8c6b9171f4ee), ("closed", true, 0x8b2ce180d52852de), ("a fall", true, 0xef110f8eb321e15c), ("steep hills", true, 0x47893b7bb59c19eb)];
+        ("sculpted", true, 0xdbe68f89833cc706), ("two levels", true, 0x6da0b80e00d57e24), ("rough", true, 0x660c28c423c0599f), ("two hollows", true, 0x2cceb4d79247d42f), ("tall", true, 0x68803493c804f098),
+        ("large, two levels", true, 0x58af8c6b9171f4ee), ("closed", true, 0x8b2ce180d52852de), ("a fall", true, 0x998505e3a369e46), ("steep hills", true, 0x47893b7bb59c19eb)];
     let lawns = every_lawn();
     for (name, edge, was) in were {
         let spec = with(lawns.iter().find(|lawn| lawn.0 == name).unwrap().1.clone(), |g| g.edge = g.edge && edge);
@@ -790,7 +794,7 @@ fn a_brush_with_a_sharp_edge_makes_ground_steep_enough_for_rock_and_the_easing_b
     let at = |touches: &[Sculpt], x: f64| ground(touches, DVec3::new(x, 0.0, 0.0));
     let steepest = |touch: Sculpt| (0..400).map(|n| (at(&[touch], n as f64 * 0.1) - at(&[touch], n as f64 * 0.1 + 0.1)).abs() / 0.1).fold(0.0, f64::max);
     let (soil, rock) = STEEP[1];
-    let push = Sculpt { at: DVec3::ZERO, range: 30.0, amount: 12.0, flatten: false, sharp: false, tufts: false, warped: false };
+    let push = Sculpt { at: DVec3::ZERO, range: 30.0, amount: 12.0, flatten: false, sharp: false, tufts: false, outline: None };
     // a hill 12 high from a brush 30 in range is 32 degrees at its steepest: grass all over
     assert!(steepest(push) < 0.75 * soil, "{}", steepest(push));
     // the same push with a sharp edge: level on top out to four fifths of its range, and past the angle for rock in the band beyond
@@ -799,7 +803,7 @@ fn a_brush_with_a_sharp_edge_makes_ground_steep_enough_for_rock_and_the_easing_b
     // a pit, and a terrace cut into a hill, likewise
     assert!(steepest(Sculpt { amount: -12.0, ..table }) > rock && (at(&[Sculpt { amount: -12.0, ..table }], 5.0) + 12.0).abs() < 1e-9);
     let hill = Sculpt { range: 60.0, amount: 30.0, ..push };
-    let terrace = Sculpt { at: DVec3::new(20.0, 0.0, 0.0), range: 15.0, amount: 4.0, flatten: true, sharp: true, tufts: false, warped: false };
+    let terrace = Sculpt { at: DVec3::new(20.0, 0.0, 0.0), range: 15.0, amount: 4.0, flatten: true, sharp: true, tufts: false, outline: None };
     assert!((at(&[hill, terrace], 20.0) - 4.0).abs() < 1e-9 && (at(&[hill, terrace], 31.0) - 4.0).abs() < 1e-9 && at(&[hill, terrace], 36.0) == at(&[hill], 36.0));
     // and as a form keeps a touch: 0 and 16 are what they were, 32 and 48 the same with a sharp edge
     let spec = Spec { pulls: vec![touch(0.0, 0.0, 30.0, 12.0, 0.0), touch(0.0, 0.0, 30.0, 3.0, FLATTENS), touch(0.0, 0.0, 30.0, 12.0, SHARP), touch(0.0, 0.0, 30.0, 3.0, SHARP + FLATTENS)], ..along(&[(-40.0, 0.0), (40.0, 0.0)], 40.0, false) };
@@ -1066,9 +1070,15 @@ fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() 
 ///
 /// Taken again on 2026-11-22, when the ground became studded plates
 /// under tufts of grass, one style (the user): every lawn here is plates.
+///
+/// And on 2026-11-24 (land105, land107), 'two levels' and 'a fall', the
+/// lawns with streams from raised ponds: a stream winds by the shared
+/// meander (`noise::meander`) where it wound by a sine of its own, and not
+/// at all where the ground under it is steep, so that it keeps to the
+/// notch it cuts through a table's lip.
 #[test]
 fn the_lawns_with_a_sloped_edge_are_the_bricks_they_were_when_it_came_in() {
-    let were = [("sculpted", 0xc816160ceb676120u64), ("two levels", 0x652cf7ef1f692b67), ("rough", 0x6afc200ac14652b), ("two hollows", 0x34d9995879fb4bf3), ("tall", 0xacfc6abb6218e12e), ("large, two levels", 0x74d873364429a3d9), ("closed", 0x76cbd02de1600b14), ("a fall", 0x564c4ab0ecac0cf1), ("steep hills", 0x88bcd2df2b96d84d)];
+    let were = [("sculpted", 0xc816160ceb676120u64), ("two levels", 0x21e2324079853b9a), ("rough", 0x6afc200ac14652b), ("two hollows", 0x34d9995879fb4bf3), ("tall", 0xacfc6abb6218e12e), ("large, two levels", 0x74d873364429a3d9), ("closed", 0x76cbd02de1600b14), ("a fall", 0xddbed3b26ae1c3bb), ("steep hills", 0x88bcd2df2b96d84d)];
     let lawns = every_lawn();
     for (name, was) in were {
         let spec = &lawns.iter().find(|lawn| lawn.0 == name).unwrap().1;
@@ -1211,6 +1221,24 @@ fn worked_out(g: &Ground) -> Vec<(usize, i32, u8)> {
         cells[was.c as usize] = (was.c as usize, was.level, was.flags);
     }
     cells
+}
+
+/// The touches that lay a landscape's rivers' beds, from their control
+/// points (`crate::spec::RIVER`), as the build lays them
+/// (`crate::grass::river::bed`): where each is from the lawn's foot, how
+/// far it reaches and its bed's height. Each river's on its own, the main
+/// river first.
+pub(super) fn river_beds(spec: &Spec) -> Vec<Vec<crate::tree::Sculpt>> {
+    let foot = spec.points[0];
+    let mut runs: Vec<Vec<(DVec2, f64, f64)>> = Vec::new();
+    for (at, by) in &spec.pulls {
+        match crate::spec::river_point(*by) {
+            Some(true) => runs.push(vec![((*at - foot).truncate(), by.x, by.z)]),
+            Some(false) => runs.last_mut().expect("a river's point before its first").push(((*at - foot).truncate(), by.x, by.z)),
+            None => {}
+        }
+    }
+    runs.iter().map(|run| crate::grass::river::bed(run)).collect()
 }
 
 /// A lawn `long` by `wide` with square corners and nothing done to it, as the editor makes one.
@@ -1701,9 +1729,13 @@ fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
             let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.river, g.pond) = (river, pond)));
             let made = land::compose(&lawn, seed, None).unwrap();
             assert!(made.fall.is_some(), "seed {seed}, river {river}, pond {pond}: no fall");
-            // (the river's bed is laid by touches that flatten with a sharp edge, the only such touches: how wide it is, is how far they reach, the sill at the edge a little further)
-            let river_reach = made.pulls.iter().filter(|(_, by)| by.y == crate::spec::SHARP + crate::spec::FLATTENS).map(|(_, by)| by.x).fold(f64::MAX, f64::min);
-            (wet_and_streams(&Spec { pulls: made.pulls, ..lawn }).0, river_reach)
+            // (the river is kept as its control points, each with how far it reaches there (`crate::spec::RIVER`): how wide it is, is the middle of those of the main river, which goes wider and narrower along its length, the sill at the edge a little further)
+            let spec = Spec { pulls: made.pulls, ..lawn };
+            let mut reaches: Vec<f64> = river_beds(&spec).first().map_or_else(Vec::new, |bed| bed.iter().map(|touch| touch.range).collect());
+            reaches.sort_by(f64::total_cmp);
+            let river_reach = reaches.get(reaches.len() / 2).copied().unwrap_or(f64::MAX);
+            // (and the water for each pond: smaller ponds leave room for more of them, four on seed 2 at 50% where there were two at 100%, and more water in all)
+            (wet_and_streams(&spec).0 as f64 / made.ponds.max(1) as f64, river_reach)
         };
         let ((small, narrow), (usual, _), (_, wide), (ponds, _), (both, _)) = (made(50, 50), made(100, 100), made(250, 100), made(100, 250), made(250, 250));
         // (a wider river is not always more water in all: the ponds keep clear of it, and one may find no room left; so its bed, and the ponds' water)
@@ -2061,28 +2093,31 @@ fn the_other_climates_plant_what_they_did_before_the_jungle() {
     // lowlands sloping, bushes, flowers and the understorey came to be drawn only where a plant may stand, a reed in the water came to
     // stand only within three cells of dry ground, and a fall from one basin came to end at a lower basin's water: the ground under
     // every landscape moved, and with it every planting on it)
+    // (and on 2026-11-24 (land105, land107), when the terrain's hills came to stand all over, the ponds and rivers came to be splines
+    // with bays and meanders, kept as their points, the river to run away from the fall and the fall's table to stand level: the terrain
+    // and the spline ponds and rivers change every Randomize landscape, and with them every planting on it)
     let were: [(land::Climate, u64, u64); 21] = [
-        (land::Climate::Temperate, 1, 0x9faef68c5bdab7b9),
-        (land::Climate::Autumn, 1, 0xb0adab02ff70a13a),
-        (land::Climate::Desert, 1, 0xe5418ed8dca27010),
-        (land::Climate::Dry, 1, 0x9faef68c5bdab7b9),
-        (land::Climate::Meadow, 1, 0x9faef68c5bdab7b9),
-        (land::Climate::Mediterranean, 1, 0xef89bc10724e49c0),
-        (land::Climate::Winter, 1, 0x9faef68c5bdab7b9),
-        (land::Climate::Temperate, 2, 0xfbeea013d85c944d),
-        (land::Climate::Autumn, 2, 0xb978bbef99041e64),
-        (land::Climate::Desert, 2, 0xab7226d09cc73ba1),
-        (land::Climate::Dry, 2, 0xfbeea013d85c944d),
-        (land::Climate::Meadow, 2, 0xfbeea013d85c944d),
-        (land::Climate::Mediterranean, 2, 0x951bcb37daf73f92),
-        (land::Climate::Winter, 2, 0xfbeea013d85c944d),
-        (land::Climate::Temperate, 3, 0xd1c80b04c2e3cb61),
-        (land::Climate::Autumn, 3, 0x448d744a09bb2066),
-        (land::Climate::Desert, 3, 0x1c1598f2a934243a),
-        (land::Climate::Dry, 3, 0xd1c80b04c2e3cb61),
-        (land::Climate::Meadow, 3, 0xd1c80b04c2e3cb61),
-        (land::Climate::Mediterranean, 3, 0xbc0a0dfe4aab0be6),
-        (land::Climate::Winter, 3, 0xd1c80b04c2e3cb61),
+        (land::Climate::Temperate, 1, 0xc745567de6daac9e),
+        (land::Climate::Autumn, 1, 0xc745567de6daac9e),
+        (land::Climate::Desert, 1, 0xe614d7dd063a282f),
+        (land::Climate::Dry, 1, 0xc745567de6daac9e),
+        (land::Climate::Meadow, 1, 0xc745567de6daac9e),
+        (land::Climate::Mediterranean, 1, 0xddd9e6e6cea4b24),
+        (land::Climate::Winter, 1, 0xc745567de6daac9e),
+        (land::Climate::Temperate, 2, 0x67264b8339b04804),
+        (land::Climate::Autumn, 2, 0xd68a6474de9cd721),
+        (land::Climate::Desert, 2, 0xf942f670b5a5ffd5),
+        (land::Climate::Dry, 2, 0x67264b8339b04804),
+        (land::Climate::Meadow, 2, 0x67264b8339b04804),
+        (land::Climate::Mediterranean, 2, 0x1de8fbaec0919fab),
+        (land::Climate::Winter, 2, 0x67264b8339b04804),
+        (land::Climate::Temperate, 3, 0xda8e20ecce998f4e),
+        (land::Climate::Autumn, 3, 0xda8e20ecce998f4e),
+        (land::Climate::Desert, 3, 0xc8fa992f5d9e0a73),
+        (land::Climate::Dry, 3, 0xda8e20ecce998f4e),
+        (land::Climate::Meadow, 3, 0xda8e20ecce998f4e),
+        (land::Climate::Mediterranean, 3, 0x7af99e705acbe4f2),
+        (land::Climate::Winter, 3, 0xda8e20ecce998f4e),
     ];
     let mut got = Vec::new();
     for seed in 1..=3u64 {

@@ -65,10 +65,12 @@ pub struct Sculpt {
     /// the tufts within its range as thick as `amount` says, 0 to 100 (see
     /// `crate::grass::Grass::coverage`); later strokes over earlier ones
     pub tufts: bool,
-    /// Its outline bent by noise into bays and spits, where otherwise it is
-    /// round (see `crate::grass::profile::pond_distance`): Randomize's
-    /// ponds (`crate::spec::WARPED`).
-    pub warped: bool,
+    /// Its outline, where otherwise it is round: how far its shore is from
+    /// its middle each of the sixteen ways round, bent into bays and spits
+    /// (see `crate::grass::profile::pond_distance`); Randomize's ponds
+    /// (`crate::spec::WARPED`, `crate::spec::pond_outline`). Worked out once
+    /// for the touch, and not again at every cell it reaches.
+    pub outline: Option<[f32; 16]>,
 }
 
 /// The least a brush reaches: under this a push is a spike.
@@ -122,7 +124,7 @@ pub fn ground_on(height: f64, touches: &[Sculpt], p: DVec3) -> f64 {
     for touch in touches.iter().filter(|touch| !touch.tufts) {
         let range = touch.range.max(LEAST_RANGE);
         // (a pond's touch reads its distance against its outline, a closed spline bent by noise, and reaches no further than a round one: see `profile::pond_distance`)
-        let d = if touch.warped { crate::grass::profile::pond_distance(touch.at.truncate(), range, p.truncate()) } else { touch.at.truncate().distance(p.truncate()) };
+        let d = if let Some(radii) = &touch.outline { crate::grass::profile::pond_distance(touch.at.truncate(), range, radii, p.truncate()) } else { touch.at.truncate().distance(p.truncate()) };
         if d >= range {
             continue;
         }

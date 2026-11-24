@@ -21,6 +21,11 @@
 //! - `look X Y Z`: the camera at the first form's middle plus X, Y and Z
 //!   times half its box's diagonal, looking at the middle; `lookall X Y Z`
 //!   the same about every form's box, `lookfirst N X Y Z` about the first N.
+//! - `lookpoint WHAT N DX DY DZ`: the camera DX, DY and DZ from the Nth
+//!   added point of the first form of a kind, looking at it: WHAT is `head`
+//!   (a river's first point), `river` (any river point), `pond` (a pond's
+//!   touch) or `shore` (a point of a pond's shore). `movepoint WHAT N DX DY`:
+//!   that point moved by DX and DY with move_pull_point, as a drag moves it.
 //! - `call TOOL JSON`: any tool, with its arguments as JSON on the line.
 //! - `drop KIND`: every form of that kind (`landscape`, `tree`, ...) taken
 //!   out, but the last.
@@ -230,6 +235,32 @@ fn main() {
                     e.call("remove_form", serde_json::json!({"index": at}));
                 }
                 e.wait();
+            }
+            "lookpoint" | "movepoint" => {
+                // (the Nth added point of the first form of a kind: `head` a river's first point, `river` any river's point, `pond` a pond's
+                // touch, `shore` a point of a pond's shore; see `brickloft_core::spec::RIVER` and `POND_POINT`)
+                let form = e.json("get_workspace", serde_json::json!({}))["forms"][0].clone();
+                let kind = |by: f64| match words[0] {
+                    "head" => by == brickloft_core::spec::RIVER + 1.0,
+                    "river" => brickloft_core::spec::river_point(brickloft_core::DVec3::new(0.0, by, 0.0)).is_some(),
+                    "pond" => brickloft_core::spec::is_pond(brickloft_core::DVec3::new(0.0, by, 0.0)),
+                    _ => brickloft_core::spec::is_pond_point(brickloft_core::DVec3::new(0.0, by, 0.0)),
+                };
+                let points = form["added_points"].as_array().cloned().unwrap_or_default();
+                let (index, point) = points.iter().enumerate().filter(|(_, p)| kind(p["pulled_by"][1].as_f64().unwrap_or(0.0))).nth(number(1) as usize).unwrap_or_else(|| panic!("{line}: no such point"));
+                let at: Vec<f64> = (0..3).map(|k| point["at"][k].as_f64().unwrap_or(0.0)).collect();
+                if step == "movepoint" {
+                    // (moved as a drag moves it, by DX and DY: the point is then the one chosen, its river's line drawn)
+                    let to = [at[0] + number(2), at[1] + number(3), at[2]];
+                    println!("  {}", e.call("move_pull_point", serde_json::json!({"index": 0, "added_point": index, "to": to}))[0]["text"].as_str().unwrap_or("").chars().take(120).collect::<String>());
+                    e.wait();
+                } else {
+                    // (the camera DX, DY, DZ from the point, in the world: the form's place added)
+                    let world: Vec<f64> = (0..3).map(|k| at[k] + form["place"][k].as_f64().unwrap_or(0.0)).collect();
+                    let position: Vec<f64> = (0..3).map(|k| world[k] + number(k + 2)).collect();
+                    e.call("move_camera", serde_json::json!({"path": [{"position": position, "look_at": world}]}));
+                    std::thread::sleep(Duration::from_millis(800));
+                }
             }
             "wait" => e.wait(),
             "sleep" => std::thread::sleep(Duration::from_millis(number(0) as u64)),
