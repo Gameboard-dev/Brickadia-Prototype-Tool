@@ -793,7 +793,8 @@ cell of form, so $`E = 0.5`$. A cube adds half a cell too much, so
 $`E = 0.5`$. The ramp that matches the cut has $`E = 0`$.
 
 Each brick has its box to itself, because the game refuses bricks whose
-boxes overlap (section 7.6 has the one exception). $`E`$
+boxes overlap (a crease of section 7.6 and a Canvas's cut cells, 7.14, are
+the exceptions: two halves of one box). $`E`$
 is then a sum over boxes, and each box can be judged on its own. That makes
 the simplest case exactly solvable. If every brick is one cell, each cell
 can hold nothing or one shape, the choices in different cells do not affect
@@ -6974,6 +6975,20 @@ side (`picture::KEPT`), shrunk once when it is read, in linear light
 too, so a face 200 across has about three pixels a cell and one over
 640 across repeats pixels.
 
+**A straight edge along the grid.** Where a straight upright or level
+edge between two flat colours falls part way across a cell, the mean is
+a line of a third colour, purple between red and blue, along the edge.
+Such a cell takes the colour of the side that covers more of it instead
+(`pixels::straight_edge`): the pixels it covers are cut at one pixel
+boundary across and one up at the most, each part is flat (every pixel
+within 0.03 of the part's mean), and parts at least 0.06 apart are two
+sides. Where the two sides cover the cell equally, as an edge down the
+middle of a face an odd number of cells across does, the side nearer the
+picture's middle is taken, so that a picture the same both sides of its
+middle is laid the same both sides; of two as near, the first across,
+then down. A cell crossed by grain, a gradient or more than one edge,
+as fine stripes are, keeps the mean, which is then the faithful colour.
+
 **Pieces.** Neighbouring cells whose colours are close are joined into one
 piece of one colour, the mean of its cells (`pixels::regions`). Closeness
 is measured in Oklab, a colour space in which a step of a given size
@@ -7006,9 +7021,14 @@ patch of sky is a few large bricks.
 **Ramps.** Where an edge of the picture runs at a slope, cells along it
 step like a staircase. A run of cells `n` by 1 or 1 by `n` (`n` up to 8)
 is cut corner to corner instead, one colour each side of the cut, as two
-stretched ramps: one in the face's own layer of cells and the other in
-the layer in front of it, so that from either side the two triangles
-meet along the cut (`slants::slants`, laid by `glass::forms::Tinted::cut`). A
+stretched ramps that share the run's box, one each side of its diagonal,
+in the face's one layer of cells (`slants::slants`, laid by
+`glass::forms::Tinted::cut`). The picture is that one layer, the pane, at
+any depth, so the face is flush: pixel80 laid the second ramp in the
+layer in front, and the user saw "single ramps, often in a line, with
+gaps" and the bricks that should fill them "placed 'behind' them"
+(2026-11-24). Two bricks share a box here as the two rings of a crease
+do (7.6): their solids meet only along the cut. A
 run is cut only where the picture shows the cut. Each cell of the run is
 sampled 5 by 5 on the picture, and a run passes when both sides are each
 one colour (their samples on the whole within 0.035 of it), the two
@@ -7016,9 +7036,17 @@ colours are at least 0.06 apart, no cell has more than a fifth of its
 samples on the wrong side, the cut is wrong on at most three quarters of
 the samples the cubes are wrong on, and the cut does not cross the
 picture's edge. The last rule stops a row of saw-teeth along a curve,
-where each short cut on its own would pass the other tests. Runs are taken best first, no
-two sharing a cell; a slope no run fits keeps its staircase of cubes.
-On the eight test pictures, 4 to 20 per cent of a face's cells are cut.
+where each short cut on its own would pass the other tests. A ramp is
+only for a slope: a run is not cut where a straight line across or up it,
+between two of its columns or rows of samples, puts at most two samples
+a cell, and no more than the cut, on the wrong side. That is an edge
+along the grid falling mid-cell, and cut on the slant it was a column of
+small ramps, a saw-tooth strip, along every upright lead line of a
+picture (`slants::ALONG_GRID`). Runs are taken best first, no two sharing
+a cell; a slope no run fits keeps its staircase of cubes. At 200 across,
+the rose of `single-rose-large.png` has 16 per cent of its cells cut
+(20 before the rule) and the art nouveau ornament 2 per cent (8.6, most
+of them saw-teeth).
 
 **A face smaller than its picture needs.** A picture with fine lines
 needs more cells than a bold one to keep its shapes. The likeness of a

@@ -11,7 +11,8 @@
 //! window at 100 and at 200 across; the first picture at Detail 20, 12 and
 //! 4; a window too small for its picture, with its note; and a close-up of
 //! a curved edge of the first picture's window at 200 across, cut on the
-//! slant beside the same edge in cubes alone, 15 pixels a cell.
+//! slant beside the same edge in cubes alone, 15 pixels a cell, also on
+//! its own as `close-up.png`.
 //! Each window's likeness to its picture is the structural similarity of
 //! the bricks seen from the front, four points a cell, against the picture
 //! at those points (`pixels::ssim`, the mean of red, green and blue). A
@@ -540,10 +541,14 @@ fn main() {
     let side = CLOSE;
     let (zx, zy) = (cut_view.w / 2 - side / 2 - cut_view.w / 10, cut_view.h / 2 - side / 2 - cut_view.h / 10);
     let crop = |c: &Canvas| Canvas { w: side, h: side, px: (0..side * side).map(|k| c.px[zx + k % side + c.w * (zy + k / side)]).collect() };
+    // (and the three on their own, `close-up.png`, to be seen at their size: the sheet is too large to see whole)
+    let mut close = Canvas::new(3 * CLOSE + 2 * gap, CLOSE);
     for (k, (c, label)) in [(&truth, "the picture"), (&cut_view, "cut on the slant"), (&cube_view, "cubes alone")].into_iter().enumerate() {
         sheet.put(&crop(c), k * (CLOSE + gap), y0);
         sheet.label(&format!("{label}, 200 across, close up"), k * (CLOSE + gap), y0 + CLOSE + 4);
+        close.put(&crop(c), k * (CLOSE + gap), 0);
     }
+    save(&format!("{out}/close-up.png"), close.w, close.h, &close.px);
     let _ = writeln!(metrics, "close-up at 200: {} bricks cut on the slant, {} in cubes alone", cut.bricks.len(), cubes.bricks.len());
     print!("{metrics}");
     std::fs::write(format!("{out}/metrics.txt"), &metrics).unwrap();

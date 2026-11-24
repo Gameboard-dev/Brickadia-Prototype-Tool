@@ -20,6 +20,12 @@
 //! - the cut puts the wrong colour on at most three quarters of the
 //!   samples the cells left whole do (each cell whole shows the colour most
 //!   of its samples are nearer);
+//! - no straight line along the grid, across or up between two of the
+//!   run's columns or rows of samples, puts as few samples on the wrong
+//!   side as the cut does: a ramp is only for a slope, and an edge along the
+//!   grid that falls mid-cell, cut on the slant, is a saw-tooth strip
+//!   (canvas93's marker; such a cell takes the side covering more of it,
+//!   see [`super::pixels::straight_edge`]);
 //! - and it does not cross the picture's edge, wrong on both of its sides:
 //!   a chain of such cuts, each passing the rules above, draws a saw of
 //!   teeth ("jagged triangles jutting out", the user on round 3).
@@ -70,6 +76,19 @@ pub const MOST_SPREAD: f32 = 0.035;
 /// edges off the line.
 pub const MOST_WRONG: f64 = 0.2;
 
+/// How many of a cell's samples a straight line along the grid may put on
+/// the wrong side and still be taken for the picture's edge (see
+/// [`measure`]): two of 25, the samples a picture's pixels blur. An edge
+/// at 45 degrees drawn in pixels a quarter of a cell wide puts six or more of
+/// a cell's samples on the wrong side of any such line, and its cut may be
+/// wrong on as many, so without this bound the line took such slopes for
+/// edges along the grid: of the rose's cells at 200 across, 20.1 per cent
+/// were cut before the rule, 13.5 with the line alone and 16.3 with this
+/// bound. The art nouveau ornament's fell from 8.6 to 2.1 per cent, the
+/// saw-tooth columns along each of its upright and level lead lines gone
+/// (brickloft-notes/canvas96, `sheet-ornament*/close-up.png`).
+const ALONG_GRID: usize = 2;
+
 /// How near the cut a sample is left out of the measures, in cells: a
 /// picture's pixels blur an edge over about a pixel, and a sample within
 /// this of the line is a mixture of both sides, which neither colour is.
@@ -78,9 +97,9 @@ const BAND: f64 = 0.12;
 /// A run of cells cut on the slant: the box of cells `min`, `ext` (`n` by
 /// 1 or 1 by `n`, across and up from the face's low corner), the corner of
 /// the box (bit 0 high across, bit 1 high up) whose triangle `sides[0]`
-/// fills, and each side's colour. `sides[0]` is laid in the glass's slice
-/// and `sides[1]` in the slice in front of it, so that seen from either
-/// face the two triangles meet along the cut and each cell shows both.
+/// fills, and each side's colour. The two sides are laid as two ramps in
+/// the face's one pane, sharing the run's box, one each side of its
+/// diagonal (`glass::forms::Tinted::cut`), so the face stays flush.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slant {
     pub min: [usize; 2],
@@ -246,13 +265,6 @@ pub fn slants(w: usize, h: usize, free: &[bool], regions: &Regions, sample: impl
     found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.min.cmp(&b.1.min)).then(a.1.ext.cmp(&b.1.ext)).then(a.1.corner.cmp(&b.1.corner)));
     let mut taken = vec![false; n];
     let mut chosen = Vec::new();
-    // (cells of each piece, so that the larger piece's side is laid in the glass's slice, with its cells)
-    let mut size = vec![0u32; regions.light.len()];
-    for &r in &regions.of {
-        if (r as usize) < size.len() {
-            size[r as usize] += 1;
-        }
-    }
     for (_, slant, labs) in found {
         let cells: Vec<usize> = (0..slant.ext[1]).flat_map(|j| (0..slant.ext[0]).map(move |i| (i, j))).map(|(i, j)| slant.min[0] + i + w * (slant.min[1] + j)).collect();
         if cells.iter().any(|&i| taken[i]) {
@@ -278,15 +290,7 @@ pub fn slants(w: usize, h: usize, free: &[bool], regions: &Regions, sample: impl
                 _ => Side::Own(light(labs[k])),
             }
         });
-        let weight = |s: Side| match s {
-            Side::Piece(r) => size[r as usize],
-            Side::Own(_) => 0,
-        };
-        let mut slant = Slant { sides, ..slant };
-        if weight(sides[1]) > weight(sides[0]) {
-            slant = Slant { corner: slant.corner ^ 3, sides: [sides[1], sides[0]], ..slant };
-        }
-        chosen.push(slant);
+        chosen.push(Slant { sides, ..slant });
     }
     chosen
 }
@@ -335,6 +339,26 @@ fn measure(min: [usize; 2], ext: [usize; 2], corner: u8, cells: &[&Samples], geo
     if distance(mean[0], mean[1]) < LEAST_EDGE {
         return None;
     }
+    // (an edge along the grid: each sample's colour, nearer which side's, counted by its column and its row of the
+    // run's samples, for the straight line across or up between two columns or rows of them that puts the fewest
+    // on the wrong side of it; see the module's notes)
+    let (columns, rows) = (ext[0] * SUB, ext[1] * SUB);
+    let mut by_column = [[0usize; 2]; MOST_RUN * SUB];
+    let mut by_row = [[0usize; 2]; MOST_RUN * SUB];
+    for (i, (k, c, _, _)) in samples.clone().enumerate() {
+        let nearer = (distance(c, mean[1]) < distance(c, mean[0])) as usize;
+        let (q, (cx, cy)) = (i % (SUB * SUB), if ext[0] > 1 { (k, 0) } else { (0, k) });
+        by_column[cx * SUB + q % SUB][nearer] += 1;
+        by_row[cy * SUB + q / SUB][nearer] += 1;
+    }
+    let along_grid = [&by_column[..columns], &by_row[..rows]].into_iter().flat_map(|lines| {
+        let total = lines.iter().fold([0usize; 2], |t, l| [t[0] + l[0], t[1] + l[1]]);
+        (1..lines.len()).map(move |s| {
+            let before = lines[..s].iter().fold([0usize; 2], |t, l| [t[0] + l[0], t[1] + l[1]]);
+            // (wrong: the first side before the line and the second after it, or the other way)
+            (before[1] + total[0] - before[0]).min(before[0] + total[1] - before[1])
+        })
+    }).min().unwrap_or(usize::MAX);
     // (spread: how far the samples are from the colour they are nearer, each side apart; wrong: a sample on one
     // side of the cut nearer the other side's colour, and of each cell left whole, a sample nearer the colour
     // fewer of the cell's samples are nearer, which a cube of the cell's colour shows wrongly)
@@ -371,6 +395,12 @@ fn measure(min: [usize; 2], ext: [usize; 2], corner: u8, cells: &[&Samples], geo
     if crossed[0].min(crossed[1]) >= 2 && 4 * crossed[0].min(crossed[1]) > cut {
         return None;
     }
+    // (a ramp is only for a slope: where a straight line across or up the run puts no more samples on the wrong
+    // side than the cut does, and at most ALONG_GRID a cell, the picture's edge runs along the grid, and cutting it on
+    // the slant draws a saw)
+    if along_grid <= cut && along_grid <= ALONG_GRID * cells.len() {
+        return None;
+    }
     let sides = [Side::Own([0.0; 3]); 2];
     (4 * cut < 3 * whole).then(|| ((whole - cut) as f64 / (SUB * SUB) as f64, Slant { min, ext, corner, sides }, mean))
 }
@@ -384,17 +414,23 @@ mod tests {
     /// and right of the line `y = x / slope + offset` (in cells) and gold
     /// above: its pieces at the top Detail and its slants.
     fn edge(w: usize, h: usize, slope: f64, offset: f64) -> (Regions, Vec<Slant>) {
+        edge_in(8, w, h, slope, offset)
+    }
+
+    /// [`edge`] at `per` pixels a cell.
+    fn edge_in(per: usize, w: usize, h: usize, slope: f64, offset: f64) -> (Regions, Vec<Slant>) {
+        let n = per as f64;
         let (blue, gold) = ([0.02, 0.05, 0.6], [0.8, 0.55, 0.05]);
         let colour = |x: f64, y: f64| if y < x / slope + offset { blue } else { gold };
-        // (each cell the mean of its 8 by 8 pixels, each pixel its middle's colour)
+        // (each cell the mean of its `per` by `per` pixels, each pixel its middle's colour)
         let cells: Vec<[f32; 3]> = (0..w * h)
             .map(|i| {
                 let (x, y) = ((i % w) as f64, (i / w) as f64);
                 let mut s = [0f32; 3];
-                for p in 0..64 {
-                    let c = colour(x + ((p % 8) as f64 + 0.5) / 8.0, y + ((p / 8) as f64 + 0.5) / 8.0);
+                for p in 0..per * per {
+                    let c = colour(x + ((p % per) as f64 + 0.5) / n, y + ((p / per) as f64 + 0.5) / n);
                     for k in 0..3 {
-                        s[k] += c[k] / 64.0;
+                        s[k] += c[k] / (n * n) as f32;
                     }
                 }
                 s
@@ -402,8 +438,8 @@ mod tests {
             .collect();
         let inside = vec![true; w * h];
         let r = regions(w, h, &inside, &cells, joined_within(MOST_DETAIL - 4));
-        // (the picture at a place: its pixel's colour, a pixel an eighth of a cell)
-        let pixel = |x: f64, y: f64| colour(((x * 8.0).floor() + 0.5) / 8.0, ((y * 8.0).floor() + 0.5) / 8.0);
+        // (the picture at a place: its pixel's colour)
+        let pixel = |x: f64, y: f64| colour(((x * n).floor() + 0.5) / n, ((y * n).floor() + 0.5) / n);
         let found = slants(w, h, &inside, &r, pixel, Threads::forced(3));
         // (the same on one thread as on several)
         assert_eq!(found, slants(w, h, &inside, &r, pixel, Threads::ONE));
@@ -427,10 +463,27 @@ mod tests {
         assert!(on.iter().all(|s| s.sides.iter().all(|side| matches!(side, Side::Piece(_)))), "{on:?}");
     }
 
-    /// A 45 degree edge is cut cell by cell into wedges.
+    /// A 45 degree edge is cut cell by cell into wedges, and so is one
+    /// drawn in pixels a quarter to a sixth of a cell, whose steps leave
+    /// some samples of each cell on the wrong side of the cut: it is no edge
+    /// along the grid ([`ALONG_GRID`]; at a quarter, without it, none was cut).
     #[test]
     fn a_diagonal_edge_is_cut_into_wedges() {
-        let (_, on) = edge(20, 20, 1.0, 0.0);
-        assert!(on.len() >= 15 && on.iter().all(|s| s.ext == [1, 1]), "{on:?}");
+        for per in [8, 6, 5, 4] {
+            let (_, on) = edge_in(per, 20, 20, 1.0, 0.0);
+            assert!(on.len() >= 15 && on.iter().all(|s| s.ext == [1, 1]), "{per} pixels a cell: {on:?}");
+        }
+    }
+
+    /// An edge along the grid that falls mid-cell, upright or level, is
+    /// never cut on the slant (canvas93's marker: "a column of small
+    /// ramps, a saw-tooth strip"), at fine pixels or coarse.
+    #[test]
+    fn an_edge_along_the_grid_falling_mid_cell_is_not_cut() {
+        for per in [8, 3] {
+            let (_, level) = edge_in(per, 30, 14, 1e9, 6.5);
+            let (_, upright) = edge_in(per, 30, 14, 1e-9, -15.5e9);
+            assert!(level.is_empty() && upright.is_empty(), "{per} pixels a cell: {level:?} {upright:?}");
+        }
     }
 }
