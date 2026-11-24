@@ -4,7 +4,10 @@
 //! to the form's paint when it comes (see [`State::give_picture`]).
 
 use super::*;
-use brickloft_core::canvas::picture::{self, Need, Source};
+use brickloft_core::canvas::picture::{Need, Source};
+// (read and generated pictures, which a browser page has none of)
+#[cfg(not(target_arch = "wasm32"))]
+use brickloft_core::canvas::picture;
 use std::sync::Arc;
 
 /// What the generator is doing, and has said, for the panel and MCP.
@@ -84,6 +87,7 @@ const SETTLE: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// What is said where a picture is given to a form with no Canvas, or
 /// asked for one: what to choose, in the panel's words.
+#[cfg(not(target_arch = "wasm32"))]
 const NO_CANVAS: &str = "choose a box, a filled arch or a circle, set its Texture to Canvas";
 
 impl State {

@@ -6,6 +6,8 @@
 //! own, as each form's controls are.
 
 use super::*;
+// (the generator's controls, which a browser page has none of)
+#[cfg(not(target_arch = "wasm32"))]
 use brickloft_core::canvas::picture::{Need, MOST_PROMPT, PRESETS};
 
 /// The Canvas's settings table, for Detail's and Transparency's labels,
@@ -14,6 +16,7 @@ const C: &brickloft_core::canvas::CanvasTable = &brickloft_core::canvas::Canvas:
 
 /// How wide the prompt's box is, in points: with its label and "?" a
 /// little under the panel's own width, so that the line never widens it.
+#[cfg(not(target_arch = "wasm32"))]
 const PROMPT_WIDE: f32 = 190.0;
 
 pub(super) fn canvas(ui: &mut Ui, state: &mut State) {
