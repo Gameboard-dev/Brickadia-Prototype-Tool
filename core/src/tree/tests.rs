@@ -767,7 +767,7 @@ fn a_hedge_follows_its_line_round_bends_and_its_thickness_is_its_own() {
     assert!(west(&ring) == 40 && west(&open) < 10, "{} of 40 closed, {} open", west(&ring), west(&open));
 
     // reeds stand along a line the same way
-    let bank = Model::laid(&Tree::of(Kind::Reeds), DVec3::splat(0.5), 84.0, 8.0, &Lay { run: vec![DVec3::ZERO, DVec3::new(60.0, 0.0, 0.0), DVec3::new(60.0, 60.0, 0.0)], closed: false, sharp: false, water: None, reeds: 0.0, levels: 1, cliffs: 0, edge: None, mounds: vec![], rough: 0.0, stream: 0.0, island: None, curve: Vec::new(), curvy: 0.0, wobble: 0.0, depth: None });
+    let bank = Model::laid(&Tree::of(Kind::Reeds), DVec3::splat(0.5), 84.0, 8.0, &Lay { run: vec![DVec3::ZERO, DVec3::new(60.0, 0.0, 0.0), DVec3::new(60.0, 60.0, 0.0)], closed: false, sharp: false, water: None, reeds: 0.0, levels: 1, cliffs: 0, edge: None, mounds: vec![], rough: 0.0, stream: 0.0, island: None, curve: Vec::new(), curvy: 0.0, wobble: 0.0, depth: None, terrain: None });
     let feet: Vec<DVec3> = bank.limbs.iter().filter(|l| l.level == 0).map(|l| l.path[0]).collect();
     assert!(feet.iter().any(|f| f.y > 40.0 && f.x > 50.0) && feet.iter().any(|f| f.x < 20.0 && f.y.abs() < 9.0) && !feet.iter().any(|f| f.x < 40.0 && f.y > 20.0), "the reeds do not follow the bank");
 }
@@ -901,7 +901,7 @@ fn a_hedge_turns_a_sharp_corner_and_reeds_fill_a_closed_line() {
     assert!((top_at(&sharp, 40.5, -30.5).unwrap() - top_at(&sharp, 0.5, -30.5).unwrap()).abs() <= 4);
 
     let pond = [(-30.0, -20.0), (30.0, -25.0), (35.0, 20.0), (-20.0, 25.0)];
-    let lay = |closed: bool| Lay { run: pond.iter().map(|(x, y)| DVec3::new(*x, *y, 0.0)).collect::<Vec<_>>(), closed, sharp: true, water: None, reeds: 0.0, levels: 1, cliffs: 0, edge: None, mounds: vec![], rough: 0.0, stream: 0.0, island: None, curve: Vec::new(), curvy: 0.0, wobble: 0.0, depth: None };
+    let lay = |closed: bool| Lay { run: pond.iter().map(|(x, y)| DVec3::new(*x, *y, 0.0)).collect::<Vec<_>>(), closed, sharp: true, water: None, reeds: 0.0, levels: 1, cliffs: 0, edge: None, mounds: vec![], rough: 0.0, stream: 0.0, island: None, curve: Vec::new(), curvy: 0.0, wobble: 0.0, depth: None, terrain: None };
     let feet = |closed: bool| -> Vec<DVec3> { Model::laid(&Tree { count: 80, ..Tree::of(Kind::Reeds) }, DVec3::splat(0.5), 70.0, 8.0, &lay(closed)).limbs.iter().filter(|l| l.level == 0).map(|l| l.path[0] - DVec3::new(0.5, 0.5, 0.0)).collect() };
     let (filled, along_it) = (feet(true), feet(false));
     let inner = |feet: &[DVec3]| feet.iter().filter(|f| f.x.abs() < 12.0 && f.y.abs() < 8.0).count();

@@ -764,7 +764,8 @@ fn coarse(spec: &Spec, grain: i32) -> Spec {
     coarse.thick /= g;
     coarse.rise = coarse.rise.map(|r| r / g);
     coarse.cut = coarse.cut.map(|(lo, hi)| (lo / g, hi / g));
-    coarse.pulls = spec.pulls.iter().map(|(at, by)| (*at / g, *by / g)).collect();
+    // (a touch's range and amount are lengths, and its middle number what it does: a flatten, a sharp edge, tufts or a terrain and its seed, see `FLATTENS`)
+    coarse.pulls = spec.pulls.iter().map(|(at, by)| (*at / g, DVec3::new(by.x / g, by.y, by.z / g))).collect();
     coarse.pull_reach /= g;
     coarse.stones = spec.stones.map(|s| crate::pattern::Stones { size: s.size / g, gap: s.gap / g, ..s });
     coarse.legs = spec.legs.map(|l| Legs { ground: l.ground / g, plinth: (l.plinth as f64 / g).round() as i32, ..l });

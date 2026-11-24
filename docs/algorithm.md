@@ -3746,25 +3746,73 @@ the foot.
 **Randomize** composes a landscape for a lawn from a seed
 ([core/src/grass/land.rs](../core/src/grass/land.rs)). The ground it
 makes is a list of touches, the touches a hand would make with the
-brush, so it can be changed afterwards one touch at a time. Noise, the
-usual way to make ground at random, was not used: it would need a grid
-of heights kept in the form, and it puts a pond above a cliff above a
-pond only by luck.
+brush, on a terrain, so it can be changed afterwards one touch at a time.
 
-Sizes go by $`u`$, the square root of the patch's area. The touches, in
-order:
+The terrain ([core/src/grass/terrain.rs](../core/src/grass/terrain.rs))
+is the first touch. It says where the landscape's middle was, how broad
+the terrain is (the square root of the area of the dots' box), how high
+it stands and its seed, and the heights are worked out from those
+whenever the ground is made, so no grid of heights is kept in the form.
+A touch and not a setting, it moves with the lawn, grows with **Area
+Size** (which scales a touch's range, its breadth) and is undone as a
+touch is. Until 2026-11-23 the ground was the touches alone: a tilt, a
+ridge of two or three hills and a few mounds, each a raised cosine on
+level ground. On a landscape 1000 by 800 those were bumps a tenth of the
+size wanted on ground that was mostly flat (the user).
+
+At a place $`q`$, measured from the middle in breadths $`b`$:
+
+- gradient noise in five octaves, each twice as fine, half as strong and
+  turned by about 37 degrees (fractional Brownian motion), the largest
+  features about $`b/2`$ across;
+- the place moved first by two more such noises a third as strong
+  (domain warping), so that ridges bend, valleys wind and nothing lines
+  up with the noise's lattice;
+- ridged noise (one less the size of gradient noise, squared, each octave
+  weighted by the one before) mixed in by a slow noise over about two
+  fifths of the landscape, for crests and the valleys between them;
+- the result ranked over the places inside the outline: the lowest
+  eighth is lowland at the lawn's level, rising gently into the hills,
+  and the highest stands at the terrain's height, so every seed has the
+  relief asked for;
+- the whole filled from the outline inwards (priority flood), so that it
+  holds no water: a hollow in it would be a raised pond, and noise has
+  hundreds.
+
+The terrain's height is **Terrain height** (100% at the start) times
+$`0.32\,b^{0.85}`$: 26 on the lawn a landscape starts at (216 by 144),
+57 at 500 by 400 and 103 at 1000 by 800. Slower than the breadth, so a
+small landscape's relief is gentler and the bank at its edge leaves its
+hills most of their height. It is worked out on a grid a cell apart up
+to a breadth of 200 and a two-hundredth of the breadth apart past that,
+and read between the grid's places by Catmull-Rom splines. Noise at
+every cell of a landscape 1000 by 800 was 0.3 s of processor time for
+each ground made; on the grid it is 60,000 places. Everything in it is
+whole-number hashing and the four operations of arithmetic, so it is the
+same on any machine.
+
+Sizes go by $`u`$, the square root of the patch's area. The touches on
+the terrain, in order:
 
 | What | How |
 |---|---|
-| A tilt | one push beyond the high edge, 1.2 times the patch's length in range and $`0.05u`$ high (3 to 8) |
-| The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high; a hollow on it by its rim; a hollow $`0.17u`$ in range in the low ground under that rim |
-| A river | a level bed laid last, by touches that flatten with a sharp edge, $`1 + 3.5r`$ in range (no wider than the room about its head) every half that along a winding line from the lower pond over the low edge, $`r`$ being **River width** (1 at 100%): at its head a sill whose soil is at the lawn's water, which keeps the pond apart at its level; then a bed 3.5 under the water; and from half a reach inside the outline, on down a sloped edge's bank until it is under the water, a sill a cell higher, the lip its water drains over (see *A pond open to the edge*) |
-| A ridge | two or three hills on the high side, $`0.14u`$ to $`0.22u`$ in range and 0.3 to 0.5 of that high |
-| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a hill with a hollow in its top and a hollow in the low ground. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the low hollows by $`q`$, and a hill's hollow by $`q`$ up to 1.6, dug deeper by as much as its rim then stands lower on the hill, $`(1 - \cos(\pi f))/2`$ of the hill's height for a hollow $`f`$ of its range across; all are as deep below the lawn as before |
-| Mounds | one for every 6,000 cells, from 1 to 7 |
+| The terrain | as above |
+| Valleys | the terrain brought down to the lawn's level, flattening in full to half their range and easing back over the other half: under the fall's lower pond ($`1.25`$ times its range and twice the terrain's height about it), along the river's way (two and a half river ranges and two and a half times the terrain's height, at most $`u/5`$), and under each mere; a tarn's shelf, brought to the terrain's height where it is |
+| The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high, on the terrain as it is; a hollow on it by its rim; a hollow $`0.17u`$ in range under that rim |
+| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a tarn, a hollow on a shelf high in the hills on the highest fairly level place tried, whose stream runs down the valleys to lower water, and a mere, a hollow in the lowest place tried. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the meres by $`q`$, and a tarn's hollow by $`q`$ up to 1.6 |
+| A river | a level bed laid last, by touches that flatten with a sharp edge, $`1 + 3.5r`$ in range (no wider than the room about its head) every half that along its way from the lower pond to past the outline, $`r`$ being **River width** (1 at 100%): at its head a sill whose soil is at the lawn's water, which keeps the pond apart at its level; then a bed 3.5 under the water; and from half a reach inside the outline, on down a sloped edge's bank until it is under the water, a sill a cell higher, the lip its water drains over (see *A pond open to the edge*) |
 
-Each hill, pond and mound is set at the place, of twelve tried, that is
-furthest from everything already there. The fall is placed first. Uphill
+The river's way is the cheapest over the terrain from the lower pond's
+rim to off the patch (Dijkstra's, on a grid $`u/150`$ apart and 2 cells
+at the least), a step costing its length and that again for each twelfth
+of the terrain's height the ground there stands, with a little noise so
+that on level ground it winds; kept off the table and out of the pond,
+and smoothed over about its own reach. So it keeps to the lowlands and
+the valleys between the hills, and crosses a saddle only where there is
+no way round. The fall is set where its pool stands lowest on the
+terrain, of eight places across at each of four up the room to spare,
+and the table no lower; each pond at the place, of two dozen tried, that
+is clear of everything there and best for it. Uphill
 is the way the editor's view looks when Randomize is first pressed,
 rounded to 5 degrees, so the table is beyond the fall and its cliff faces
 the camera (the user's request, docs/plan/plants.md §5.3.1). The lawn
@@ -3785,8 +3833,8 @@ Where the edge slopes, the bank would bring the table down near the
 outline and take the upper pond's rim with it. Without allowing for it,
 no try at a patch 80 by 60 had a fall, and most at 180 by 120 had none.
 So the upper pond is kept a bank's width in from the outline: its range
-plus $`(t + a + c) / k`$, with $`t`$ the table's height, $`a`$ the tilt's
-and $`c`$ the bend of the bank. The fall is set no further uphill than
+plus $`(t + c) / k`$, with $`t`$ the table's height and $`c`$ the bend of
+the bank. The fall is set no further uphill than
 leaves that room, and to the side where there is room. Where there is
 none, the table is made lower to fit, though never under $`w + 6`$. At one
 in two a patch needs an outline 36 across for a fall, against 20 with

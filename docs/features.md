@@ -75,7 +75,7 @@ the one that has run longer has the bar.
 | Work | When it is slow | What fills the bar | What Cancel does |
 |---|---|---|---|
 | Building the form being edited | A tree a few times its usual size, a large mesh, sphere or maze: seconds | Each stage of the build (shaping, fitting, measuring, texturing, colouring), by the pieces of work each is shared out in | Stops the build and puts the form back as its bricks on screen show it |
-| Building the plants of a landscape | Randomize on a large lawn: a second or two for a usual lawn's plants, about 17 seconds for 4 million bricks of them | The plants built, and how far those being built have got | Takes back the Randomize, if nothing has changed since |
+| Building the plants of a landscape | Randomize on a large lawn: a second or two for a usual lawn's plants, about 17 seconds for 4 million bricks of them | The plants built, and how far those being built have got | Stops at once: the ground and the plants built so far stay, the rest are left out, and one Ctrl + Z still takes back the whole Randomize |
 | Joining forms | A sphere joined into a large tree's crown: several seconds | The joins fitted afresh, then the room given up, cell by cell | No Cancel |
 | Finding the best fit | A large form, which is built once for each value tried | The values tried, out of the most there can be | Stops the search; the form is as it was |
 | Opening a mesh file | A large file: a quarter of a second for 10 MB | Not measured: a moving block | Stops; nothing is added, and the file is not copied into the imports folder unless it had got that far |
@@ -1706,9 +1706,13 @@ brush:
   height. Untick it to keep the ground at its height to the edge, as every
   lawn did before 2026-11-18.
 - **Randomize** makes the lawn a landscape in one press. Its ground is
-  sculpted afresh, in place of any touches it has: a table of rock with
-  a pond on it and a waterfall over its side to a pond below, a river,
-  hills, mounds and two to six ponds as the patch has room for. Plants
+  sculpted afresh, in place of any touches it has: a terrain of rolling
+  hills, ridges, valleys and lowlands as broad as the landscape, its
+  largest hills about half the landscape across; a table of rock with a
+  pond on it and a waterfall over its side to a pond below; a river along
+  the valleys from that pond to the edge; and two to six ponds as the
+  patch has room for, tarns high in the hills and meres in the lowlands.
+  Plants
   are set where each belongs, as forms of their own that you can pick,
   move, change or delete. **Climate** chooses which, and the ground's
   colours with them, one list: Temperate (broadleaf trees and pines,
@@ -1766,9 +1770,14 @@ brush:
   the tree's age. Dragging a Min over its Max takes the Max with it, and
   the other way round. **Grass** sets **Grass coverage**
   at each press to about itself, up to ten either way (0 and 100
-  exactly). **Hill size** (50% to 200%) sets how large its hills are,
-  height, width and length together, each hill different about it; over
-  100% some are tables with cliffs and the waterfall's table is higher.
+  exactly). **Terrain height** (0% to 400%, 100% at the start) sets how
+  high the terrain stands: at 100% its highest ground is about 26
+  microbricks on the lawn a landscape starts at, 57 at 500 by 400 and
+  103 at 1000 by 800, and 0% is level ground. Its breadth goes by the
+  landscape's size, so a larger landscape has larger hills and no slider
+  caps them; **Roughness** breaks their flanks into terraces, **Cliffs**
+  makes their steep sides soil and rock, and **Edge slope** brings them
+  down to the floor at the edge, as on any ground.
   These, with **Pond size**, are under **Randomization
   Settings** in the panel, since they change nothing until the next
   press. Randomize digs its rivers and ponds as deep as **River depth**

@@ -882,8 +882,8 @@ pub struct State {
     /// the forms set down without bricks being built, as one job (see [`State::jobs`])
     planting: Option<Planting>,
     /// The workspace just after a Randomize set its plants down, while
-    /// they are being built: Cancel takes the Randomize back if nothing
-    /// has changed since (see [`State::cancel`]).
+    /// they are being built: while there is one, Cancel stops its plants
+    /// where they are (see [`State::cancel`]).
     randomized: Option<Snapshot>,
     /// The settings and the touches of the landscape being edited when its
     /// ground was last followed, `None` until a frame after it was loaded

@@ -42,7 +42,7 @@
 
 use crate::par::Threads;
 use crate::shapes::{CellBrick, Special, CUBE};
-use crate::tree::{ground, ground_on, hash, Lay, Run, Sculpt, BED, LEAF, LEAF_DARK, LEAF_LIGHT, LEAST_RANGE, SAND, STONE, TRUNK, WATER};
+use crate::tree::{ground_on, hash, Lay, Run, Sculpt, BED, LEAF, LEAF_DARK, LEAF_LIGHT, LEAST_RANGE, SAND, STONE, TRUNK, WATER};
 
 /// The parts a lawn has besides those every plant has
 /// ([`crate::tree::TRUNK`] to [`crate::tree::STONE`], which for a lawn are
@@ -269,6 +269,8 @@ mod kept;
 pub mod land;
 mod plated;
 mod settings;
+pub mod terrain;
+pub use terrain::{usual_height, Terrain};
 
 mod blades;
 pub use blades::USUAL_COVERAGE;
@@ -570,6 +572,41 @@ fn inside(run: &Run, spread: f64, closed: bool, p: DVec3) -> f64 {
     }
 }
 
+/// How far a place is inside a landscape's outline, as its ground reads it:
+/// from the straight outline through the dots (`run`), towards the curve
+/// through them by Curviness, and in and out by a slow wobble from the
+/// seed. (A blend of two signed distances is an outline between the two,
+/// so the corners round off by degrees and not all at once.)
+fn outline_far(run: &Run, curve: Option<&Run>, spread: f64, lay: &Lay, seed: u32, p: DVec3) -> f32 {
+    let straight = inside(run, spread, lay.closed, p);
+    let rounded = curve.map_or(straight, |curve| straight + (inside(curve, spread, lay.closed, p) - straight) * lay.curvy);
+    (rounded + lay.wobble * 2.0 * (noise(p.truncate(), 17.0, 90, seed) - 0.5)) as f32
+}
+
+/// The grid of a lawn's terrain, if it has one (see [`terrain`]), for an
+/// outline `far`: worked out, or kept from the last time it was.
+fn terrain_basis(lay: &Lay, spread: f64, seed: u32, far: &(dyn Fn(DVec2) -> f64 + Sync), threads: Threads) -> Option<Arc<terrain::Basis>> {
+    let made = lay.terrain.as_ref()?;
+    let (lo, hi) = lay.run.iter().chain(&lay.curve).fold((DVec2::MAX, DVec2::MIN), |(lo, hi), p| (lo.min(p.truncate()), hi.max(p.truncate())));
+    // (every number the outline is made from: with the terrain's, which grid it is)
+    let mut outline: Vec<u64> = lay.run.iter().chain(&lay.curve).flat_map(|p| [p.x.to_bits(), p.y.to_bits()]).collect();
+    outline.extend([lay.run.len() as u64, lay.closed as u64, spread.to_bits(), lay.curvy.to_bits(), lay.wobble.to_bits(), seed as u64]);
+    Some(terrain::basis(made, lo - DVec2::splat(spread), hi + DVec2::splat(spread), &outline, far, threads))
+}
+
+/// How high the terrain of the lawn of `grass` laid along `lay`, reaching
+/// `spread` to each side, stands at `p` (from its foot), under its touches:
+/// 0 for a lawn with none. What the flatten tool brings ground to the height
+/// of, with the touches on it (`crate::spec::grass_ground`).
+pub fn terrain_height(grass: &Grass, lay: &Lay, spread: f64, p: DVec3) -> f64 {
+    let spread = if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) };
+    let run = Run::new(lay);
+    let curve = (!lay.curve.is_empty() && lay.curvy > 0.0).then(|| Run::new(&Lay { run: lay.curve.clone(), closed: lay.closed, ..Lay::default() }));
+    let seed = seed_of(grass);
+    let far = |q: DVec2| outline_far(&run, curve.as_ref(), spread, lay, seed, q.extend(0.0)) as f64;
+    terrain_basis(lay, spread, seed, &far, Threads::available()).map_or(0.0, |b| b.at(p.truncate()))
+}
+
 /// The ground under a patch of grass: for each cell of it, how high it
 /// is, what its skin is, and what water stands on it.
 ///
@@ -659,12 +696,14 @@ struct Site {
     depths: [i32; 2],
     /// how far a fall off a floating island drops past its rock ([`Grass::fall`])
     fall: i32,
+    /// the terrain the touches are laid on ([`terrain`]): where, how broad, how high, its seed
+    terrain: Option<[u64; 5]>,
 }
 
 impl Site {
     fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32, grass: &Grass) -> Site {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(|i| i.map(f64::to_bits)), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, shore: grass.shore, depths: [grass.river_depth, grass.pond_depth], fall: grass.fall }
+        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(|i| i.map(f64::to_bits)), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, shore: grass.shore, depths: [grass.river_depth, grass.pond_depth], fall: grass.fall, terrain: lay.terrain.map(|t| [t.at.x.to_bits(), t.at.y.to_bits(), t.breadth.to_bits(), t.height.to_bits(), t.seed as u64]) }
     }
 }
 
@@ -753,9 +792,10 @@ impl<'a> Change<'a> {
         if head == was.len() { Change { apply: &now[head..], onto: true, differ, whole: false } } else { Change { apply: now, onto: false, differ, whole: false } }
     }
 
-    /// The height of the sculpted ground at `p`, which a touch that differs reaches and where it was `kept`.
-    fn height(&self, kept: f64, p: DVec3) -> f64 {
-        ground_on(if self.onto { kept } else { 0.0 }, self.apply, p)
+    /// The height of the sculpted ground at `p`, which a touch that differs
+    /// reaches and where it was `kept`, on terrain `start` high there.
+    fn height(&self, kept: f64, start: f64, p: DVec3) -> f64 {
+        ground_on(if self.onto { kept } else { start }, self.apply, p)
     }
 
     /// The places of a table of `n` places each way, `step` apart from
@@ -835,11 +875,10 @@ impl Ground {
         // and in and out by a slow wobble from the seed. (A blend of two
         // signed distances is an outline between the two, so the corners
         // round off by degrees and not all at once.)
-        let far = |p: DVec3| {
-            let straight = inside(&run, spread, lay.closed, p);
-            let rounded = curve.as_ref().map_or(straight, |curve| straight + (inside(curve, spread, lay.closed, p) - straight) * lay.curvy);
-            (rounded + lay.wobble * 2.0 * (noise(p.truncate(), 17.0, 90, seed_of(grass)) - 0.5)) as f32
-        };
+        let far = |p: DVec3| outline_far(&run, curve.as_ref(), spread, lay, seed_of(grass), p);
+        // (the terrain the touches are laid on, if the lawn has one: see `terrain`)
+        let basis = terrain_basis(lay, spread, seed_of(grass), &|p: DVec2| far(p.extend(0.0)) as f64, threads);
+        let start = |p: DVec3| basis.as_ref().map_or(0.0, |b| b.at(p.truncate()));
         // (and whether a cell is covered: inside the outline, or on the slope grown round it, see below)
         let covered = |far: f32, grown: f64| if grown > 0.0 { far as f64 >= -grown - 0.5 } else { far.is_sign_positive() };
         // The ground held under the slope at the edge: no higher than the
@@ -852,10 +891,12 @@ impl Ground {
         // (how far a stream's water reaches to each side: the usual where the lay does not say, as a hedge's or a test's need not)
         let stream_wide = if lay.stream > 0.0 { lay.stream } else { STREAM_WIDE };
         // (the touches' height made rough, see `roughened`: everything but the cliffs reads the rough ground)
-        let bumpy = |h: f64, p: DVec3| roughened(h, p.truncate(), lay.rough, seed);
+        // (And none of it under the lawn's own water: full a half cell over its level, and none a cell and a half under it, where water stands. A river's bed is brought level a few cells under the water, which stands a cell over its sill at the edge (see `water::spill`), and the lumps of a rough bed came up through so shallow a water all over a wide river: the user, 2026-11-23, "Very wide rivers seem to become lots of small rivers scattered with lots of reeds", the reeds standing on every bar between. Under water nothing is seen of the roughness, and a bed is set to its River or Pond depth where it is water.)
+        let calm = |h: f64| lay.water.map_or(1.0, |level| ((h - level + 1.5) / 2.0).clamp(0.0, 1.0));
+        let bumpy = |h: f64, p: DVec3| roughened(h, p.truncate(), lay.rough * calm(h), seed);
         // (and no deeper than the landscape may be dug, see `Grass::depth`)
         let most = lay.depth.unwrap_or(f64::INFINITY);
-        let sculpted = |p: DVec3| bumpy(ground(&lay.mounds, p), p).max(-most);
+        let sculpted = |p: DVec3| bumpy(ground_on(start(p), &lay.mounds, p), p).max(-most);
         let site = Site::of(base, spread, lay, seed, grass);
         // The table: as far round the dots as the landscape may grow. Where
         // the edge slopes, lowering the ground grows it outward by the bank
@@ -940,7 +981,7 @@ impl Ground {
                 .filter(|i| core_touched.marked[j * core_n[0] + i])
                 .map(|i| {
                     let p = DVec3::new(core_first.x + i as f64, core_first.y + j as f64, 0.0);
-                    let h = change.height(was[j * core_n[0] + i], p);
+                    let h = change.height(was[j * core_n[0] + i], start(p), p);
                     (h, bumpy(h, p).max(-most))
                 })
                 .collect()
@@ -1054,7 +1095,7 @@ impl Ground {
                     let marks = change.marks([nx, ny], flood_low.truncate(), step);
                     for j in marks.lo[1]..marks.hi[1] {
                         for c in (j * nx + marks.lo[0]..j * nx + marks.hi[0]).filter(|c| marks.marked[*c]) {
-                            lifted[c] = change.height(lifted[c], at(c));
+                            lifted[c] = change.height(lifted[c], start(at(c)), at(c));
                         }
                     }
                     (inside, lifted, far_at)
@@ -1069,7 +1110,7 @@ impl Ground {
                     // to the pond below.)
                     let inside: Vec<bool> = far_at.iter().map(|far| far.is_sign_positive()).collect();
                     // (the touches' height at every place, inside or not: the slope grown outside is ground they shape too)
-                    let lifted = (0..nx * ny).map(|c| ground(&lay.mounds, at(c))).collect();
+                    let lifted = (0..nx * ny).map(|c| ground_on(start(at(c)), &lay.mounds, at(c))).collect();
                     (inside, lifted, far_at)
                 }
             };

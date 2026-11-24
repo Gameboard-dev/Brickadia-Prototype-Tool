@@ -189,8 +189,8 @@ impl State {
             let left = self.owed();
             let plants = self.others.iter().filter(|item| item.owed).all(|item| item.spec.form == Form::Tree);
             let name = format!("Building the {} ({} of {})", if plants { "plants" } else { "forms" }, (planting.total.saturating_sub(left) + 1).min(planting.total), planting.total);
-            // (Cancel takes the Randomize back, which only the workspace as it left it can be)
-            let cancel = self.randomized.as_ref().filter(|after| self.is_as(after)).map(|_| Cancel::Plants);
+            // (Cancel stops a Randomize's plants where they are: see `stop_planting`)
+            let cancel = self.randomized.as_ref().map(|_| Cancel::Plants);
             jobs.push(Job { name, began_ms: planting.began_ms, progress: planting.progress.clone(), cancel });
         }
         if let Some(search) = &self.search {
@@ -225,8 +225,8 @@ impl State {
     ///   step that brought back what was cancelled would build it again.
     ///   Keeping the change with its old bricks was the other way, and
     ///   left the panel saying one size while the view showed another.
-    /// - The plants a Randomize set down: the Randomize is taken back,
-    ///   as Ctrl + Z would, if nothing has changed since.
+    /// - The plants a Randomize set down: they stop where they are, the
+    ///   ground and the plants built so far kept (see `stop_planting`).
     /// - A search for the best fit: it stops, and the form is as it was
     ///   before the search began.
     pub fn cancel(&mut self, what: crate::jobs::Cancel) -> Result<String, String> {
@@ -254,18 +254,8 @@ impl State {
                 if let Some(said) = self.stop_composing() {
                     return Ok(said);
                 }
-                let after = self.randomized.take().ok_or("no Randomize is being built")?;
-                if !self.is_as(&after) {
-                    return Err("the workspace has changed since the Randomize, so it is not taken back: Ctrl + Z does that".into());
-                }
-                if let Some(owed) = self.owed.take() {
-                    owed.cancel();
-                }
-                self.planting = None;
-                self.undo();
-                // (a step that brought the plants back would build them all again)
-                self.redone.pop();
-                Ok("Took back the Randomize".into())
+                self.randomized.as_ref().ok_or("no Randomize is being built")?;
+                Ok(self.stop_planting())
             }
             Cancel::Search => {
                 let search = self.search.take().ok_or("no search is under way")?;

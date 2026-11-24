@@ -776,6 +776,44 @@ impl State {
         any
     }
 
+    /// Stop building the plants a Randomize set down, at once, and take
+    /// nothing back (the user, 2026-11-23: "When pressing 'cancel' for the
+    /// landscape randomization, can you make it just stop and not try to
+    /// revert anything (true cancel)"; Cancel took the whole Randomize back
+    /// until then). The ground and the plants built so far stay; those
+    /// built and held for the next wave (see `owed::Owed::arrived`) are
+    /// given their bricks; those still waiting are taken away, so no more
+    /// arrive. A form waiting for bricks that is no plant of a Randomize (a
+    /// form an undo brought back) is still built. Not a step of its own:
+    /// it belongs to the Randomize, and one Ctrl + Z takes the Randomize
+    /// back with the plants it kept. Returns what was done.
+    pub(super) fn stop_planting(&mut self) -> String {
+        // (the workspace as last noted for undoing is the Randomize's own: what is left of it is noted in its place, below)
+        let noted = self.is_as(&self.noted);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(mut owed) = self.owed.take() {
+            owed.cancel();
+            // (a build stopped part way answers with no bricks, and is no plant built)
+            for (asked, result) in owed.arrived(true).into_iter().filter(|(_, result)| result.is_ok()) {
+                Self::settle_owed(&mut self.others, &mut self.apart, asked, result);
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.owed = None;
+        }
+        let before = self.others.len();
+        self.others.retain(|item| !(item.owed && State::marked_at(&item.spec).is_some()));
+        let left_out = before - self.others.len();
+        let kept = self.others.iter().filter(|item| State::marked_at(&item.spec).is_some()).count();
+        (self.planting, self.randomized) = (None, None);
+        if noted {
+            self.noted = self.snapshot();
+        }
+        self.scene += 1;
+        format!("Stopped building the plants: the {kept} built are kept, and the {left_out} not yet built were left out")
+    }
+
     /// How many forms are still waiting for their bricks.
     pub fn owed(&self) -> usize {
         self.others.iter().filter(|item| item.owed).count()

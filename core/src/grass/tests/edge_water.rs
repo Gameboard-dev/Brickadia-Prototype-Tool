@@ -48,7 +48,7 @@ fn unfed(spec: &Spec) -> (Vec<(i32, i32)>, usize) {
 }
 
 /// Randomize's landscapes with a sloped edge, smooth and as rough as a
-/// new lawn's and rougher, with larger hills and the steepest bank, and
+/// new lawn's and rougher, with higher terrain and the steepest bank, and
 /// floating islands, on
 /// the editor's lawn and a smaller one: no water stands on the bank, and
 /// none falls down it, that a river or a pond inside does not feed. A
@@ -60,14 +60,14 @@ fn water_stands_and_falls_at_a_sloped_edge_only_where_a_river_or_pond_reaches_it
     let mut bad = Vec::new();
     let mut outside_fed = 0;
     for (long, wide) in [(180.0, 120.0), (216.0, 144.0)] {
-        for (island, rough, slope, hills) in [(false, 0, USUAL_SLOPE, 100), (false, USUAL_ROUGH, USUAL_SLOPE, 100), (false, 80, 200, 150), (false, USUAL_ROUGH, 1000, 200), (true, USUAL_ROUGH, USUAL_SLOPE, 100), (true, 80, USUAL_SLOPE, 150)] {
+        for (island, rough, slope, relief) in [(false, 0, USUAL_SLOPE, 100), (false, USUAL_ROUGH, USUAL_SLOPE, 100), (false, 80, 200, 150), (false, USUAL_ROUGH, 1000, 200), (true, USUAL_ROUGH, USUAL_SLOPE, 100), (true, 80, USUAL_SLOPE, 150)] {
             for seed in 1..=6u64 {
-                let lawn = land::settings(&with(plain(long, wide), |g| (g.island, g.edge, g.rough, g.slope, g.hills) = (island, !island, rough, slope, hills)));
+                let lawn = land::settings(&with(plain(long, wide), |g| (g.island, g.edge, g.rough, g.slope, g.relief) = (island, !island, rough, slope, relief)));
                 let spec = Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }.snapped();
                 let (unfed, outside) = unfed(&spec);
                 outside_fed += outside - unfed.len();
                 if !unfed.is_empty() {
-                    bad.push(format!("{long} by {wide}{}, rough {rough}, slope {slope}, hills {hills}, seed {seed}: {} of {outside} cells of water outside the outline fed by none inside, e.g. {:?}", if island { ", island" } else { "" }, unfed.len(), &unfed[..unfed.len().min(4)]));
+                    bad.push(format!("{long} by {wide}{}, rough {rough}, slope {slope}, terrain {relief}, seed {seed}: {} of {outside} cells of water outside the outline fed by none inside, e.g. {:?}", if island { ", island" } else { "" }, unfed.len(), &unfed[..unfed.len().min(4)]));
                 }
             }
         }

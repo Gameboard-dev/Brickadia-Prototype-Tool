@@ -201,7 +201,8 @@ impl State {
         // (a landscape's dots where its edge is, the foot of the slope grown round it: see `State::grown_out`)
         let mut all: Vec<(Handle, DVec3)> = p.iter().enumerate().filter(|_| !self.is_bricks()).map(|(i, q)| (Handle::Point(i), *q + self.grown_out(i))).collect();
         // a touch on grass's ground, the only added points there are, is shown on the ground as that touch left it at its middle: for a push, as high as it pushed
-        all.extend(self.spec.pulls.iter().enumerate().map(|(i, (at, by))| (Handle::Pull(i), *at + DVec3::Z * by.z)));
+        // (and not the terrain Randomize laid, which is no touch of the brush and has nothing at its middle to take hold of: see `brickloft_core::spec::TERRAIN`)
+        all.extend(self.spec.pulls.iter().enumerate().filter(|(_, (_, by))| !brickloft_core::spec::is_terrain(*by)).map(|(i, (at, by))| (Handle::Pull(i), *at + DVec3::Z * by.z)));
         let standing = self.standing();
         match self.form {
             // the sides of the brick picked, those it may be resized along (see `brick_sides`); first, since a Bricks form's points are not read and a paste may give it none

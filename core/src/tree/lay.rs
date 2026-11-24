@@ -41,6 +41,8 @@ pub struct Lay {
     pub wobble: f64,
     /// grass: how deep under its level its ground may be dug; `None` for no limit
     pub depth: Option<f64>,
+    /// grass: the terrain its touches are laid on, from its terrain touch (see `grass::terrain`); `None` for level ground
+    pub terrain: Option<crate::grass::Terrain>,
 }
 
 /// One touch of a brush on the ground under grass: where, how wide, and
@@ -133,7 +135,7 @@ pub fn ground_on(height: f64, touches: &[Sculpt], p: DVec3) -> f64 {
 impl Lay {
     /// Straight along x, `long` to each side of the foot.
     pub fn straight(long: f64) -> Lay {
-        Lay { run: vec![-DVec3::X * long, DVec3::X * long], closed: false, sharp: false, water: None, reeds: 0.0, levels: 1, cliffs: 0, edge: None, mounds: Vec::new(), rough: 0.0, stream: 0.0, island: None, curve: Vec::new(), curvy: 0.0, wobble: 0.0, depth: None }
+        Lay { run: vec![-DVec3::X * long, DVec3::X * long], closed: false, sharp: false, water: None, reeds: 0.0, levels: 1, cliffs: 0, edge: None, mounds: Vec::new(), rough: 0.0, stream: 0.0, island: None, curve: Vec::new(), curvy: 0.0, wobble: 0.0, depth: None, terrain: None }
     }
 }
 

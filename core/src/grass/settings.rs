@@ -359,15 +359,17 @@ settings! {
             help: "How far a waterfall off the floating island's edge falls past the lowest of its rock before it turns to spray, in microbricks.",
             mcp: "how far a waterfall off a floating island's edge falls past the island's lowest rock before it is spray, in cells",
         }
-        /// Randomize: how large its hills are, 50 to 200 percent: their
-        /// height, width and length together, each hill drawn about it, and
-        /// the larger ones with sharp edges, tables and cliffs. The user,
-        /// 2026-11-22: "hill size (height, width, length, with geographical
-        /// variation: bigger hills with real cliffs)" up to twice as large.
-        hills: whole(50, 200) = 100 => {
-            label: "Hill size", unit: "%",
-            help: "How large the hills Randomize raises are: their height, width and length together, each hill different about it. Over 100% some are tables with cliffs, and the waterfall's table is higher. Used on the next press.",
-            mcp: "how large the hills randomize_lawn raises are, as a percentage: height, width and length together, each varying about it; over 100 some are tables with cliffs and the fall's table is higher",
+        /// Randomize: how high its terrain stands, as a percentage of
+        /// [`terrain::usual_height`] for the landscape's size: 0 for level
+        /// ground. It took the place of Hill size (2026-11-23), whose hills
+        /// were a few raised cosines on level ground: the terrain's breadth
+        /// goes by the landscape's size, so its height is the one thing
+        /// left to choose (the user: "proper hills come with" a real
+        /// terrain, in place of an uncapped Hill size).
+        relief: whole(0, 400) = 100 => {
+            label: "Terrain height", unit: "%",
+            help: "How high Randomize's terrain of hills, ridges and valleys stands, as a share of a height that grows with the landscape's size: 100% is about 26 microbricks on the lawn a landscape starts at and 103 on one 1000 by 800. Its hills are always about half the landscape across. 0% is level ground. Used on the next press.",
+            mcp: "how high randomize_lawn's terrain of hills, ridges and valleys stands, as a percentage of a height that grows with the landscape's size (100 is about 26 cells on 216 by 144 and 103 on 1000 by 800; its largest hills are about half the landscape across); 0 is level ground",
         }
         /// Randomize: the least and the most tall its trees are, in cells,
         /// whatever their kind (see `land::Ranges`). The user, 2026-11-22:

@@ -1287,8 +1287,9 @@ fn the_fall_faces_the_view_it_was_composed_for() {
         for facing in [0, 90, 200, 315] {
             let made = land::compose(&lawn, seed, Some(facing)).unwrap();
             assert!(made.fall.is_some(), "seed {seed} facing {facing}: no fall");
-            // the table is the second touch and the lower pond the fourth (see `laid_out`)
-            let way = (made.pulls[1].0 - made.pulls[3].0).truncate();
+            // the table is the first push with a sharp edge, after the terrain and its valleys, and the lower pond two touches on (see `laid_out`)
+            let table = made.pulls.iter().position(|(_, by)| by.y == SHARP && by.z > 0.0).unwrap();
+            let way = (made.pulls[table].0 - made.pulls[table + 2].0).truncate();
             let around = [0.0, 25.0, -25.0, 50.0, -50.0, 80.0, -80.0, 180.0, 130.0, -130.0][made.tries as usize];
             let off = (way.y.atan2(way.x).to_degrees() - (facing as f64 + around)).rem_euclid(360.0);
             assert!(off.min(360.0 - off) < 6.0, "seed {seed} facing {facing}: uphill is {:.0} degrees, after {} tries", way.y.atan2(way.x).to_degrees(), made.tries);
