@@ -533,14 +533,18 @@ pub(super) fn windowed(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec
     let thick = if depth % 2 == 1 { 1 } else { 2.min(depth) };
     let from = (depth - thick) / 2;
     let faces = faces(spec);
-    let (x0, y0) = (flat.min[0] as f64, flat.min[1] as f64);
     // (the lead's layer in each order of slices out from the glass: the `k`th slice out holds what lies more than
     // `(k - 1) / 2` cells inside the stone and lead, so a bar of stone as wide as its orders (half a cell more
     // each side for each) steps back half a cell each side at each slice out from the glass, laid as ramps where
     // the step is half a cell, and a line of lead, a cell wide, is in the first alone; see `orders`)
     let n = orders(flat.depth) as usize;
+    // (each order's layer laid smooth on the lattice once, for every slice of it: see `snap`; a ramp only over
+    // cells of the face, the rest of the box being the frame's)
+    let (nu, nv) = ((flat.max[0] - flat.min[0]).max(0) as usize, (flat.max[1] - flat.min[1]).max(0) as usize);
+    let smooth: Vec<snap::Snapped> = ridge.map_or_else(Vec::new, |r| (1..=n).map(|k| snap::Snapped::of(nu, nv, |x, y| r.picture.dark(x - r.at[0] as f64, y - r.at[1] as f64).map_or(1.0, |d| d + 0.5 * (k - 1) as f64), |c| r.face[c])).collect());
+    let under = ridge.zip(smooth.first()).map(|(r, first)| r.under(first));
     let decide = |i: usize, cell: &Cell| {
-        let layer = ridge.filter(|r| r.face[i]).map(|r| ((1..=n).map(|k| cell.fitted(&|p: DVec3| r.picture.dark(p.x - x0 - r.at[0] as f64, p.y - y0 - r.at[1] as f64).map_or(1.0, |d| d + 0.5 * (k - 1) as f64))).collect::<Vec<_>>(), r.glass[i]));
+        let layer = ridge.zip(under.as_ref()).filter(|(r, _)| r.face[i]).map(|(_, under)| (smooth.iter().map(|s| s.choice(i, axis)).collect::<Vec<_>>(), under[i]));
         (roles.tint[i], cell.against(wall, faces), layer)
     };
     // (in a slice that stands proud of the glass, a cell that is not frame is empty)
@@ -556,6 +560,18 @@ pub(super) fn windowed(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec
             None => None,
         }
     })?;
+    // (the layer's stretched ramps, in each slice proud of the glass, whose cells were left empty above)
+    let (ua, va) = plane_axes(axis);
+    for w in (0..depth).filter(|w| !(from..from + thick).contains(w)) {
+        let out = if w < from { from - w } else { w - from - thick + 1 };
+        let Some(layer) = smooth.get((out.max(1) as usize).min(n) - 1) else { continue };
+        for ramp in &layer.ramps {
+            let (mut min, mut ext) = ([0; 3], [1; 3]);
+            (min[ua], min[va], min[axis]) = (ramp.low[0] as i32, ramp.low[1] as i32, w);
+            (ext[ua], ext[va]) = (ramp.ext[0] as i32, ramp.ext[1] as i32);
+            laid.extra.push((crate::shapes::CellBrick { mask: snap::across(ramp.corners, axis), special: crate::shapes::Special::NONE, min, ext }, FRAME));
+        }
+    }
     if let Some((seed, groups)) = &roles.groups {
         laid.hues.groups(*seed, groups);
     }
@@ -579,11 +595,11 @@ pub(crate) fn orders(depth: i32) -> u32 {
 /// the picture, whose [`stained::Picture::dark`] is the layer's outline;
 /// which cells of the outline are its face; and each face cell's part in
 /// the glass slices: its glass, a cell of lead too, and a cell of stone
-/// the glass round it where that is all one colour, wherever the layer in
-/// front leaves any of the cell open, so that what shows through a wedge
-/// is glass and not a step of lead behind it. A cell the layer covers
-/// whole is lead. Where two colours meet in the glass the layer in front
-/// is lead: the edge is on the drawing's line of lead or its stone.
+/// the glass nearest it (see `stained::Picture::behind`). Laid, a cell the
+/// layer in front covers whole is lead, and one it leaves partly open the
+/// glass on the open side (see [`Ridge::under`]), so that what shows
+/// through a wedge is glass and not a step of lead behind it, and a change
+/// of colour is under the lead.
 pub(super) struct Ridge {
     picture: stained::Picture,
     face: Vec<bool>,
@@ -602,7 +618,7 @@ impl Ridge {
             .map(|i| {
                 let (x, y) = (i % w, i / w);
                 let own = glass_at(x, y);
-                if !face[i] || picture.dark(x as f64 + 0.5, y as f64 + 0.5).is_some_and(|d| d < -0.5) {
+                if !face[i] {
                     return FRAME;
                 }
                 if let Some(c) = own {
@@ -617,6 +633,63 @@ impl Ridge {
             })
             .collect();
         Ridge { picture, face, glass, at: [0, 0] }
+    }
+
+    /// Each cell's part in the glass slices under `first`, the layer laid in
+    /// the slice nearest the glass (the widest; see [`windowed`]): lead
+    /// where it covers the cell whole, and elsewhere glass, one colour over
+    /// each opening of the layer: the cells whose open parts meet across a
+    /// side the layer leaves open, coloured as most of their own glass is
+    /// (a cell open whole counting twice a cell open in part; of two as
+    /// many, the lower number, so that a window that is its own mirror
+    /// image stays one). Seen from the front, each opening then shows one
+    /// piece of glass and every change of colour is under the lead: the
+    /// drawing's lines are moved onto the lattice by up to half a cell, so a
+    /// cell's own glass, the colour at its middle, may lie on the other side
+    /// of the line as laid, and where a line moved off a gap between two
+    /// pieces, the two are seen as one.
+    pub(super) fn under(&self, first: &snap::Snapped) -> Vec<u8> {
+        let (nu, nv) = (first.nu, self.glass.len() / first.nu.max(1));
+        let open = |i: usize| self.face[i] && first.open(i).is_some();
+        let mut part = vec![u32::MAX; nu * nv];
+        let mut under: Vec<u8> = (0..nu * nv).map(|i| if !self.face[i] { self.glass[i] } else { FRAME }).collect();
+        let mut stack = Vec::new();
+        for start in 0..nu * nv {
+            if !open(start) || part[start] != u32::MAX {
+                continue;
+            }
+            let id = start as u32;
+            part[start] = id;
+            stack.push(start);
+            let mut cells = Vec::new();
+            while let Some(i) = stack.pop() {
+                cells.push(i);
+                let (x, y) = (i % nu, i / nu);
+                // (left, right, below, above; and the side the cell across has on its own part)
+                for (side, (dx, dy), back) in [(0, (-1i64, 0i64), 1), (1, (1, 0), 0), (2, (0, -1), 3), (3, (0, 1), 2)] {
+                    let (nx, ny) = (x as i64 + dx, y as i64 + dy);
+                    if nx < 0 || ny < 0 || nx as usize >= nu || ny as usize >= nv {
+                        continue;
+                    }
+                    let n = nx as usize + nu * ny as usize;
+                    if part[n] == u32::MAX && open(n) && !first.covers(i, side) && !first.covers(n, back) {
+                        part[n] = id;
+                        stack.push(n);
+                    }
+                }
+            }
+            let mut votes = [0u32; 256];
+            for &i in &cells {
+                if self.glass[i] != FRAME {
+                    votes[self.glass[i] as usize] += if first.open(i) == Some(true) { 2 } else { 1 };
+                }
+            }
+            let best = (0..256).filter(|&c| votes[c] > 0).max_by_key(|&c| (votes[c], std::cmp::Reverse(c))).map_or(FRAME, |c| c as u8);
+            for &i in &cells {
+                under[i] = best;
+            }
+        }
+        under
     }
 }
 
@@ -647,7 +720,7 @@ pub(super) fn widened(canvas: Flat, whole: Flat, Roles { tint: roles, ridge, gro
 thread_local! {
     /// The picture a build on this thread drew its stained face from,
     /// kept while [`face_picture`] asks for it (`Some(None)` until drawn).
-    static FACE: std::cell::RefCell<Option<Option<stained::Picture>>> = const { std::cell::RefCell::new(None) };
+    static FACE: std::cell::RefCell<Option<Option<FaceLayer>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// The stained picture `spec`'s face is drawn from, as its build draws
@@ -655,6 +728,24 @@ thread_local! {
 /// bricks (`editor/examples/cathedral_sketches.rs`), so that a sketch is of
 /// the very canvas the bricks are laid on and not one made to look like it.
 pub fn face_picture(spec: &Spec) -> Option<stained::Picture> {
+    face_layer(spec).map(|f| f.picture)
+}
+
+/// A stained window's face as its build draws it, with where it lies: the
+/// picture's low corner in the window's plane (cells, across and up) and
+/// the window's slices along its depth. For measuring the lead's layer as
+/// built against the picture it was laid from (see [`super::jags`]).
+#[derive(Clone)]
+pub struct FaceLayer {
+    pub picture: stained::Picture,
+    pub low: [i32; 2],
+    /// the first slice along the depth, and how many there are
+    pub w0: i32,
+    pub depth: i32,
+}
+
+/// [`face_picture`], with where the picture lies (see [`FaceLayer`]).
+pub fn face_layer(spec: &Spec) -> Option<FaceLayer> {
     FACE.with(|f| *f.borrow_mut() = Some(None));
     let _ = crate::spec::build_with(spec, false, crate::par::Threads::ONE);
     FACE.with(|f| f.borrow_mut().take().flatten())
@@ -688,7 +779,7 @@ pub(super) fn stained_roles(glass: Glass, flat: Flat, (subject, size): (Subject,
         let keys: Vec<Option<u64>> = (0..nu * nv).map(|i| inside[i].then(|| key(middle(i)))).collect();
         stained::Picture::hued(nu, nv, &keys, hue, |h| hued(&glass, h).0)
     };
-    FACE.with(|f| if let Some(kept) = f.borrow_mut().as_mut() { *kept = Some(picture.clone()) });
+    FACE.with(|f| if let Some(kept) = f.borrow_mut().as_mut() { *kept = Some(FaceLayer { picture: picture.clone(), low: flat.min, w0: flat.w0, depth: flat.depth }) });
     let lead = picture.lead(glass.lead);
     let tint = (0..nu * nv).map(|i| if lead[i] { fixed(FRAME) } else { picture.tint_at(i % nu, i / nu) }).collect();
     let groups = picture.groups.clone();
@@ -743,7 +834,13 @@ pub(super) fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, fl
     let point = DVec2::new(middle[ua], middle[va]);
     let reach = spec.radius * 0.7;
     let lopsided = |c: DVec2| (0..8).map(|k| f64::from(k) * std::f64::consts::FRAC_PI_4).map(|a| DVec2::from_angle(a) * reach).map(|d| (region.eval(c + d) - region.eval(c - d)).abs()).sum::<f64>();
-    let centre = [point, point - DVec2::splat(0.5)].into_iter().min_by(|a, b| lopsided(*a).total_cmp(&lopsided(*b))).unwrap_or(point);
+    // The outline's box is laid about the outline's own middle, so its middle is that one of the two where it
+    // is one of them; the one the outline is least lopsided about otherwise. Measured by the outline alone, a
+    // polygon a little off the circle, the choice went the wrong way at some radii (40 among them): the rim, the
+    // face and the picture on it lay half a cell off the outline's middle, the window not its own mirror image
+    // (found measuring the Cathedral's symmetry, 2026-11-24).
+    let boxed = DVec2::new((flat.min[0] + flat.max[0]) as f64 / 2.0, (flat.min[1] + flat.max[1]) as f64 / 2.0);
+    let centre = [point, point - DVec2::splat(0.5)].into_iter().find(|c| *c == boxed).unwrap_or_else(|| [point, point - DVec2::splat(0.5)].into_iter().min_by(|a, b| lopsided(*a).total_cmp(&lopsided(*b))).unwrap_or(point));
     // A spoke along an axis of the face is a whole number of cells wide:
     // with its edges half way through a row of cells, the middles of those
     // cells lie on the spoke's edge, and whether each is kept turns on the

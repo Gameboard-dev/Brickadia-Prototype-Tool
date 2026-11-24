@@ -486,10 +486,43 @@ fn a_cathedral_window_has_no_piece_under_three_cells_and_more_as_it_grows() {
 }
 
 /// Under the lead's own layer every change of colour of the glass is
-/// covered: where two cells of glass side by side differ, the layer in
-/// front is lead at the middle of the edge between them, or within a
-/// quarter of a cell of it (the lead is a cell wide, and the glass's step
-/// strays up to 0.71 of a cell from its line at 45 degrees).
+/// covered, as built: seen straight on, no two points side by side (8 to
+/// a cell) are glass of two colours. Measured on the bricks since the
+/// layer is laid on the lattice (`snap`) and not as drawn: the drawing's
+/// own layer (`Picture::dark`) was the measure before, and the glass under
+/// a cell the drawing covered at its middle was lead whatever was laid.
+#[test]
+fn a_cathedral_windows_lead_covers_every_change_of_colour_as_built() {
+    let arch = |seed: u64| Spec { form: Form::Arch(crate::curves::ArchType::Pointed), points: vec![DVec3::new(-30.5, 0.5, 90.5), DVec3::new(30.5, 0.5, 90.5)], rise: Some(48.0), thick: 4.0, depth: 3, fill: true, legs: Some(crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: Some(Glass { seed, ..stained_glass() }), ..Spec::default() };
+    for seed in 1..=4 {
+        let round = Spec { glass: Some(Glass { seed, ..stained_glass() }), ..round_window(40.0, Subject::Cathedral) };
+        for (name, spec) in [("round", round), ("arch", arch(seed))] {
+            let view = front::Front::of(&build_with(&spec, false, crate::par::Threads::ONE).unwrap(), 1, 8);
+            let shade = |x: usize, y: usize| view.shade[x + view.w * y].filter(|s| *s != FRAME);
+            let mut seams = Vec::new();
+            for y in 0..view.h - 1 {
+                for x in 0..view.w - 1 {
+                    for (nx, ny) in [(x + 1, y), (x, y + 1)] {
+                        if let (Some(a), Some(b)) = (shade(x, y), shade(nx, ny)) {
+                            if a != b {
+                                seams.push((view.low[0] as f64 + x as f64 / 8.0, view.low[1] as f64 + y as f64 / 8.0));
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(seams.is_empty(), "seed {seed} {name}: {} points of glass beside glass of another colour, first at {:?}", seams.len(), &seams[..seams.len().min(6)]);
+        }
+    }
+}
+
+/// Under the drawing's lead's own layer every change of colour of the
+/// glass is covered: where two cells of glass side by side differ, the
+/// layer in front is lead at the middle of the edge between them, or
+/// within a quarter of a cell of it (the lead is a cell wide, and the
+/// glass's step strays up to 0.71 of a cell from its line at 45 degrees).
+/// Of the drawing's own glass: each cell's colour, a cell of stone the
+/// glass nearest it.
 #[test]
 fn a_cathedral_windows_lead_layer_covers_every_change_of_colour() {
     // (a rose, and a rose over lancets with their borders and medallions)
@@ -498,12 +531,14 @@ fn a_cathedral_windows_lead_layer_covers_every_change_of_colour() {
         let (w, h) = (picture.w, picture.h);
         let inside: Vec<bool> = (0..w * h).map(|i| picture.piece[i] != OUTSIDE).collect();
         let ridge = forms::Ridge::of(cathedral(&canvas, seed), inside);
+        // (a cell the drawing's layer covers at its middle, half a cell in, is lead: its glass is not seen)
+        let glass = |x: usize, y: usize| if picture.dark(x as f64 + 0.5, y as f64 + 0.5).is_some_and(|d| d < -0.5) { FRAME } else { ridge.glass[x + w * y] };
         for y in 0..h {
             for x in 0..w {
                 for (dx, dy) in [(1, 0), (0, 1)] {
                     let (nx, ny) = (x + dx, y + dy);
                     if nx < w && ny < h {
-                        let (a, b) = (ridge.glass[x + w * y], ridge.glass[nx + w * ny]);
+                        let (a, b) = (glass(x, y), glass(nx, ny));
                         if a != b && a != FRAME && b != FRAME {
                             let d = picture.dark(x as f64 + 0.5 + dx as f64 / 2.0, y as f64 + 0.5 + dy as f64 / 2.0).unwrap();
                             assert!(d < 0.25, "seed {seed}: colours {a} and {b} meet at {x},{y} ({dx},{dy}) without lead ({d}); picture {:?} {:?}", picture.colour_at(x, y), picture.colour_at(nx, ny));
