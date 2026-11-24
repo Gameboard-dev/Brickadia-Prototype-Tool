@@ -191,6 +191,26 @@ impl Glass {
     pub fn piece_colour(&self, key: u64) -> u8 {
         palette::piece_colour(self.period, self.seed, key, self.colours)
     }
+
+    /// The colour of a piece of a round window's rings whose place is
+    /// `key` (its ring in the high half, its piece round the ring in the
+    /// low): Mixed, each ring's two colours in turn round it, the rings in
+    /// colours counted on from one the seed chooses, so that no two next to
+    /// each other are alike while there are three colours or more; in a
+    /// period, each ring's two drawn in its shares (see [`forms::circle`]).
+    pub fn ring_colour(&self, key: u64) -> u8 {
+        let key = (key >> 32) << 1 | (key & 1);
+        if self.period == Period::Mixed { 1 + ((stained::mix(self.seed, 0x705e) + key) % self.colours as u64) as u8 } else { self.piece_colour(key) }
+    }
+
+    /// The glass with the settings that only colour it, Period, Colours
+    /// and Transparency, as glass starts: two glazings alike but for those
+    /// are the same bricks in the same places, coloured otherwise (see
+    /// [`hue`]). Transparency changes no colour number either: it is the
+    /// alpha the editor colours the panes in.
+    pub fn uncoloured(self) -> Glass {
+        Glass { period: Glass::DEFAULT.period, colours: Glass::DEFAULT.colours, transparency: Glass::DEFAULT.transparency, ..self }
+    }
 }
 
 /// The most of [`CORNERS`] that is no more than `asked`, and 3 below that.
@@ -245,9 +265,25 @@ pub fn intensity(alpha: u8) -> u8 {
 /// as a colour with alpha and goes out as the same glass. Never 255, which
 /// would be plastic: glass not seen through is 254.
 pub fn alpha_for(intensity: u8) -> u8 {
-    let clear = if CLEARER_AT_HIGHER { intensity.min(10) } else { 10 - intensity.min(10) } as u32;
-    (255 - (clear * 255 + 5) / 10).min(254) as u8
+    let clear = if CLEARER_AT_HIGHER { intensity.min(10) } else { 10 - intensity.min(10) };
+    alpha_clear(clear as i32)
 }
+
+/// An alpha of glass `clear` tenths of the way to clear (0 to 10, see
+/// [`tenths_clear`]), which [`tenths_clear`] takes back to `clear`: the
+/// alpha every pane of a glazed form is coloured in for its
+/// [`Glass::transparency`]. Never 255, which would be plastic.
+pub fn alpha_clear(clear: i32) -> u8 {
+    (255 - (clear.clamp(0, 10) as u32 * 255 + 5) / 10).min(254) as u8
+}
+
+/// How see-through a window's glass starts, [`Glass::transparency`]: 5,
+/// half way between glass not seen through and wholly clear. The panes
+/// were eight tenths clear, the alpha 51 their colour started at, which
+/// the user found too clear in the game (2026-11-23: "they are too
+/// transparent for the game right now"). One number, to change once it
+/// has been seen in the game.
+pub const USUAL_TRANSPARENCY: i32 = 5;
 
 #[test]
 fn every_intensity_comes_back_from_its_alpha() {
@@ -393,11 +429,28 @@ const CELL_REACH: f64 = 0.87;
 ///
 /// `spec` is the form as the lattice has it (snapped, at brick size 1),
 /// and `solid` and `path` are what `spec::solid` made of it.
-pub(crate) fn fit(spec: &Spec, solid: &Solid, path: &[DVec3], threads: Threads) -> Option<Built> {
+///
+/// With its bricks, the hue of each cell, for `spec::build_at` to give
+/// each brick its own once they are joined (see [`hue`]); `None` where a
+/// change of colour alone must build it again.
+pub(crate) fn fit(spec: &Spec, solid: &Solid, path: &[DVec3], threads: Threads) -> Option<(Built, Option<hue::Tinting>)> {
     let laid = lay(spec, solid, threads)?;
-    let mut built = laid.finish(faces(spec) != Faces::Cubes, spec.max_ext.max(1) as usize, threads);
+    let (mut built, tinting) = laid.finish(faces(spec) != Faces::Cubes, spec.max_ext.max(1) as usize, threads);
     built.path = path.to_vec();
-    Some(built)
+    Some((built, tinting))
+}
+
+/// A cell's part with the hue it follows (see [`hue`]).
+type Tint = (u8, hue::Hue);
+
+/// A part no colour setting changes: the frame, the lead, a plain pane.
+fn fixed(part: u8) -> Tint {
+    (part, hue::Hue::Fixed)
+}
+
+/// Glass of `hue`, in the colour `glass` gives it.
+fn hued(glass: &Glass, hue: hue::Hue) -> Tint {
+    (hue.colour(glass, &[]).unwrap_or(FRAME), hue)
 }
 
 /// The cells of a glazed form, fitted and told frame or glass (see [`fit`]).
@@ -997,13 +1050,18 @@ struct Laid {
     sampled: Vec<(usize, u64)>,
     inside: u64,
     wrong: u64,
+    /// each cell's hue, by its number in `hues`: what a stained form's
+    /// colour of glass follows (see [`hue`]); empty while every cell's is
+    /// [`hue::Hue::Fixed`], as a plain form's is
+    hue: Vec<u32>,
+    hues: hue::Hues,
 }
 
 impl Laid {
     /// `None` for a box of more than `most` cells ([`Spec::most_cells`]).
     fn new(min: [i32; 3], n: [usize; 3], most: i64) -> Option<Laid> {
         let cells = n[0].checked_mul(n[1])?.checked_mul(n[2])?;
-        (cells as i64 <= most).then(|| Laid { min, n, shape: vec![0; cells], part: vec![FRAME; cells], sampled: Vec::new(), inside: 0, wrong: 0 })
+        (cells as i64 <= most).then(|| Laid { min, n, shape: vec![0; cells], part: vec![FRAME; cells], sampled: Vec::new(), inside: 0, wrong: 0, hue: Vec::new(), hues: hue::Hues::default() })
     }
 
     fn index(&self, at: [usize; 3]) -> usize {
@@ -1020,6 +1078,18 @@ impl Laid {
         }
         self.inside += choice.inside as u64;
         self.wrong += choice.wrong as u64;
+    }
+
+    /// [`Laid::put`], with the hue the cell's colour follows (see [`hue`]).
+    fn put_hued(&mut self, index: usize, choice: Choice, (part, hue): (u8, hue::Hue)) {
+        self.put(index, choice, part);
+        let number = self.hues.number(hue);
+        if number != 0 && self.hue.is_empty() {
+            self.hue = vec![0; self.shape.len()];
+        }
+        if !self.hue.is_empty() {
+            self.hue[index] = number;
+        }
     }
 
     /// The cells as bricks: where the faces are `sloped`, spikes taken off
@@ -1043,7 +1113,11 @@ impl Laid {
     /// line crossed its run. The price is that on a gentle slope a colour's
     /// or a lead's edge comes at the end of a ramp's run and not at a cell
     /// (see `lead_runs_round_every_colour`).
-    fn finish(mut self, sloped: bool, max_ext: usize, threads: Threads) -> Built {
+    ///
+    /// With the bricks, the hue of each cell (see [`hue`]), where a change
+    /// of colour alone may recolour them: checked here, on the cells the
+    /// parts are joined from.
+    fn finish(mut self, sloped: bool, max_ext: usize, threads: Threads) -> (Built, Option<hue::Tinting>) {
         let n = self.n;
         let mut wrong = self.wrong as i64;
         let mut bricks = Vec::new();
@@ -1058,6 +1132,7 @@ impl Laid {
                 bricks.push(brick);
             }
         }
+        let tinting = hue::Tinting::of(self.min, n, std::mem::take(&mut self.hue), std::mem::take(&mut self.hues), &self.shape, &self.part);
         // (the parts there are, in order: the frame first, as before)
         let mut present = [false; 256];
         for (&mask, &part) in self.shape.iter().zip(&self.part) {
@@ -1075,7 +1150,7 @@ impl Laid {
             }
         }
         let per_cell = (K * K * K) as f64;
-        Built { seams: Vec::new(), bricks, solid: self.inside as f64 / per_cell, error: wrong.max(0) as f64 / per_cell, path: Vec::new(), grain: 1, unmeasured: false, shades }
+        (Built { seams: Vec::new(), bricks, solid: self.inside as f64 / per_cell, error: wrong.max(0) as f64 / per_cell, path: Vec::new(), grain: 1, unmeasured: false, shades, tints: None }, tinting)
     }
 }
 
@@ -1221,14 +1296,18 @@ fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
                 }
             }
         }
-        let colour = if striped {
+        let (colour, hue) = hued(&glass, if striped {
             let height = pane.iter().map(|i| (i / (n[0] * n[1])) as f64 + 0.5).sum::<f64>() / pane.len() as f64;
-            stained::stripe_colour(glass.seed, (height / pitch).floor() as i64, glass.colours)
+            hue::Hue::Stripe { seed: glass.seed, k: (height / pitch).floor() as i64 }
         } else {
-            glass.piece_colour(start as u64)
-        };
+            hue::Hue::Piece(start as u64)
+        });
+        let number = laid.hues.number(hue);
+        if laid.hue.is_empty() {
+            laid.hue = vec![0; laid.shape.len()];
+        }
         for i in pane {
-            laid.part[i] = colour;
+            (laid.part[i], laid.hue[i]) = (colour, number);
         }
     }
 }
@@ -1239,6 +1318,7 @@ pub mod front;
 pub mod tracery;
 mod flower;
 pub mod grisaille;
+pub mod hue;
 pub mod palette;
 pub mod rose;
 pub mod stained;

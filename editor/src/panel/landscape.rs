@@ -22,7 +22,13 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     // (the user, 2026-11-22: one slider for the whole landscape's size, in place of dragging each dot: it moves the dots and the touches out from their middle, see `state::scale_area`)
     let mut grass = state.spec.grass;
-    if slider(ui, &mut grass.area, &T.area).changed() {
+    // (a number to type or drag, not a slider: the user, 2026-11-23, "make the 'Area Size' for the Landscape a value input not a slider")
+    let area = helped(ui, T.area.help, |ui| ui.horizontal(|ui| {
+        let typed = ui.add(egui::DragValue::new(&mut grass.area).range(T.area.low as i32..=T.area.high as i32).suffix(T.area.unit).speed(1.0));
+        ui.label(T.area.label);
+        typed
+    }).inner);
+    if area.changed() {
         state.change_landscape(grass);
     }
     // (No list of the ground's colour sets: the Climate list sets them,
