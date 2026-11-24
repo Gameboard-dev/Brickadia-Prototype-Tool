@@ -79,7 +79,7 @@ pub enum ReadError {
     /// A Bricks form's `bricks` line that cannot be read: `why` says which
     /// brick and what is wrong with it (see `crate::bricks::read`).
     Bricks { line: usize, why: String },
-    /// A stained form's picture that cannot be read (see `glass::pictorial::line`).
+    /// A Canvas's picture that cannot be read (see `canvas::picture::line`).
     Picture { line: usize },
 }
 

@@ -27,12 +27,11 @@ fn stained_glass() -> Glass {
 }
 
 /// Every picture of the redesign on a small and a large round window and a
-/// lancet: the Floral rose, the cathedral rose, and grisaille.
+/// lancet: the cathedral rose and grisaille.
 fn pictures() -> Vec<(String, Picture)> {
     let mut all = Vec::new();
     for (canvas_name, canvas) in [("disc 14", disc(14)), ("disc 70", disc(70)), ("lancet", lancet(40, 110))] {
         let glass = stained_glass();
-        all.push((format!("{canvas_name} floral"), paint(Subject::Floral, &canvas, &glass, 3)));
         all.push((format!("{canvas_name} cathedral"), paint(Subject::Cathedral, &canvas, &glass, 3)));
         all.push((format!("{canvas_name} subject grisaille"), paint(Subject::Grisaille, &canvas, &glass, 3)));
     }
@@ -115,9 +114,6 @@ fn pieces_are_of_a_glaziers_size_and_longer_than_wide() {
 /// family within 0.15 of its share on a large rose, blue and red together
 /// and white and yellow together within 0.12; and a grisaille nine tenths
 /// white and yellow or more (report 5.2f: "about 0.9 white and yellow").
-/// A Floral lancet is left out: its ground, one part of more than half its
-/// glass, is one colour, as a lancet's ground is, and no colouring of a
-/// few parts can come near six shares.
 #[test]
 fn a_pictures_colours_come_in_its_shares() {
     for (name, picture) in pictures().into_iter().filter(|(name, _)| name.starts_with("disc 70") || name.ends_with("subject grisaille")) {
@@ -143,48 +139,14 @@ fn round_window(radius: f64, subject: Subject) -> Spec {
     Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, radius + 0.5)], radius, depth: 3, fill: true, plane: 1, glass: Some(Glass { kind: Kind::Stained, subject, ..Glass::DEFAULT }), ..Spec::default() }
 }
 
-/// A round window of radius `radius` glazed in the Floral rose.
-fn rose_window(radius: f64) -> Spec {
-    round_window(radius, Subject::Floral)
-}
-
-/// The Floral rose has the spokes it was measured with once it is large
-/// enough, and fewer on a smaller window, which a note says, with the size
-/// it has them all from; a larger window never has fewer.
-#[test]
-fn a_rose_window_has_its_presets_spokes_as_its_size_allows() {
-    {
-        let preset = "paris";
-        let measured = rose::SPOKES.to_vec();
-        let full = rose::full_from() as f64;
-        // (the rim and the border in, and a little over)
-        let large = rose_window(full + 8.0);
-        assert_eq!(rose_used(&large).map(|laid| laid.spokes()), Some(measured.clone()), "{preset:?}");
-        assert_eq!(detail_note(&large), None, "{preset:?}");
-        let small = rose_window(20.0);
-        let laid = rose_used(&small).unwrap();
-        assert!(laid.compartments() < measured.iter().sum::<u32>(), "{preset:?}: {laid:?}");
-        let note = detail_note(&small).unwrap_or_else(|| panic!("{preset:?}: nothing said"));
-        assert!(note.contains("has them all from"), "{preset:?}: {note}");
-        let mut was = 0;
-        for radius in (14..90).step_by(4) {
-            let now = rose_used(&rose_window(radius as f64)).unwrap().compartments();
-            assert!(now >= was, "{preset:?}: {was} compartments, then {now} at radius {radius}");
-            was = now;
-        }
-    }
-}
-
 /// A larger window is drawn in more pieces, and its rose in more
 /// compartments (the user, 2026-11-20: "The illustration should become
 /// more detailed as the window absolute size becomes larger").
 #[test]
 fn a_larger_window_is_drawn_in_more_detail() {
-    for subject in [Subject::Floral, Subject::Cathedral] {
-        let glass = stained_glass();
-        let counts: Vec<usize> = [14, 30, 50, 80].into_iter().map(|r| paint(subject, &disc(r), &glass, 3).colour.len()).collect();
-        assert!(counts.windows(2).all(|w| w[1] > w[0]), "{subject:?}: {counts:?} pieces");
-    }
+    let glass = stained_glass();
+    let counts: Vec<usize> = [14, 30, 50, 80].into_iter().map(|r| paint(Subject::Cathedral, &disc(r), &glass, 3).colour.len()).collect();
+    assert!(counts.windows(2).all(|w| w[1] > w[0]), "cathedral: {counts:?} pieces");
     let counts: Vec<usize> = [(24, 60), (40, 110), (60, 160)].into_iter().map(|(w, h)| paint(Subject::Grisaille, &lancet(w, h), &stained_glass(), 3).colour.len()).collect();
     assert!(counts.windows(2).all(|w| w[1] > w[0]), "grisaille: {counts:?} pieces");
 }
@@ -206,8 +168,8 @@ fn cells(built: &Built) -> HashSet<[i32; 3]> {
 fn no_two_bricks_of_a_stained_picture_share_a_cell() {
     let arched = Spec { form: Form::Arch(crate::curves::ArchType::Round), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick: 4.0, depth: 3, fill: true, legs: Some(crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: Some(Glass::DEFAULT), ..Spec::default() };
     let window = Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 30.5, stretch: DVec3::new(1.0, 3.0 / 61.0, 41.0 / 61.0), fill: true, glass: Some(Glass::DEFAULT), ..Spec::default() };
-    for subject in [Subject::Floral, Subject::Grisaille, Subject::Cathedral] {
-        for (name, spec) in [("round window", rose_window(20.0)), ("large round window", rose_window(45.0)), ("arched window", arched.clone()), ("window", window.clone())] {
+    for subject in [Subject::Grisaille, Subject::Cathedral] {
+        for (name, spec) in [("round window", round_window(20.0, subject)), ("large round window", round_window(45.0, subject)), ("arched window", arched.clone()), ("window", window.clone())] {
             let glass = Glass { kind: Kind::Stained, subject, ..spec.glass.unwrap() };
             let built = build_with(&Spec { glass: Some(glass), ..spec }, true, crate::par::Threads::ONE).unwrap();
             assert!(!cells(&built).is_empty(), "{subject:?} {name}");
@@ -216,55 +178,10 @@ fn no_two_bricks_of_a_stained_picture_share_a_cell() {
     }
 }
 
-/// A rose is drawn as its own mirror image left to right, stone for stone,
-/// and each ring the same round it, colour for colour, turned by two of
-/// its first ring's compartments; a grisaille is its own mirror image,
-/// lead and colour.
+/// A grisaille is drawn as its own mirror image left to right, lead and
+/// colour.
 #[test]
 fn a_symmetric_picture_is_drawn_symmetrically() {
-    let canvas = disc(60);
-    let r = 60.0;
-    {
-        {
-            let (preset, tracery) = ("paris", "petal");
-            let glass = stained_glass();
-            let picture = paint(Subject::Floral, &canvas, &glass, 3);
-            let lead = picture.lead(1);
-            let (w, h) = (picture.w, picture.h);
-            let stone = |x: usize, y: usize| picture.piece[x + w * y] != OUTSIDE && picture.colour[picture.piece[x + w * y] as usize] == 0;
-            let (mut same, mut all) = (0, 0);
-            for y in 0..h {
-                for x in 0..w {
-                    if picture.piece[x + w * y] != OUTSIDE {
-                        all += 1;
-                        same += (stone(x, y) == stone(w - 1 - x, y)) as usize;
-                    }
-                }
-            }
-            assert!(same * 1000 >= all * 995, "{preset:?} {tracery:?}: stone mirrored at {same} of {all}");
-            // turned about the middle by two compartments of the first ring
-            let first = rose::layout(stained::rose_reach(Outline::Round, canvas.size, 1, 2)).rings[0].spokes;
-            let turn = 2.0 * std::f64::consts::TAU / first as f64;
-            let (mut same, mut all) = (0, 0);
-            for y in 0..h {
-                for x in 0..w {
-                    let i = x + w * y;
-                    if picture.piece[i] == OUTSIDE || lead[i] {
-                        continue;
-                    }
-                    let d = DVec2::new(x as f64 + 0.5 - r, y as f64 + 0.5 - r);
-                    let t = DVec2::from_angle(turn).rotate(d) + DVec2::splat(r);
-                    let (tx, ty) = (t.x.floor() as usize, t.y.floor() as usize);
-                    let j = tx + w * ty;
-                    if tx < w && ty < h && picture.piece[j] != OUTSIDE && !lead[j] {
-                        all += 1;
-                        same += (picture.colour[picture.piece[i] as usize] == picture.colour[picture.piece[j] as usize]) as usize;
-                    }
-                }
-            }
-            assert!(same * 100 >= all * 95, "{preset:?} {tracery:?}: colours the same turned at {same} of {all}");
-        }
-    }
     let canvas = lancet(40, 110);
     let picture = paint(Subject::Grisaille, &canvas, &stained_glass(), 3);
     // (colour by colour, its lead aside: a lead of one cell lies on the low side of each edge, so a mirrored edge has its lead a cell over)
@@ -377,38 +294,10 @@ fn the_rose_is_built_as_before() {
     for ((name, spec), (pinned_name, ..)) in forms.zip(pins) {
         assert!(pinned_name.starts_with(name), "{name} against {pinned_name}");
         let built = build_with(&spec, true, crate::par::Threads::ONE).unwrap();
-        assert_eq!((subject_used(&spec), rose_used(&spec), detail_note(&spec)), (Some(Subject::Rose), None, None), "{pinned_name}");
+        assert_eq!((subject_used(&spec), detail_note(&spec)), (Some(Subject::Rose), None), "{pinned_name}");
         got.push(pin_of(pinned_name, &built));
     }
     check_pins(&got, &pins);
-}
-
-/// The Floral rose is built as it was when the Rose subject was added
-/// back: a large round window (built at commit 9f24cda) and a tall arched
-/// window (built after the stem was made to meet the head,
-/// `stained::tests::a_floral_stem_meets_its_head`), in the 13th century's
-/// colours. Its Chartres and York presets and its Wheel tracery were
-/// dropped (the user, 2026-11-23).
-#[test]
-fn the_floral_roses_are_unchanged_by_the_rose() {
-    let pins = [
-        // (pinned again, 2026-11-24: drawn in the usual shares, as Period, which was 13th century here, was cut)
-        ("large round window", 1838, 0xb95fd1741c547a50, (14111, 16216281657066170261)),
-        // (pinned again, 2026-11-23: the box it was laid in cut its band's outer half; the picture is as it was)
-        // (pinned again, 2026-11-24, in the usual shares: Period was cut)
-        ("tall arched window", 452, 0x70e0068fbaf7942e, (4945, 14102001002146284336)),
-    ];
-    let mut pins = pins.into_iter();
-    {
-        let windows = picture_windows(Subject::Floral, Glass::DEFAULT);
-        for (form, spec) in [&windows[1], &windows[2]] {
-            let (name, count, pinned, shape) = pins.next().unwrap();
-            assert_eq!(name, *form);
-            let built = build_with(spec, true, crate::par::Threads::ONE).unwrap();
-            assert_eq!((built.bricks.len(), bricks_digest(&built), crate::occupied::digest(&built.bricks, &built.shades)), (count, pinned, shape), "{name}");
-        }
-    }
-    assert!(pins.next().is_none());
 }
 
 /// A cathedral picture of `seed` on `canvas`, in the 13th century's colours.
@@ -517,8 +406,8 @@ fn a_cathedral_windows_lead_layer_covers_every_change_of_colour() {
 
 /// A cathedral round window's lead is laid in ramps and wedges in front
 /// of its glass, some stretched along a run of one slope, as well as
-/// cubes; a Floral window's lead is cubes alone, as before, and its
-/// only sloped bricks are its rim's.
+/// cubes; a geometric window's lead is cubes alone, and its only sloped
+/// bricks are its rim's.
 #[test]
 fn a_cathedral_windows_lead_is_laid_in_ramps() {
     let sloped = |subject: Subject| {
@@ -527,7 +416,7 @@ fn a_cathedral_windows_lead_is_laid_in_ramps() {
         (lead.len(), lead.iter().filter(|b| b.ext[0].max(b.ext[2]) > 1).count())
     };
     // (both have the sloped outline of a round window's rim; the cathedral's lead adds its own)
-    let ((ramps, stretched), (rim, rim_stretched)) = (sloped(Subject::Cathedral), sloped(Subject::Floral));
+    let ((ramps, stretched), (rim, rim_stretched)) = (sloped(Subject::Cathedral), sloped(Subject::Geometric));
     assert!(ramps > rim + 100 && stretched > rim_stretched + 10, "{ramps} sloped bricks of lead, {stretched} stretched, against the rim's {rim} and {rim_stretched}");
 }
 

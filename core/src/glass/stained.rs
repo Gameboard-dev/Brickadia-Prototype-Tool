@@ -53,9 +53,8 @@ pub enum Kind {
 /// The save words of the kinds of glass.
 pub const KINDS: [(Kind, &str); 2] = [(Kind::Plain, "plain"), (Kind::Stained, "stained")];
 
-/// What a stained face shows. The subjects are of two families (see
-/// [`Family`]): the abstract, drawn by rule, and the pictorial, pictures
-/// of things (the user, 2026-11-23: "two families, clearly distinct").
+/// What a stained face shows, drawn by rule (a picture of a thing is the
+/// Canvas's: see [`SUBJECTS`]).
 ///
 /// A Figure and a Landscape were drawn as well, and taken out at the user's
 /// request (2026-11-19): the figure was "too simple and doesn't look right

@@ -677,6 +677,7 @@ stones = 6.5,1.5,0.25,99
             stones: Some(pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
             // (a version-2 save has no glass, and a form with none writes no line for it)
             glass: None,
+            canvas: None,
             // (nor a picture or a prompt, but where there is one)
             picture: Default::default(),
             // (nor bricks, but for a Bricks form)

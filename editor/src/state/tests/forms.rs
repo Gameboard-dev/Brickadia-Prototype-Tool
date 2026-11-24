@@ -630,17 +630,16 @@ fn a_brick_of_a_colour_less_than_opaque_is_drawn_seen_through_at_its_step_of_gla
 /// The user, 2026-11-23, dropping a photograph of 3000 by 3000 pixels on
 /// a window: "the loading bar disappeared for a long moment before it
 /// did". A picture file is read behind the window, as a job with its bar
-/// from the drop until the picture is the window's, its size check made
+/// from the drop until the picture is the Canvas's, its size check made
 /// with it, and the window is not held still meanwhile.
 #[test]
 fn a_dropped_picture_is_read_behind_the_window_as_a_job() {
-    use brickloft_core::glass::pixels::Image;
-    use brickloft_core::glass::{Glass, Kind, Subject};
+    use brickloft_core::canvas::pixels::Image;
     let mut state = State::new();
     state.form = Menu::Circle;
     state.preset();
     (state.spec.radius, state.spec.depth, state.spec.fill) = (30.0, 3, true);
-    state.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::DEFAULT });
+    state.set_texture(crate::state::Texture::Canvas);
     state.refresh(|| 0.0);
     // (a picture larger than is kept, so that it takes a moment to read)
     let image = Image { w: 1200, h: 1200, rgb: (0..1200 * 1200).flat_map(|i| [(i % 1200 / 5) as u8, (i / 1200 / 5) as u8, 90]).collect() };
@@ -658,6 +657,6 @@ fn a_dropped_picture_is_read_behind_the_window_as_a_job() {
     let _ = std::fs::remove_file(&path);
     assert!(reading, "no job while the picture was read");
     assert!(state.jobs().iter().all(|j| !j.name.starts_with("Reading")) && state.alert.is_none(), "{:?}", state.alert);
-    let source = state.spec.picture.drawable().expect("the picture is the window's");
-    assert_eq!((source.image.w, state.spec.glass.unwrap().subject), (brickloft_core::glass::pictorial::KEPT, Subject::Image));
+    let source = state.spec.picture.drawable().expect("the picture is the Canvas's");
+    assert_eq!((source.image.w, source.made_from.is_none(), state.spec.canvas.is_some()), (brickloft_core::canvas::picture::KEPT, true, true));
 }

@@ -1,5 +1,5 @@
-//! The contact sheet of stained glass drawn from pictures, with no editor:
-//! each picture made into a window (a round one for a square picture, a
+//! The contact sheet of the Canvas's pictures, with no editor: each
+//! picture laid on a Canvas (a round one for a square picture, a
 //! pointed arch for a tall one) and its bricks seen straight on beside the
 //! picture, with what was measured written under each.
 //!
@@ -23,18 +23,18 @@
 //! long each part took (see `bricks`).
 //!
 //! `--likeness` writes `likeness.png`, each picture made into cells at a
-//! ladder of sizes with each size's likeness (`pictorial::likeness`) under
+//! ladder of sizes with each size's likeness (`picture::likeness`) under
 //! it, and prints the least size across for a ladder of thresholds: the
-//! pictures the threshold `pictorial::FAITHFUL` was chosen from.
+//! pictures the threshold `picture::FAITHFUL` was chosen from.
 //!
 //! The pictures are only read, never written anywhere.
 
 use brickloft_core::curves::ArchType;
 use brickloft_core::glass::front::Front;
-use brickloft_core::glass::pictorial::{self, Source};
-use brickloft_core::glass::pixels::{self, area_mean, encode};
-use brickloft_core::glass::stained::Subject;
-use brickloft_core::glass::{face_box, settle, slants, Glass, Kind};
+use brickloft_core::canvas::picture::{self, Source};
+use brickloft_core::canvas::pixels::{self, area_mean, encode};
+use brickloft_core::canvas::{face_box, slants, Canvas as Settings};
+use brickloft_core::spec::settle_orders as settle;
 use brickloft_core::par::Threads;
 use brickloft_core::spec::{build_with, Built, Form, Legs, Spec};
 use brickloft_core::DVec3;
@@ -121,7 +121,7 @@ impl Canvas {
 }
 
 /// An image as a picture of pixels.
-fn whole(image: &brickloft_core::glass::pixels::Image) -> Canvas {
+fn whole(image: &brickloft_core::canvas::pixels::Image) -> Canvas {
     Canvas { w: image.w, h: image.h, px: (0..image.w * image.h).map(|k| image.at(k % image.w, k / image.w)).collect() }
 }
 
@@ -161,16 +161,16 @@ fn wrapped(text: &str, most: usize) -> Vec<String> {
 /// The window for a picture of aspect `tall` (height over width), about
 /// `across` cells across, at Detail `detail`.
 fn window(tall: f64, across: f64, detail: i32) -> Spec {
-    let glass = Glass { kind: Kind::Stained, subject: Subject::Image, detail, ..Glass::DEFAULT };
+    let canvas = Settings { detail, ..Settings::DEFAULT };
     if tall > 1.25 {
         // a pointed arch: its feet `half` either side, springing so that the whole is `tall` times as high as wide
         let half = across / 2.0;
         let rise = 1.6 * half;
         let spring = (tall * across - rise).max(4.0) + 0.5;
-        Spec { form: Form::Arch(ArchType::Pointed), points: vec![DVec3::new(-half - 0.5, 0.5, spring), DVec3::new(half + 0.5, 0.5, spring)], rise: Some(rise), thick: 3.0, depth: 3, fill: true, legs: Some(Legs { ground: 0.0, ..Legs::default() }), glass: Some(glass), ..Spec::default() }
+        Spec { form: Form::Arch(ArchType::Pointed), points: vec![DVec3::new(-half - 0.5, 0.5, spring), DVec3::new(half + 0.5, 0.5, spring)], rise: Some(rise), thick: 3.0, depth: 3, fill: true, legs: Some(Legs { ground: 0.0, ..Legs::default() }), canvas: Some(canvas), ..Spec::default() }
     } else {
         let r = across / 2.0;
-        Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, r + 0.5)], radius: r, depth: 3, fill: true, plane: 1, glass: Some(glass), ..Spec::default() }
+        Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, r + 0.5)], radius: r, depth: 3, fill: true, plane: 1, canvas: Some(canvas), ..Spec::default() }
     }
 }
 
@@ -182,8 +182,8 @@ fn with_picture(mut spec: Spec, bytes: &[u8]) -> (Spec, Option<String>, Arc<Sour
     let source = Arc::new(brickloft_editor::image_file::source(bytes, face_box(&spec).unwrap(), None, None).unwrap());
     spec.picture.source = Some(source.clone());
     let settled = settle(&mut spec);
-    pictorial::least_across(&source, face_box(&spec).unwrap(), Threads::available());
-    let note = settled.or_else(|| brickloft_core::glass::picture_notice(&spec));
+    picture::least_across(&source, face_box(&spec).unwrap(), Threads::available());
+    let note = settled.or_else(|| brickloft_core::canvas::picture_notice(&spec));
     (spec, note, source)
 }
 
@@ -234,7 +234,7 @@ fn fitted(picture: &Canvas, w: usize, h: usize) -> Canvas {
 /// view `seen` gives (its glass `glass`): each point the mean of the
 /// picture it covers, the points that are not glass left as the view has
 /// them. The glass's box is the face the picture covers, centred (see
-/// `pictorial::place`).
+/// `picture::place`).
 fn source_at(source: &Source, view: &Canvas, glass: &[bool], per: usize) -> Canvas {
     let (mut lo, mut hi) = ([usize::MAX; 2], [0usize; 2]);
     for (k, g) in glass.iter().enumerate() {
@@ -315,7 +315,7 @@ fn ladder(out: &str, pictures: &[String]) {
     let mut sheet = Canvas::new(SIZES.len() * (CELL_TILE + 8) + 300, pictures.len() * (CELL_TILE + LINE + 8));
     for (row, path) in pictures.iter().enumerate() {
         let bytes = std::fs::read(path).unwrap();
-        let image = brickloft_editor::image_file::decode(&bytes).unwrap().shrunk(pictorial::KEPT, Threads::available());
+        let image = brickloft_editor::image_file::decode(&bytes).unwrap().shrunk(picture::KEPT, Threads::available());
         let tall = image.h as f64 / image.w as f64;
         let face = if tall > 1.25 { [100, (100.0 * tall).round() as i32] } else { [100, 100] };
         let source = Source::new(Vec::new(), image, face, face, None);
@@ -323,7 +323,7 @@ fn ladder(out: &str, pictures: &[String]) {
         let mut line = format!("{}: likeness", name_of(path));
         for (k, &across) in SIZES.iter().enumerate() {
             let f = if face[0] <= face[1] { [across, (across as f64 * face[1] as f64 / face[0] as f64).round() as i32] } else { [across, across] };
-            let l = pictorial::likeness(&source, f);
+            let l = picture::likeness(&source, f);
             let _ = write!(line, " {across}:{l:.3}");
             // (the cells, as `likeness` makes them)
             let (iw, ih) = (source.image.w, source.image.h);
@@ -352,7 +352,7 @@ fn ladder(out: &str, pictures: &[String]) {
 /// The least size across at which `source` reaches the likeness `t`, by a
 /// walk up in steps of 5.
 fn least_at(source: &Source, face: [i32; 2], t: f64) -> i32 {
-    (20..=640).step_by(5).find(|&a| pictorial::likeness(source, if face[0] <= face[1] { [a, (a as f64 * face[1] as f64 / face[0] as f64).round() as i32] } else { [a, a] }) >= t).unwrap_or(640)
+    (20..=640).step_by(5).find(|&a| picture::likeness(source, if face[0] <= face[1] { [a, (a as f64 * face[1] as f64 / face[0] as f64).round() as i32] } else { [a, a] }) >= t).unwrap_or(640)
 }
 
 /// A built window's bricks, shades, colours and seams as one number
@@ -381,12 +381,12 @@ fn bricks(file: &str, pictures: &[String]) {
             let source = Arc::new(brickloft_editor::image_file::source(&bytes, face_box(&spec).unwrap(), None, None).unwrap());
             spec.picture.source = Some(source.clone());
             let started = std::time::Instant::now();
-            let needs = pictorial::least_across(&source, face_box(&spec).unwrap(), Threads::available());
+            let needs = picture::least_across(&source, face_box(&spec).unwrap(), Threads::available());
             let check =started.elapsed().as_secs_f64() * 1000.0;
             let mut times = String::new();
             for detail in [20, 16, 12, 4] {
                 let mut spec = spec.clone();
-                spec.glass.as_mut().unwrap().detail = detail;
+                spec.canvas.as_mut().unwrap().detail = detail;
                 let note = settle(&mut spec);
                 let started = std::time::Instant::now();
                 let built = build_with(&spec, false, Threads::available()).unwrap();
@@ -417,7 +417,7 @@ fn load(path: &str) {
     let image = brickloft_editor::image_file::decode(&bytes).unwrap();
     let decoded = ms(t);
     let t = std::time::Instant::now();
-    let kept = image.shrunk(pictorial::KEPT, Threads::available());
+    let kept = image.shrunk(picture::KEPT, Threads::available());
     let shrunk = ms(t);
     let t = std::time::Instant::now();
     let _ = brickloft_editor::image_file::encode_png(&kept).unwrap();
@@ -426,22 +426,22 @@ fn load(path: &str) {
     // (the size check as it was, one likeness after another, for the time before it measured ahead)
     let fresh = Source::new(Vec::new(), kept.clone(), [101, 101], [101, 101], None);
     let t = std::time::Instant::now();
-    let (mut low, mut high) = (pictorial::LEAST, (fresh.image.w.min(fresh.image.h) as i32).max(pictorial::LEAST));
-    if pictorial::likeness(&fresh, [low, low]) >= pictorial::FAITHFUL {
+    let (mut low, mut high) = (picture::LEAST, (fresh.image.w.min(fresh.image.h) as i32).max(picture::LEAST));
+    if picture::likeness(&fresh, [low, low]) >= picture::FAITHFUL {
         high = low;
     }
     while high - low > 1 {
         let mid = (low + high) / 2;
-        if pictorial::likeness(&fresh, [mid, mid]) >= pictorial::FAITHFUL { high = mid } else { low = mid }
+        if picture::likeness(&fresh, [mid, mid]) >= picture::FAITHFUL { high = mid } else { low = mid }
     }
     println!("  size check one step at a time (as before): {high} across in {:.0} ms", ms(t));
     for across in [100.0, 200.0] {
         let t = std::time::Instant::now();
-        let (spec, note, source) = with_picture(window(kept.h as f64 / kept.w as f64, across, Glass::DEFAULT.detail), &bytes);
+        let (spec, note, source) = with_picture(window(kept.h as f64 / kept.w as f64, across, Settings::DEFAULT.detail), &bytes);
         let taken = ms(t);
         let t = std::time::Instant::now();
         let built = build(&spec);
-        println!("  at {across}: the picture taken and its size checked in {taken:.0} ms (needs {} across{}), built in {:.0} ms, {} bricks", pictorial::least_across(&source, face_box(&spec).unwrap(), Threads::available()), if note.is_some() { ", coarser" } else { "" }, ms(t), built.bricks.len());
+        println!("  at {across}: the picture taken and its size checked in {taken:.0} ms (needs {} across{}), built in {:.0} ms, {} bricks", picture::least_across(&source, face_box(&spec).unwrap(), Threads::available()), if note.is_some() { ", coarser" } else { "" }, ms(t), built.bricks.len());
     }
 }
 
@@ -476,11 +476,11 @@ fn main() {
         sheet.label(&name, 4, y0 + TILE + 4);
         // (the picture's tile: the picture as the window at 100 covers it)
         for (k, across) in [100, 200].into_iter().enumerate() {
-            let (spec, note, source) = with_picture(window(tall, across as f64, Glass::DEFAULT.detail), &bytes);
+            let (spec, note, source) = with_picture(window(tall, across as f64, Settings::DEFAULT.detail), &bytes);
             let started = std::time::Instant::now();
             let built = build(&spec);
             let took = started.elapsed().as_secs_f64() * 1000.0;
-            let needs = pictorial::least_across(&source, face_box(&spec).unwrap(), Threads::available());
+            let needs = picture::least_across(&source, face_box(&spec).unwrap(), Threads::available());
             let x = (k + 1) * (TILE + gap);
             let (line, view, truth) = measured(&built, &source);
             if k == 0 {
@@ -512,10 +512,10 @@ fn main() {
     // (a window too small for its picture: the most detailed picture at 40 across, the picture whole, its
     // coarser glass, and the note)
     let y0 = (pictures.len() + 1) * row_h;
-    let small_path = pictures.iter().max_by_key(|p| { let b = std::fs::read(p).unwrap(); let (s, _, src) = with_picture(window(1.0, 100.0, 16), &b); pictorial::least_across(&src, face_box(&s).unwrap(), Threads::available()) }).unwrap();
+    let small_path = pictures.iter().max_by_key(|p| { let b = std::fs::read(p).unwrap(); let (s, _, src) = with_picture(window(1.0, 100.0, 16), &b); picture::least_across(&src, face_box(&s).unwrap(), Threads::available()) }).unwrap();
     let bytes = std::fs::read(small_path).unwrap();
     let tall_small = { let i = brickloft_editor::image_file::decode(&bytes).unwrap(); i.h as f64 / i.w as f64 };
-    let (spec, note, source) = with_picture(window(tall_small, 40.0, Glass::DEFAULT.detail), &bytes);
+    let (spec, note, source) = with_picture(window(tall_small, 40.0, Settings::DEFAULT.detail), &bytes);
     let built = build(&spec);
     let (view, _, _) = seen(&built, 8);
     sheet.put(&fitted(&whole(&source.image), TILE, TILE), 0, y0);
@@ -530,7 +530,7 @@ fn main() {
     // (a curved edge close up, at 200 across: the picture, the window cut on the slant, the same window in cubes
     // alone, 40 cells of it, each cell CLOSE_PER pixels)
     let y0 = (pictures.len() + 2) * row_h;
-    let (spec, _, source) = with_picture(window(tall, 200.0, Glass::DEFAULT.detail), &first);
+    let (spec, _, source) = with_picture(window(tall, 200.0, Settings::DEFAULT.detail), &first);
     let cut = build(&spec);
     let cubes = slants::without(|| build_with(&spec, false, Threads::ONE).unwrap());
     let (cut_view, glass, _) = seen(&cut, CLOSE_PER);

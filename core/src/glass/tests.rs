@@ -528,7 +528,7 @@ fn glass_on_another_form_changes_nothing() {
 #[test]
 fn glass_is_saved_and_read_back() {
     use crate::report::{parse_spec, spec_text};
-    for glass in [Glass::DEFAULT, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, frame: Bars::Poles, floor: true, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Floral, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern: Pattern::Striped, direction: Direction::Across, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Grisaille, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Cathedral, window: Window::Rose, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Cathedral, lower_arches: 15, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Rose, ..Glass::DEFAULT }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, frame: Bars::Blocks, floor: false, ..Glass::DEFAULT }, Glass { corners: 5, floor: true, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, transparency: 9, ..Glass::DEFAULT }, Glass { transparency: 0, ..Glass::DEFAULT }] {
+    for glass in [Glass::DEFAULT, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, frame: Bars::Poles, floor: true, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Grisaille, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern: Pattern::Striped, direction: Direction::Across, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Grisaille, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Cathedral, window: Window::Rose, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Cathedral, lower_arches: 15, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Rose, ..Glass::DEFAULT }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, frame: Bars::Blocks, floor: false, ..Glass::DEFAULT }, Glass { corners: 5, floor: true, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, transparency: 9, ..Glass::DEFAULT }, Glass { transparency: 0, ..Glass::DEFAULT }] {
         let spec = Spec { glass: Some(glass), ..dome(6) };
         let text = spec_text(&spec);
         let frame = if glass.frame == Bars::Poles { "poles" } else { "blocks" };
@@ -537,8 +537,8 @@ fn glass_is_saved_and_read_back() {
         let pattern = PATTERNS.iter().find(|w| w.0 == glass.pattern).unwrap().1;
         let direction = DIRECTIONS.iter().find(|w| w.0 == glass.direction).unwrap().1;
         let window = WINDOWS.iter().find(|w| w.0 == glass.window).unwrap().1;
-        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{},{pattern},{direction},{window},{},{},{}
-", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8, glass.piece, glass.lead, glass.colours, glass.border, glass.seed, glass.lower_arches, glass.transparency, glass.detail)), "{text}");
+        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{},{pattern},{direction},{window},{},{}
+", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8, glass.piece, glass.lead, glass.colours, glass.border, glass.seed, glass.lower_arches, glass.transparency)), "{text}");
         assert_eq!(parse_spec(&text).unwrap().glass, Some(glass));
     }
     // a form with none says nothing of it, so its save is as it was before glass
@@ -821,7 +821,7 @@ fn laid(spec: &Spec) -> Laid {
 /// Every form stained glass is offered on, at a size that takes a picture
 /// where it can, and the subjects to try on each.
 fn offered() -> Vec<(&'static str, Spec, Vec<Subject>)> {
-    let pictures = vec![Subject::Geometric, Subject::Floral];
+    let pictures = vec![Subject::Geometric, Subject::Grisaille];
     vec![
         ("dome", dome(6), vec![Subject::Geometric]),
         ("octagon sphere", ball(8), vec![Subject::Geometric]),
@@ -934,8 +934,12 @@ fn lead_runs_round_every_colour() {
             if touching > 0 {
                 println!("{name}, {subject:?}: {touching} of {faces} faces between two cells of glass are of two colours, each at a stretched ramp");
             }
-            // (a picture in several; coloured pieces in two at the least, as a narrow ring's one band of pieces is, in two colours in turn)
-            let least = if subject == Subject::Geometric { 2 } else { 4 };
+            // (a picture in several, a grisaille in its white and yellow and a touch of colour; coloured pieces in two at the least, as a narrow ring's one band of pieces is, in two colours in turn)
+            let least = match subject {
+                Subject::Geometric => 2,
+                Subject::Grisaille => 3,
+                _ => 4,
+            };
             assert!(colours.len() >= least, "{name}, {subject:?}: only the colours {colours:?}");
         }
     }
@@ -1022,8 +1026,8 @@ fn a_greenhouse_changes_colour_less_round_its_curve_than_along_its_depth() {
 /// drawn, or Any is asked, nothing is said and nothing is changed.
 #[test]
 fn a_picture_where_none_can_be_drawn_falls_back_and_says_why() {
-    let small = stained(Spec { radius: 8.0, ..rose() }, Subject::Floral);
-    for (name, spec, says) in [("small round window", small, "at least 24"), ("dome", stained(dome(6), Subject::Floral), "geodesic"), ("greenhouse", stained(greenhouse(), Subject::Floral), "curve")] {
+    let small = stained(Spec { radius: 8.0, ..rose() }, Subject::Grisaille);
+    for (name, spec, says) in [("small round window", small, "at least 24"), ("dome", stained(dome(6), Subject::Grisaille), "geodesic"), ("greenhouse", stained(greenhouse(), Subject::Grisaille), "curve")] {
         let mut settled = spec.clone();
         let note = settle(&mut settled).unwrap_or_else(|| panic!("{name}: nothing said"));
         assert!(note.contains(says) && note.contains("Geometric"), "{name}: {note}");
@@ -1032,13 +1036,13 @@ fn a_picture_where_none_can_be_drawn_falls_back_and_says_why() {
         assert_eq!(settle(&mut settled.clone()), None, "{name}");
         assert_eq!(subject_used(&settled), Some(Subject::Geometric), "{name}");
     }
-    for (name, spec) in [("round window", stained(rose(), Subject::Floral)), ("arched window", stained(arched(), Subject::Floral)), ("small round window, any", stained(Spec { radius: 8.0, ..rose() }, Subject::Any)), ("plain", Spec { radius: 8.0, ..rose() })] {
+    for (name, spec) in [("round window", stained(rose(), Subject::Grisaille)), ("arched window", stained(arched(), Subject::Grisaille)), ("small round window, any", stained(Spec { radius: 8.0, ..rose() }, Subject::Any)), ("plain", Spec { radius: 8.0, ..rose() })] {
         let mut settled = spec.clone();
         assert_eq!(settle(&mut settled), None, "{name}");
         assert_eq!(settled.glass, spec.glass, "{name}");
     }
     // a round window of radius 12 is just large enough for a picture
-    assert_eq!(subject_used(&stained(Spec { radius: 12.0, ..rose() }, Subject::Floral)), Some(Subject::Floral));
+    assert_eq!(subject_used(&stained(Spec { radius: 12.0, ..rose() }, Subject::Grisaille)), Some(Subject::Grisaille));
     // a spline out of its plane, or a round tube, cannot be glazed
     let mut tilted = spline_band();
     tilted.points[2].y += 3.0;
@@ -1059,8 +1063,8 @@ fn a_short_glass_line_is_plain_glass() {
         let glass = parse_spec(old).unwrap().glass.unwrap();
         assert_eq!((glass.kind, glass.subject, glass.piece, glass.lead, glass.colours, glass.border, glass.seed), (Kind::Plain, Subject::Any, 8, 1, 6, 2, 1), "{old}");
     }
-    let read = parse_spec("glass = 16,16,2,2,6,blocks,0,stained,floral,10,2,5,3,99").unwrap().glass.unwrap();
-    assert_eq!((read.kind, read.subject, read.piece, read.lead, read.colours, read.border, read.seed), (Kind::Stained, Subject::Floral, 10, 2, 5, 3, 99));
+    let read = parse_spec("glass = 16,16,2,2,6,blocks,0,stained,grisaille,10,2,5,3,99").unwrap().glass.unwrap();
+    assert_eq!((read.kind, read.subject, read.piece, read.lead, read.colours, read.border, read.seed), (Kind::Stained, Subject::Grisaille, 10, 2, 5, 3, 99));
     let striped = parse_spec("glass = 16,16,2,2,6,blocks,0,stained,geometric,10,2,5,3,99,striped,across").unwrap().glass.unwrap();
     assert_eq!((striped.subject, striped.pattern, striped.direction), (Subject::Geometric, Pattern::Striped, Direction::Across));
     assert!(parse_spec("glass = 16,16,2,2,6,blocks,0,stained,geometric,10,2,5,3,99,plaid").is_err());
@@ -1080,7 +1084,7 @@ fn a_flat_spline_is_glazed() {
     let window = glazed(spline_window());
     let at = parts(&window);
     assert!(at.iter().filter(|(_, s)| **s == PANE).all(|(c, _)| c[1] == 0), "the outline's pane is off the middle of its depth");
-    assert_eq!(subject_used(&stained(spline_window(), Subject::Floral)), Some(Subject::Floral));
+    assert_eq!(subject_used(&stained(spline_window(), Subject::Grisaille)), Some(Subject::Grisaille));
 }
 
 /// A stained dome is the plain dome's frame and panes with each pane one
@@ -1110,7 +1114,7 @@ fn a_stained_domes_panes_are_each_one_colour() {
 #[test]
 fn no_glass_lies_outside_a_glazed_arch() {
     let kinds = [ArchType::Round, ArchType::Pointed, ArchType::Triangular, ArchType::Elliptical, ArchType::Catenary, ArchType::Conic];
-    let glasses = [Glass::DEFAULT, Glass { kind: Kind::Stained, subject: Subject::Geometric, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Floral, ..Glass::DEFAULT }];
+    let glasses = [Glass::DEFAULT, Glass { kind: Kind::Stained, subject: Subject::Geometric, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Grisaille, ..Glass::DEFAULT }];
     for kind in kinds {
         for (half, rise) in [(20.5, None), (30.5, Some(12.0)), (12.5, Some(30.0))] {
             for thick in [2.0, 4.0, 6.0] {
@@ -1402,7 +1406,7 @@ fn a_filled_arch_without_glass_refuses_columns_and_says_why() {
 #[test]
 fn an_arched_window_is_its_arch_at_any_thickness_and_glass() {
     let stained = |subject| Glass { kind: Kind::Stained, subject, ..Glass::DEFAULT };
-    let glasses = [Glass::DEFAULT, stained(Subject::Geometric), stained(Subject::Cathedral), stained(Subject::Grisaille), stained(Subject::Rose), stained(Subject::Floral)];
+    let glasses = [Glass::DEFAULT, stained(Subject::Geometric), stained(Subject::Cathedral), stained(Subject::Grisaille), stained(Subject::Rose), stained(Subject::Grisaille)];
     let kinds = [(ArchType::Pointed, None), (ArchType::Round, None), (ArchType::Elliptical, Some(18.0)), (ArchType::Triangular, None), (ArchType::Catenary, None), (ArchType::Conic, None)];
     for (kind, rise) in kinds {
         for thick in [2.0, 4.0, 8.0] {

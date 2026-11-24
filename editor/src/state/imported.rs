@@ -95,7 +95,7 @@ impl State {
                 Err(why) => self.alert = Some(("Cannot paste", why)),
             },
             "glb" | "obj" | "ply" => self.drop_mesh(path),
-            // (a picture, for a stained-glass window drawn from one, read behind the window: see `State::drop_picture`)
+            // (a picture, for a Canvas, read behind the window: see `State::drop_picture`)
             "png" | "jpg" | "jpeg" => self.drop_picture(path),
             _ => self.alert = Some(("Cannot open the file", format!("{} is not a prefab (.brz), a mesh (.glb, .obj or .ply) or a picture for stained glass (.png or .jpg)", path.display()))),
         }

@@ -254,10 +254,15 @@ pub(super) fn colour_of(form: Shown, from: Option<usize>, brick: &CellBrick) -> 
 }
 
 /// The alpha a glazed form's panes are coloured in, by its glass's
-/// Transparency (see `brickloft_core::glass::Glass::transparency`); `None`
-/// for a form with no glass.
+/// Transparency (see `brickloft_core::glass::Glass::transparency`), or a
+/// Canvas's picture by the Canvas's (opaque at 0: see
+/// `brickloft_core::canvas::alpha`); `None` for a form with neither. The
+/// Canvas first, as the build lays it in place of any glass.
 pub(super) fn pane_alpha(spec: &Spec) -> Option<u8> {
-    spec.glass.map(|glass| brickloft_core::glass::alpha_clear(glass.transparency))
+    match spec.canvas.filter(|_| brickloft_core::canvas::laid(spec)) {
+        Some(canvas) => Some(brickloft_core::canvas::alpha(canvas.transparency)),
+        None => spec.glass.map(|glass| brickloft_core::glass::alpha_clear(glass.transparency)),
+    }
 }
 
 /// `colour`, for a brick of part `shade` of a form whose panes are in

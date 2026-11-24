@@ -1,13 +1,13 @@
 //! The client of the picture generator: a small service on this computer
 //! (in WSL2, see docs/generator.md and the `generator/` folder) that draws
-//! a stained-glass picture from a prompt with a local text-to-image model,
-//! for stained glass's Generated subject (`brickloft_core::glass::pictorial`).
+//! a picture from a prompt with a local text-to-image model, for a Canvas
+//! (`brickloft_core::canvas::picture`).
 //!
 //! Nothing leaves the computer: the editor speaks only to `127.0.0.1` on
 //! [`PORT`], never to another address, and never starts the service (the
 //! player starts it, docs/generator.md); it asks whether the service is
-//! there only when the player asks for a picture or opens the Generated
-//! subject, never by polling. Every answer is read by allowlist: only the
+//! there only when the player asks for a picture or opens a Canvas's
+//! controls, never by polling. Every answer is read by allowlist: only the
 //! keys named here, each of its type, strings short and printable, sizes
 //! held; the service's words are never shown, only the editor's own
 //! sentence for each error code (dev-standards: "Answers from a local
@@ -42,17 +42,17 @@ pub const SIDE: u32 = 1024;
 /// model's size, below which it draws poorly.
 pub const LEAST_SIDE: u32 = 512;
 
-/// Pixels a cell of a window asks of a generated picture: 6, so that a
-/// window of 120 cells (its span about 170 with the margin) asks for the
+/// Pixels a cell of a Canvas asks of a generated picture: 6, so that a
+/// Canvas of 120 cells (its span about 170 with the margin) asks for the
 /// model's full size, and the converter, reading half cells, has three
 /// pixels each.
 pub const PER_CELL: f64 = 6.0;
 /// How often a running job is asked how far it has got.
 const POLL: Duration = Duration::from_millis(500);
 /// What a player can do while no generator is installed: there is none
-/// yet (it will be a Rust service in a later round), and a window takes a
+/// yet (it will be a Rust service in a later round), and a Canvas takes a
 /// picture from a file meanwhile.
-pub const MEANWHILE: &str = "No picture generator is installed yet: it will come as a Rust service in a later version. Meanwhile, give the window a picture by dropping or pasting a PNG or JPG file on it.";
+pub const MEANWHILE: &str = "No picture generator is installed yet: it will come as a Rust service in a later version. Meanwhile, give the Canvas a picture by dropping or pasting a PNG or JPG file on the editor.";
 
 /// The file the service's token is kept in on this computer: written by
 /// the service's start script (it is the computer's, not the form's, so it
@@ -90,7 +90,7 @@ impl Link {
         let place = token_file().map(|p| p.display().to_string()).unwrap_or_else(|_| "the editor's folder".into());
         match self {
             Link::Unchecked => "The generator has not been asked for yet.".into(),
-            Link::Absent => format!("No generator is running on this computer, so no picture can be generated: the window stays as it is. {MEANWHILE}"),
+            Link::Absent => format!("No generator is running on this computer, so no picture can be generated: the Canvas stays as it is. {MEANWHILE}"),
             Link::NeedsToken => format!("A generator refused this editor: its token is not in {place}, so no picture can be generated. {MEANWHILE}"),
             Link::Stranger => format!("Something other than the generator is answering on port {PORT}, so no picture can be generated. {MEANWHILE}"),
             Link::NotReady => format!("A generator is running but its model is not downloaded, so it cannot draw. {MEANWHILE}"),
@@ -107,7 +107,7 @@ pub enum Purpose {
     New,
     /// the picture extended past its margin, in its own style
     Extend,
-    /// a simpler picture for a window shrunk well below its size
+    /// a simpler picture for a Canvas shrunk well below its size
     Simpler,
 }
 
@@ -118,13 +118,13 @@ pub struct Ask {
     /// what the player typed
     pub prompt: String,
     pub seed: u32,
-    /// the window's face, in cells, the picture is for
+    /// the Canvas's face, in cells, the picture is for
     pub design: [i32; 2],
-    /// the picture's span in those cells: the window's face, or for Extend the
-    /// window's new shape holding the old picture whole
+    /// the picture's span in those cells: the face, or for Extend the face's
+    /// new shape holding the old picture whole
     pub span: [i32; 2],
-    /// the window's outline, which the picture is asked to fill
-    pub shape: brickloft_core::glass::pictorial::Shape,
+    /// the face's outline, which the picture is asked to fill
+    pub shape: brickloft_core::canvas::picture::Shape,
     /// for Extend: the picture as it is (PNG) and its span
     pub from: Option<(Vec<u8>, [i32; 2])>,
 }
@@ -147,10 +147,10 @@ impl Ask {
     fn body(&self) -> Value {
         let [width, height] = self.pixels();
         let across = self.design[0].min(self.design[1]);
-        let mut body = json!({ "prompt": brickloft_core::glass::pictorial::full_prompt(&self.prompt, across, self.shape), "seed": self.seed, "width": width, "height": height });
+        let mut body = json!({ "prompt": brickloft_core::canvas::picture::full_prompt(&self.prompt, across, self.shape), "seed": self.seed, "width": width, "height": height });
         if let Some((png, span)) = &self.from {
             // (the old picture sits in the middle of the new, at the same scale: its share of each side)
-            body["image"] = Value::String(brickloft_core::glass::pictorial::base64(png));
+            body["image"] = Value::String(brickloft_core::canvas::picture::base64(png));
             body["keep"] = json!([span[0] as f64 / self.span[0] as f64, span[1] as f64 / self.span[1] as f64]);
         }
         body
@@ -289,8 +289,8 @@ pub fn failure(code: &str) -> String {
         "busy" => "The generator is busy with another picture. Wait for it to finish, then press Generate again.".into(),
         "models_missing" => format!("The generator's model is not downloaded, so it cannot draw. {MEANWHILE}"),
         "not_enough_memory" => "The graphics card has too little free memory for the picture. Close the game or other programs using the card, then press Generate again.".into(),
-        "prompt_empty" => "Type what the window should show, then press Generate.".into(),
-        "prompt_too_long" => format!("The prompt is too long: make it under {} characters.", brickloft_core::glass::pictorial::MOST_PROMPT),
+        "prompt_empty" => "Type what the Canvas should show, then press Generate.".into(),
+        "prompt_too_long" => format!("The prompt is too long: make it under {} characters.", brickloft_core::canvas::picture::MOST_PROMPT),
         "unauthorised" => Link::NeedsToken.sentence(),
         _ => "The generator could not draw the picture. Press Generate to try again; if it fails again, the generator's window says why.".into(),
     }
@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn a_picture_is_asked_for_at_the_windows_proportions_in_sixteens() {
         // (a small window asks for a small picture, a large one for the model's full size)
-        let small = Ask { purpose: Purpose::New, prompt: "a peacock".into(), seed: 3, design: [40, 60], span: [56, 84], shape: brickloft_core::glass::pictorial::Shape::Arched, from: None };
+        let small = Ask { purpose: Purpose::New, prompt: "a peacock".into(), seed: 3, design: [40, 60], span: [56, 84], shape: brickloft_core::canvas::picture::Shape::Arched, from: None };
         assert_eq!(small.pixels(), [336, 512]);
         let ask = Ask { design: [100, 150], span: [140, 210], ..small };
         assert_eq!(ask.pixels(), [688, 1024]);

@@ -6713,7 +6713,7 @@ What the map holds depends on the face.
 
 | The face | The map |
 |---|---|
-| a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's outline, a box's face | the Floral picture, a rose window, or for Any the rose or coloured pieces as the seed chooses |
+| a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's outline, a box's face | a picture drawn by rule (Cathedral, Grisaille or Rose), or for Any the cathedral rose or coloured pieces as the seed chooses |
 | a smaller flat face, or Geometric asked | coloured pieces: a box's square quarries; a grid of quarries in a round or arched window, a ring or an outline, coloured as their own mirror image |
 | a band: a greenhouse's roof, a spline's | stripes along the curve (ribs a piece apart along the depth, lead across the curve only at the feet) or across it (purlins a piece apart round the curve, ribs only at the two ends); or random pieces three times as long round the curve as along the depth, so that the colour changes mostly along the straight depth |
 | a sphere or a dome | the plain geodesic panes, each one colour |
@@ -6781,37 +6781,12 @@ glass but would be coloured", 2026-11-19).
 **The pictures** (rebuilt on 2026-11-20 from the written research,
 brickloft-notes/windows-research/report.md). A picture is drawn in four
 steps, each in its own file of `core/src/glass/`: its parts by rule
-(`rose.rs` or `grisaille.rs`), their colours (`palette.rs`), its cut into
+(`cathedral.rs`, `grisaille.rs`, or `stained.rs` for the Rose), their colours (`palette.rs`), its cut into
 pieces (`cut.rs`), and its lead (`stained::Picture::lead`).
 
-*Floral* is a rose window laid out as one of three measured roses
-(`rose::Preset`): Paris north, rings at 0.12, 0.25, 0.50 and 0.83 of the
-radius with 8, 16, 32 and 32 spokes; Chartres north, 0.2, 0.55 and 0.9
-with 12, 12 and 24; York, 0.13 and 0.53 with 12 and 24 (report 4.4 and
-5.2a). Each ring keeps at most 2 pi r / 6 spokes, r its inner radius, so
-that a compartment keeps one piece and its lead; where it has no room its
-spokes are halved, keeping the doubling outward, and where half has no
-room either, or the ring is under 6 cells deep, it is joined to the ring
-beside it ("drop a ring rather than squeezing the spokes"). So a rose
-has more rings and spokes as the window grows, all of them from a radius
-of 64 (Paris), 60 (Chartres) or 88 (York); a smaller one is said in a
-note (`glass::detail_note`), which is not a fallback, since the preset
-chosen is built as far as the window has room. The rings are chosen at
-the radius the window's size says (`stained::rose_reach`), not the one
-its cells give, so the note and the build agree. The stone, rings and
-spokes 2 cells wide (or the lead's width), is frame. Inside it: a centre
-roundel with a band, a boss and a rosette once it has room; in each
-compartment a ground, two colours in turn round the ring, and a
-medallion where it has room, with a core in a large one. **Tracery**
-says how the outer ring ends: **Petal**, each compartment in a foil
-touching both spokes and the rim (radius sin(phi) / (1 + sin(phi)) of the
-rim's, report 1.4), its spokes stopping where the foils touch them, and
-the spandrel between two foils glazed with a jewel where there is room;
-or **Wheel**, spokes to the rim. A rose is drawn as its own mirror image
-left to right, and every compartment of a ring is cut from one cartoon:
-each cell is folded into the right half of the first compartment of its
-ring, and the cut is made there and repeated. In a tall window the rose
-is at the head, over a stem and leaves on a ground.
+A *Floral* rose, laid out as one of three measured roses, was removed on
+2026-11-23 with the Pictorial family, when pictures of things moved to
+the Canvas (see "The Canvas: a face drawn from a picture" below).
 
 *Grisaille* is white glass in upright lozenge quarries, each one piece,
 with two stems winding up the window as each other's mirror image (round
@@ -6851,8 +6826,9 @@ or arched window. On a box, each face draws its own picture from a seed
 of its own, so the box shows six and not one six times; a face too small
 for a picture has quarries.
 
-A picture from a file or from the generator is drawn by its own method,
-cell by cell, as "A window drawn from a picture" below describes.
+A picture from a file or from the generator is the Canvas's, drawn by its
+own method, cell by cell, as "The Canvas: a face drawn from a picture"
+below describes.
 
 **Fallbacks.** A picture asked for where none can be drawn is not drawn
 as something else silently. `glass::settle` runs before the form is
@@ -6872,29 +6848,51 @@ whole box, at most nine passes; plain glass's two are joined exactly as
 before, and its bricks are pinned unchanged
 (`plain_glass_is_unchanged`).
 
-#### A window drawn from a picture
+#### The Canvas: a face drawn from a picture
 
-A window whose Subject is **From image** or **Generated** is made from a
+A Canvas ([core/src/canvas.rs](../core/src/canvas.rs)) is a Texture of
+its own that lays a picture on a form's flat faces: a box's sides, a
+filled arch, a circle or a spline's filled outline, never a sphere. It
+was stained glass's Pictorial family until 2026-11-23, when the user
+moved it ("It is an image to bricks converter, so it belongs in a
+different place"). It is laid by the layout of glass above
+(`canvas::glazed`): the form is glazed as stained glass with a frame a
+microbrick wide and no border, and its face is drawn from the picture in
+place of a stained map. That layout already finds every flat face these
+forms have, holds the face 3 deep and cuts a picture's ramps into its
+slices, and joins each colour's cells into the fewest bricks, so a second
+layout for plain bricks would be the same code again. With no picture
+yet the face is one off-white colour (`canvas::BLANK`).
+
+**Transparency.** The Canvas's Transparency, 0 to 10, is not read by the
+build: the bricks are the same at every value (the core test
+`transparency_changes_no_brick_and_zero_is_opaque`). It sets the alpha
+the face's bricks are drawn and written in (`canvas::alpha`): 255 at 0,
+so that they are plain bricks of the picture's colours, and the game's
+step of glass from 1 to 10 (`glass::alpha_clear`). A change of it
+colours the bricks in hand and builds nothing.
+
+**The method.** The picture is a
 bitmap, and the method treats the bitmap as what it already is: a grid of
-small squares of colour. The window's face is a grid of cells, a cell a
+small squares of colour. The face is a grid of cells, a cell a
 microbrick, so the conversion lays one grid over the other and gives each
 cell the colour of the part of the picture it covers. Three rounds of
 tracing lead lines through the picture came before this method, and their
 lines stayed jagged and lost shapes; the user's direction on 2026-11-23
 was to take the bitmap as the most faithful drawing there is and to merge
 only what is alike. The code is in
-[core/src/glass/pixels.rs](../core/src/glass/pixels.rs),
-[core/src/glass/slants.rs](../core/src/glass/slants.rs) and
-[core/src/glass/pictorial.rs](../core/src/glass/pictorial.rs).
+[core/src/canvas/pixels.rs](../core/src/canvas/pixels.rs),
+[core/src/canvas/slants.rs](../core/src/canvas/slants.rs) and
+[core/src/canvas/picture.rs](../core/src/canvas/picture.rs).
 
 **Placing the picture.** The picture covers the face from its middle,
-keeping its proportions, so it fills the window and whatever reaches past
-the window's proportions is cut off at two sides (`pictorial::place`).
+keeping its proportions, so it fills the face and whatever reaches past
+the face's proportions is cut off at two sides (`picture::place`).
 Nothing in the picture is looked for or cut out of it: a photograph of a
-window that shows the wall round it builds the wall as glass. The
-generator is asked for the glass alone, flat and seen from in front, in
-the window's own shape ([generator.md](generator.md)), and that is where
-a clean picture comes from.
+window that shows the wall round it builds the wall too. The generator is
+asked for the subject alone, flat and seen from in front, in the face's
+own shape ([generator.md](generator.md)), and that is where a clean
+picture comes from.
 
 **A cell's colour.** Each cell takes the mean of the pixels it covers,
 each pixel weighted by how much of it the cell covers, and the mean is
@@ -6903,8 +6901,8 @@ bytes (`pixels::area_mean`). The difference shows on an edge: a cell
 half black and half white is the grey of half the light, byte 188,
 where the mean of the bytes, 128, is much darker than the two look from
 a few steps away. A picture is kept at most 640 pixels along its longer
-side (`pictorial::KEPT`), shrunk once when it is read, in linear light
-too, so a window 200 across has about three pixels a cell and one over
+side (`picture::KEPT`), shrunk once when it is read, in linear light
+too, so a face 200 across has about three pixels a cell and one over
 640 across repeats pixels.
 
 **Pieces.** Neighbouring cells whose colours are close are joined into one
@@ -6939,7 +6937,7 @@ step like a staircase. A run of cells `n` by 1 or 1 by `n` (`n` up to 8)
 is cut corner to corner instead, one colour each side of the cut, as two
 stretched ramps: the first side in the glass's slice, the second in the
 slice in front of it, so that seen from either face the two triangles
-meet along the cut (`slants::slants`, laid by `forms::Tinted::cut`). A
+meet along the cut (`slants::slants`, laid by `glass::forms::Tinted::cut`). A
 run is cut only where the picture shows the cut. Each cell of the run is
 sampled 5 by 5 on the picture, and a run passes when both sides are each
 one colour (their samples on the whole within 0.035 of it), the two
@@ -6949,21 +6947,21 @@ the samples the cubes are wrong on, and the cut does not cross the
 picture's edge. The last rule stops a saw of teeth along a curve, where
 each short cut alone passes the others. Runs are taken best first, no
 two sharing a cell; a slope no run fits keeps its staircase of cubes.
-On the eight test pictures, 4 to 20 per cent of a window's cells are cut.
+On the eight test pictures, 4 to 20 per cent of a face's cells are cut.
 
-**A window smaller than its picture needs.** A picture with fine lines
+**A face smaller than its picture needs.** A picture with fine lines
 needs more cells than a bold one to keep its shapes. The likeness of a
 face's cells to the picture is measured by structural similarity (SSIM,
 Wang and others, 2004), the mean over every 8 by 8 window of how alike
 two pictures are in mean, contrast and structure, which falls when edges
-step and small shapes vanish (`pictorial::likeness`). The least size
-across whose likeness reaches 0.45 (`pictorial::FAITHFUL`, chosen by
+step and small shapes vanish (`picture::likeness`). The least size
+across whose likeness reaches 0.45 (`picture::FAITHFUL`, chosen by
 looking at the eight test pictures at a ladder of sizes) is found by
 halving between 20 and the size at which a cell is a pixel
-(`pictorial::least_across`). A smaller window is built all the same, at
+(`picture::least_across`). A smaller face is built all the same, at
 its own coarser resolution, with the same method; the panel and MCP then
 say from what size it keeps all its shapes and which Radius gives that
-(`glass::picture_notice`). The size is kept for each picture and
+(`canvas::picture_notice`). The size is kept for each picture and
 proportion, so moving Detail never measures it again, and it is found on
 a thread of its own, so it never holds up a build.
 
@@ -6974,10 +6972,10 @@ each sample lies on) is worked out once per length and corner rather
 than at every place, and a run stops growing at the first cell with no
 edge in it. The runs found are put in one order before any is chosen, so
 the bricks are the same on any number of threads; `picture_sheet --bricks`
-fingerprints every brick of 64 windows and showed none changed. The
+fingerprints every brick of 64 faces and showed none changed. The
 halving of the size check measures the next three steps' sizes at once
 on the cores and walks through them as one step at a time would. A
-window 100 across now builds in about 0.06 to 0.2 s and one 200 across
+face 100 across now builds in about 0.06 to 0.2 s and one 200 across
 in 0.2 to 0.7 s on a 16-thread desktop, against 0.4 to 2.7 s and 1 to
 3.6 s before (brickloft-notes/pixel84).
 

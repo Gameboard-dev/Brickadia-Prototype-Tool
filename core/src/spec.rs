@@ -31,7 +31,8 @@ pub use legs::{no_columns, refused as legs_refused, takes_columns, tube_parts, L
 /// where the form is too thin for the one asked, and say why (see
 /// `pillar::settle` and `legs::settle`), or a stained
 /// form's picture where none can be drawn, or a spline's glass where it
-/// cannot be glazed (`glass::settle`); `None` where nothing changed.
+/// cannot be glazed (`glass::settle`), or a Canvas where its form has no
+/// flat face (`canvas::settle`); `None` where nothing changed.
 /// What the editor and MCP call before a form is built, so that a setting
 /// never shows an order its bricks are not.
 pub fn settle_orders(spec: &mut Spec) -> Option<String> {
@@ -44,6 +45,8 @@ pub fn settle_orders(spec: &mut Spec) -> Option<String> {
     }
     // (glass, on any form that takes it: a picture where none can be drawn, a spline that cannot be glazed; see `glass::settle`)
     .or_else(|| crate::glass::settle(spec))
+    // (a Canvas on a ring, a band, a round tube or a hedge: see `canvas::settle`)
+    .or_else(|| crate::canvas::settle(spec))
 }
 
 // Why a form could not be built, as an enum that automatic brick size can

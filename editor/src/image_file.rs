@@ -1,16 +1,16 @@
-//! Pictures read from and written as files, for stained glass drawn from
-//! a picture (`brickloft_core::glass::pictorial`): a PNG or JPG file the
+//! Pictures read from and written as files, for a Canvas's picture
+//! (`brickloft_core::canvas::picture`): a PNG or JPG file the
 //! player gives, a generated picture the generator sends, and the PNG a
 //! picture is saved as inside a save.
 //!
 //! The core reads no image format (it has no dependencies but `glam`), so
 //! the editor decodes a picture into pixels and gives the core both.
 
-use brickloft_core::glass::pixels::Image;
-use brickloft_core::glass::pictorial::{Source, KEPT};
+use brickloft_core::canvas::picture::{Source, KEPT};
+use brickloft_core::canvas::pixels::Image;
 
 /// The largest picture file read, in bytes: a photograph of 3000 by 3000
-/// pixels is 12 MB as a PNG; past 64 MB it is not a picture of a window.
+/// pixels is 12 MB as a PNG; past 64 MB it is not a picture for a Canvas.
 pub const MOST_FILE: u64 = 64 << 20;
 
 /// The most pixels a decoded picture may have: 8000 by 8000. A file that
@@ -101,13 +101,13 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// A picture for a window of `design` cells (its face, across and up),
+/// A picture for a Canvas of `design` cells (its face, across and up),
 /// from a file's or the generator's bytes: decoded, shrunk to [`KEPT`]
-/// along its longer side, kept as a PNG of that, and laid over the window
-/// as `span` says (a generated picture's; a file's covers the window, see
+/// along its longer side, kept as a PNG of that, and laid over the face
+/// as `span` says (a generated picture's; a file's covers the face, see
 /// [`Source::covering`]). Nothing is cut out of a file's picture (the user,
 /// 2026-11-23: "Ignore the crop. I don't think it can be done reliably"):
-/// it is taken as the glass alone, and covers the window from its middle.
+/// it is taken as what the face shows alone, and covers it from its middle.
 pub fn source(bytes: &[u8], design: [i32; 2], span: Option<[i32; 2]>, made_from: Option<(String, u32)>) -> Result<Source, String> {
     let image = decode(bytes)?.shrunk(KEPT, brickloft_core::par::Threads::available());
     let png = encode_png(&image)?;
@@ -117,7 +117,7 @@ pub fn source(bytes: &[u8], design: [i32; 2], span: Option<[i32; 2]>, made_from:
 
 /// A form's picture as read from a save: its pixels read from its PNG.
 /// A picture whose PNG cannot be read is left without pixels, and the
-/// window is then coloured pieces with the panel saying so.
+/// Canvas is then blank.
 pub fn attach(spec: &mut brickloft_core::spec::Spec) {
     let Some(source) = spec.picture.source.as_ref().filter(|s| !s.drawable() && !s.png.is_empty()) else { return };
     if let Ok(image) = decode(&source.png) {

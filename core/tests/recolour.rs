@@ -36,7 +36,7 @@ fn listed(b: &Built) -> Vec<([i32; 3], [i32; 3], u8, String, u8)> {
 
 #[test]
 fn a_change_of_colour_alone_recolours_the_bricks_as_a_build_would_colour_them() {
-    let subjects = [(Subject::Geometric, Pattern::Random), (Subject::Geometric, Pattern::Striped), (Subject::Floral, Pattern::Random), (Subject::Grisaille, Pattern::Random), (Subject::Rose, Pattern::Random), (Subject::Cathedral, Pattern::Random)];
+    let subjects = [(Subject::Geometric, Pattern::Random), (Subject::Geometric, Pattern::Striped),(Subject::Grisaille, Pattern::Random), (Subject::Rose, Pattern::Random), (Subject::Cathedral, Pattern::Random)];
     for (name, base) in forms() {
         for (subject, pattern) in subjects {
             let at = |colours: i32| Spec { glass: Some(Glass { kind: Kind::Stained, subject, pattern, colours, ..Glass::DEFAULT }), ..base.clone() };

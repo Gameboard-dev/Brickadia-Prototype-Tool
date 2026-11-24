@@ -1,62 +1,65 @@
 # The picture generator
 
-A stained-glass window whose Subject is **Generated (from prompt)** is
-drawn from a picture that a text-to-image model makes from a few words,
-such as "a peacock with its tail spread". The model runs in a small
-service on your own computer, and the editor asks it for a picture over
-the computer's loopback address, `127.0.0.1`, port 7879. Nothing leaves
-the computer, and the editor never starts the service: you start it, and
-the editor asks whether it is there only when you open the Generated
-subject or press **Generate**.
+A Canvas (see [features.md](features.md#canvas)) can be drawn from a
+picture that a text-to-image model makes from a few words, such as "a
+peacock with its tail spread". The model runs in a small service on your
+own computer, and the editor asks it for a picture over the computer's
+loopback address, `127.0.0.1`, port 7879. Nothing leaves the computer,
+and the editor never starts the service: you start it, and the editor
+asks whether it is there only when you open a Canvas's controls or press
+**Generate**.
 
 The service itself is not built yet. It is planned as a Rust program in a
-later round of work. Until then the panel says so, and a window takes a
-picture from a PNG or JPG file dropped or pasted on it (Subject **From
-image**), which is turned into glass by the same method. This page sets
-out what the editor asks of the service, so that the service can be
-written against it.
+later round of work. Until then the panel says so, and a Canvas takes a
+picture from a PNG or JPG file dropped or pasted on the editor, which is
+turned into bricks by the same method. This page sets out what the
+editor asks of the service, so that the service can be written against
+it.
 
 ## What the picture must be
 
-The converter turns each pixel of the picture into glass as it is
-([algorithm.md](algorithm.md), section 7.14, "A window drawn from a
-picture"). It looks for nothing in the picture and cuts nothing out, so
-the picture must already be the window's glass, and nothing else. Five
-things follow, and the editor puts them round every prompt, in one place
-in the code (`full_prompt` in
-[core/src/glass/pictorial.rs](../core/src/glass/pictorial.rs)):
+The converter turns each pixel of the picture into bricks as it is
+([algorithm.md](algorithm.md), section 7.14, "The Canvas: a face drawn
+from a picture"). It looks for nothing in the picture and cuts nothing
+out, so the picture must already be what the face shows, and nothing
+else. A Canvas is any bricks, opaque or glass, so the editor asks for a
+flat picture; a stained-glass look is for the prompt's own words. It
+asked for a stained-glass panel with lead lines while the converter was
+part of stained glass. Five things follow, and the editor puts them
+round every prompt, in one place in the code (`full_prompt` in
+[core/src/canvas/picture.rs](../core/src/canvas/picture.rs)):
 
 - **Flat and seen from directly in front.** A photograph of a cathedral
   window taken from below and at an angle is squeezed, and its colours
   are the light falling on it rather than the glass. The user found that
   such pictures "translate incorrectly into microbricks since the sample
   image is deformed and its colours affected wrongly by the lighting".
-- **The glass fills the canvas edge to edge, in the window's shape.** A
-  wall, a frame or a room round the glass would be built as glass, since
-  nothing is cut away. The prompt names the shape: "a round window", "an
-  arched window" or "a rectangular window".
-- **Even, bright light from behind.** Each piece then shows its own
-  colour, and no part of the window is in shadow.
-- **Clear contrast between pieces, with distinct dark lead lines.** The
-  cells keep a dark line as dark cells, so the lead comes from the
-  picture itself.
-- **The subject in the middle,** since the picture covers the window from
-  its middle and a window of other proportions loses its sides.
+- **The picture fills the canvas edge to edge, in the face's shape.** A
+  wall, a frame or a room round the subject would be built too, since
+  nothing is cut away. The prompt names the shape: "a circle", "an arch"
+  or "a rectangle".
+- **Even light.** Each part then shows its own colour, and no part of
+  the face is in shadow.
+- **Flat areas of clear colour, with strong contrast and distinct dark
+  outlines.** The cells keep a dark line as dark cells, so the outlines
+  come from the picture itself, and flat areas join into large bricks.
+- **The subject in the middle,** since the picture covers the face from
+  its middle and a face of other proportions loses its sides.
 
-The amount of detail asked for follows the window's size: a window under
-60 microbricks across asks for "a bold simple design of a few large pieces
-of glass", one up to 140 for medium detail, and a larger one for "a
-detailed design of many pieces of glass". A small window has few cells
-across a shape, and fine detail would merge in it.
+The amount of detail asked for follows the face's size: a face under 60
+microbricks across asks for "a bold simple design of a few large
+shapes", one up to 140 for medium detail, and a larger one for "a
+detailed design of many shapes". A small face has few cells across a
+shape, and fine detail would merge in it.
 
-The whole text sent for "a peacock with its tail spread" on a round window
-100 across is:
+The whole text sent for "a peacock with its tail spread" on a circle 100
+across is:
 
 ```text
-flat stained glass panel of a peacock with its tail spread, seen from directly in front, not from below or at an angle; a design of medium detail, clear shapes in pieces of glass of several sizes; the glass fills and fits the whole canvas edge to edge in the shape of a round window, no wall, frame or background around it; the subject in the centre; even, bright light from behind; clear colour contrast between neighbouring pieces, with distinct dark lead lines between them
+flat picture of a peacock with its tail spread, seen from directly in front, not from below or at an angle; a design of medium detail, clear shapes of several sizes; the picture fills and fits the whole canvas edge to edge in the shape of a circle, no wall, frame or background around it; the subject in the centre; even light; flat areas of clear colour with strong contrast between neighbouring shapes and distinct dark outlines
 ```
 
-The test `the_prompt_asks_for_a_flat_front_view_filling_the_window_lit_evenly_with_clear_lead`
+The test `the_prompt_asks_for_a_flat_front_view_filling_the_face_lit_evenly_with_clear_outlines`
 checks that every one of these parts is in the text.
 
 ## The request
@@ -72,15 +75,15 @@ asked for with a JSON body:
 |---|---|
 | `prompt` | the full text above: your words inside the guidance |
 | `seed` | the panel's Seed, so the same seed gives the same picture again |
-| `width`, `height` | the picture's size in pixels: the window's own proportions, 6 pixels a microbrick along the longer side, from 512 to 1024, each side a multiple of 16 |
+| `width`, `height` | the picture's size in pixels: the face's own proportions, 6 pixels a microbrick along the longer side, from 512 to 1024, each side a multiple of 16 |
 | `image`, `keep` | only when a picture is to be extended: the old picture as a PNG in base64, and the share of each side of the new picture it fills, in the middle |
 
-The window's shape comes in twice: in the words of the prompt, and in the
-width and height, which are the window's own proportions. A window
+The face's shape comes in twice: in the words of the prompt, and in the
+width and height, which are the face's own proportions. A Canvas
 reshaped so far that covering it would crop over a fifth of its picture
 asks for the picture extended to the new shape, and one shrunk below
 three fifths of the size its picture was made for asks for a simpler
-picture. Each is asked only once the window has kept its size for a
+picture. Each is asked only once the Canvas has kept its size for a
 moment, so a drag of its dots does not ask at every step.
 
 The service's answers are read by an allowlist: only the keys named in

@@ -10,7 +10,7 @@
 //! ramps/rectangles." So there is no tracing, no palette and no lead of
 //! its own here:
 //!
-//! 1. **Cells.** The picture covers the face, centred (`pictorial::place`),
+//! 1. **Cells.** The picture covers the face, centred (`picture::place`),
 //!    and each cell takes the mean colour of the pixels it covers, each
 //!    pixel weighted by how much of it the cell covers ([`cells`]). The mean
 //!    is taken in linear light, as light adds, and not of the sRGB bytes: a
