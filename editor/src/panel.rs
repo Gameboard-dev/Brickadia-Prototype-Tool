@@ -634,6 +634,14 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 eprintln!("brickloft editor: the tooltip switch holds until the program closes but was not kept for next time: {e}. Check that the folder can be written to.");
             }
         }
+        // Drawing nothing while the window is not the one in use (see
+        // `rest`), kept on this computer as the tooltip switch is. Not in a
+        // browser page, which the browser holds back in a tab not shown.
+        if cfg!(not(target_arch = "wasm32")) && helped(ui, help("rest_in_background"), |ui| ui.checkbox(&mut state.rest_in_background, "Rest in the background")).changed() {
+            if let Err(e) = crate::settings::remember("rest_in_background", if state.rest_in_background { "on" } else { "off" }) {
+                eprintln!("brickloft editor: \"Rest in the background\" holds until the program closes but was not kept for next time: {e}. Check that the folder can be written to.");
+            }
+        }
         // which renderer draws the view, and why (see `render::choose`)
         if !state.renderer_line.is_empty() {
             ui.label(egui::RichText::new(state.renderer_line.as_str()).weak());

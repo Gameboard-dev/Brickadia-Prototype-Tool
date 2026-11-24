@@ -1355,6 +1355,28 @@ impl Renderer for Vulkan {
         self.frame += 1;
     }
 
+    /// A frame resting in the background: what it recorded sent (a click's
+    /// pick sends its own; a timing's stamps do not), and every frame sent
+    /// waited for, before it is counted. Counted, so that the runs let go
+    /// while resting (a landscape's waves of plants give tiles again) are
+    /// given out again two frames on, as `begin` frees them; waited for,
+    /// since `begin` frees them on the word of the frame two back, which a
+    /// rested frame never sent. The card is idle by then, so the wait is
+    /// nothing, at fifteen frames a second.
+    fn rest(&mut self) {
+        self.send(false);
+        for slot in 0..self.slots.len() {
+            if self.slots[slot].pending {
+                unsafe {
+                    let _ = self.gpu.device.wait_for_fences(&[self.slots[slot].fence], true, u64::MAX);
+                    let _ = self.gpu.device.reset_fences(&[self.slots[slot].fence]);
+                }
+                self.slots[slot].pending = false;
+            }
+        }
+        self.frame += 1;
+    }
+
     fn clock(&mut self) -> &mut dyn crate::timing::CardClock {
         self
     }

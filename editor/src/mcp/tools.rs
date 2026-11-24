@@ -341,7 +341,8 @@ pub(super) fn workspace(state: &State) -> Value {
         listed[0][name] = json!(note(state));
     }
     // (a setting of this computer and not of any form: see `State::most_cells`)
-    let mut told = json!({ "forms": listed, "most_cells_in_one_form": state.most_cells, "most_plant_bricks": state.most_plant_bricks.0 });
+    // (and whether frames rest in the background, and how many have: see `rest`)
+    let mut told = json!({ "forms": listed, "most_cells_in_one_form": state.most_cells, "most_plant_bricks": state.most_plant_bricks.0, "rest_in_background": state.rest_in_background, "frames_rested": state.frames_rested });
     let left = building.iter().filter(|b| **b).count();
     if left > 0 {
         told["forms_still_building"] = json!(left);

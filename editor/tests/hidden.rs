@@ -141,8 +141,14 @@ fn a_hidden_editor_answers_on_the_port_it_prints_draws_at_its_size_and_quits() {
 }
 /// A hidden editor of the usual size, on the port it prints, and that port.
 fn started() -> (Running, u16) {
+    started_with(&[])
+}
+
+/// The same, with `more` words after the usual ones.
+fn started_with(more: &[&str]) -> (Running, u16) {
     let started = Command::new(env!("CARGO_BIN_EXE_brickloft"))
         .args(["--claude", "--hidden", "--port", "0"])
+        .args(more)
         .args(renderer())
         .env_remove("BRICKLOFT_MCP_PORT")
         .stdout(Stdio::piped())
@@ -300,6 +306,61 @@ fn middle(port: u16) -> [f64; 3] {
         }
     }
     sum
+}
+
+/// The workspace as `get_workspace` gives it.
+fn workspace(port: u16) -> serde_json::Value {
+    serde_json::from_str(&call(port, "get_workspace", serde_json::json!({}))).unwrap()
+}
+
+/// **Rest in the background**, asked for at launch: a hidden editor, which
+/// has no window in front, rests, drawing no frame, and still answers
+/// Claude promptly, takes in a form built behind the window, and draws
+/// the picture asked of it. Without `--rest-in-background` a hidden editor
+/// never rests, whatever this computer keeps, so agents' editors draw as
+/// they always have (see `rest`).
+#[test]
+fn a_hidden_editor_asked_to_rest_draws_nothing_but_answers_takes_in_builds_and_gives_pictures() {
+    let (_editor, port) = started_with(&["--rest-in-background"]);
+    let first = workspace(port);
+    assert_eq!(first["rest_in_background"], true, "{first}");
+    std::thread::sleep(Duration::from_millis(600));
+    // (a call is answered at the next frame, fifteen a second while resting: well within a second)
+    let asked = Instant::now();
+    let rested = workspace(port)["frames_rested"].as_u64().unwrap();
+    assert!(asked.elapsed() < Duration::from_secs(1), "a call took {:?} to answer while resting", asked.elapsed());
+    // (about nine in 600 ms at fifteen a second; at least a few, and far fewer than the 36 drawn at sixty)
+    let since = rested - first["frames_rested"].as_u64().unwrap();
+    assert!((3..=30).contains(&since), "{since} frames rested in 600 ms");
+    // a sphere large enough to be built behind the window (`state::SLOW_BUILD_MS`), taken in while resting
+    let before = first["forms"][0]["bricks"].as_u64().unwrap();
+    call(port, "update_form", serde_json::json!({"index": 0, "settings": {"form": "sphere", "radius": 120, "fill": true}}));
+    let asked = Instant::now();
+    let built = loop {
+        let now = workspace(port);
+        if now["forms"][0]["still_building"] == false && now["forms"][0]["settings"]["form"] == "sphere" {
+            break now;
+        }
+        assert!(asked.elapsed() < Duration::from_secs(120), "the sphere was not taken in while resting: {now}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let bricks = built["forms"][0]["bricks"].as_u64().unwrap();
+    assert!(bricks > 0 && bricks != before, "{before} bricks before, {bricks} after");
+    // a picture asked for is drawn, resting or not, and is not blank
+    let (pixels, _, _) = picture(port, true);
+    let mut colours = pixels.clone();
+    colours.sort_unstable();
+    colours.dedup();
+    assert!(colours.len() > 50, "the picture taken while resting is close to blank: {} colours", colours.len());
+    // and it goes on resting after
+    let later = workspace(port)["frames_rested"].as_u64().unwrap();
+    assert!(later > rested, "no frame rested after the build and the picture ({rested}, then {later})");
+
+    // without the launch word, a hidden editor draws every frame
+    let (_drawing, port) = started();
+    std::thread::sleep(Duration::from_millis(600));
+    let never = workspace(port);
+    assert_eq!((never["rest_in_background"].as_bool(), never["frames_rested"].as_u64()), (Some(false), Some(0)), "{never}");
 }
 
 /// Two hundred forms, the most a workspace holds, each of one brick of its

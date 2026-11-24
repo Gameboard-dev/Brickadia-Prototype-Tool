@@ -43,6 +43,23 @@ closes. The browser page keeps the same choice in the page's own storage.
 **Most cells in one form** is kept the same way, as `most_cells = 32000000`
 (see [Fit and brick count](#fit-and-brick-count)).
 
+**Rest in the background**, under **Tooltips**, stops the editor drawing
+while its window is not the one in use: another window has the focus, or
+it is minimised. It is off unless you tick it, and kept on this computer
+as `rest_in_background = on`. While it rests, the graphics card draws
+nothing: no view, no panel and no shadows. Everything else goes on,
+fifteen times a second instead of at the screen's rate. Claude's calls
+are answered, forms built behind the window and a landscape's plants
+arrive, progress bars advance, and copies, saves and reports are written.
+A GIF being recorded is still drawn at its full rate, and a screenshot or
+a picture Claude asks for is drawn when it is asked for. When the window
+is back in front it draws at once. `--rest-in-background` at launch turns
+it on for that run ([development.md](development.md)). A hidden editor
+rests only when given that word, never because of the value kept. The
+browser page has no such setting, because the browser already stops
+drawing a tab that is not shown. [performance.md](performance.md#resting-in-the-background)
+has what it saves.
+
 Every drop-down list is in alphabetical order, with **Random** and
 **None** first where a list has them. Lists of sizes and counts (a
 recording's size and rate, a maze's **Cells double**, a chandelier's arms, a bed's pillows) keep the order of their sizes or
