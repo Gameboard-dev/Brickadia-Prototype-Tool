@@ -771,12 +771,13 @@ fn cancelling_a_randomize_while_its_plants_are_built_stops_them_and_keeps_what_i
     let jobs = state.jobs();
     assert_eq!(jobs.len(), 1);
     assert_eq!((jobs[0].name.clone(), jobs[0].cancel), (format!("Building the plants (1 of {})", made.plants.len()), Some(Cancel::Plants)));
-    // (part way: some plants built and given their bricks, some still waiting)
-    let began = std::time::Instant::now();
-    while state.owed() == made.plants.len() && began.elapsed().as_secs() < 120 {
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        state.build_owed();
-    }
+    // (part way: the first plant to be built given its bricks, as a wave gives them, and the rest still being built. Taken as it comes and
+    // not by waiting for a wave: a wave is held until `WAVE_MS` after the first or until the last plant, and once this lawn's plants came
+    // to be built in under that, they all came in one wave, and nothing was ever part way (terrain95).)
+    let owed = state.owed.as_mut().expect("no plants being built");
+    let (asked, result) = owed.next(std::time::Duration::from_secs(120)).expect("no plant was built in two minutes");
+    let asked = asked.clone();
+    State::settle_owed(&mut state.others, &mut state.apart, &asked, result);
     assert!(state.owed() > 0 && state.owed() < made.plants.len(), "{} of {} still owed: not part way", state.owed(), made.plants.len());
     let pulls = state.spec.pulls.clone();
     state.cancel(Cancel::Plants).unwrap();

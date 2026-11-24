@@ -84,8 +84,13 @@ const WERE: [(&str, usize, usize, u64); 21] = [
     // A landscape of blades until 2026-11-22, when the ground became plates
     // under tufts of grass, one style (the user): the blades' microbrick soil
     // is gone, so this is another shape on purpose, taken then.
-    ("landscape tufts", 659, 16705, 4399199039920271980),
-    ("landscape plates", 248, 16141, 16771107444131335773),
+    // Taken anew on 2026-11-24 (terrain95), for terrain88's "no roughness
+    // under the lawn's water" (`calm` in `Ground::after`), which smooths the
+    // pond's bed: with it taken out these are the shapes they were (16705
+    // and 16141 cells). The pond's bed is another shape on purpose; the rest
+    // is as it was.
+    ("landscape tufts", 591, 14105, 3910226537625407884),
+    ("landscape plates", 269, 13663, 14839737536014148544),
     ("maze", 1361, 229620, 5267922475844494373),
     ("pyramid 240", 29, 1793370, 16807877322513774436),
     // Re-pinned when the reach of a sloped piece was lifted from 80 to the
