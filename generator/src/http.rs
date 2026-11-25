@@ -7,7 +7,7 @@
 //! |---|---|
 //! | `GET /v1/health` | 200: the service, its device and what is missing |
 //! | `POST /v1/pictures` | 202 `{"job": ID}`; 400 for a bad request, 409 `busy`, 503 `models_missing` or `unsupported` |
-//! | `GET /v1/jobs/ID` | 200: the job's state, stage, count and ETA; 404 for an unknown job |
+//! | `GET /v1/jobs/ID` | 200: the job's state, stage, count and ETA, where the weights are and what memory is short; 404 for an unknown job |
 //! | `POST /v1/jobs/ID/cancel` | 202 |
 //! | `GET /v1/jobs/ID/picture` | 200 `image/png`; 409 until it is done |
 //! | `POST /v1/quit` | 202, and the service stops |
@@ -196,11 +196,14 @@ fn health<B: Backend>(service: &Service<B>) -> Answer {
     let inst = &service.installer;
     let packs: Vec<Value> = inst.manifest.packs.iter().map(|p| json!({ "name": p.name, "installed": p.present(&inst.folder), "download": p.download(), "disk": p.disk() })).collect();
     let busy = service.jobs.as_ref().is_some_and(|j| j.busy()) || inst.running();
+    // (from the times measured in the layout the model is in, once there are any)
+    let side_mp = (c.most_side() as f64).powi(2) / 1e6;
+    let seconds = service.jobs.as_ref().map_or(service.seconds, |j| j.seconds(side_mp));
     let mut v = json!({
         "service": SERVICE, "protocol": PROTOCOL, "version": env!("CARGO_PKG_VERSION"),
         "state": if busy { "busy" } else { "idle" },
         "device": c.code(), "why": c.why().code(), "most_side": c.most_side(),
-        "seconds": (service.seconds * 10.0).round() / 10.0,
+        "seconds": (seconds * 10.0).round() / 10.0,
         "missing": service.missing,
         "packs": packs, "offer": inst.offer,
         "ram": service.ram, "disk_free": crate::probe::disk_free(&inst.folder),
@@ -211,7 +214,21 @@ fn health<B: Backend>(service: &Service<B>) -> Answer {
     if let Some(file) = &service.refused {
         v["refused"] = json!(file);
     }
+    if let Some(j) = &service.jobs {
+        layout(&mut v, j.backend());
+    }
     json_answer(200, v)
+}
+
+/// Where the model's weights are, and what memory is short if any
+/// (`layout::Short::code`), for the editor's note of why pictures are slower.
+fn layout<B: Backend>(v: &mut Value, b: &B) {
+    if !b.layout().is_empty() {
+        v["layout"] = json!(b.layout());
+    }
+    if let Some(short) = b.short() {
+        v["short"] = json!(short);
+    }
 }
 
 /// Start an Install of the packs the body names.
@@ -257,10 +274,11 @@ fn installing<B: Backend>(service: &Service<B>) -> Answer {
 fn job<B: Backend>(service: &Service<B>, id: &str) -> Answer {
     let Some(jobs) = &service.jobs else { return error(404, "not_found") };
     jobs.with(id, |job, left| {
-        let mut v = json!({ "state": job.state.name(), "stage": job.stage.name(), "done": job.done, "of": job.of, "eta": (left * 10.0).round() / 10.0, "attempt": job.attempt });
+        let mut v = json!({ "state": job.state.name(), "stage": job.stage.name(), "done": job.done, "of": job.of, "eta": (left * 10.0).round() / 10.0, "attempt": job.attempt, "warm": job.warm() });
         if let State::Failed(code) = job.state {
             v["error"] = json!({ "code": code });
         }
+        layout(&mut v, jobs.backend());
         json_answer(200, v)
     })
     .unwrap_or_else(|| error(404, "not_found"))

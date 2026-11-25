@@ -2,7 +2,7 @@
 //! NVIDIA card has the memory and the CUDA files are installed, else
 //! Vulkan where any graphics card has it, else the processor at 512
 //! pixels where the computer has the memory, else none (docs/generator.md,
-//! "Hardware and fallbacks"). The editor says each case to the player in
+//! "Hardware"). The editor says each case to the player in
 //! its own words, from the codes here ([`Choice::code`], [`Why::code`]).
 
 /// The least graphics memory, in bytes, for the generator to draw on a
@@ -166,6 +166,22 @@ pub fn offer(facts: &Facts) -> Vec<&'static str> {
 
 /// The computer's memory in bytes, or 0 if it cannot be read.
 pub fn ram() -> u64 {
+    memory().0
+}
+
+/// The computer's memory free for the model now, bytes: the smaller of
+/// the physical memory free and the commit charge left, as
+/// stable-diffusion.cpp counts both on Windows before it allocates
+/// (its docs/dgl.md, "Memory budgets"); `u64::MAX` if it cannot be read.
+pub fn ram_available() -> u64 {
+    match memory() {
+        (0, _) => u64::MAX,
+        (_, free) => free,
+    }
+}
+
+/// The memory in all, and free now, in bytes; (0, 0) if unknown.
+fn memory() -> (u64, u64) {
     #[cfg(windows)]
     {
         #[repr(C)]
@@ -187,14 +203,16 @@ pub fn ram() -> u64 {
         let mut s = MemoryStatusEx { length: std::mem::size_of::<MemoryStatusEx>() as u32, load: 0, total_phys: 0, avail_phys: 0, total_page: 0, avail_page: 0, total_virtual: 0, avail_virtual: 0, avail_extended_virtual: 0 };
         // SAFETY: a structure of the documented layout with its length set
         if unsafe { GlobalMemoryStatusEx(&mut s) } != 0 {
-            return s.total_phys;
+            return (s.total_phys, s.avail_phys.min(s.avail_page));
         }
-        0
+        (0, 0)
     }
     #[cfg(not(windows))]
     {
-        // (Linux: the first line of /proc/meminfo, "MemTotal: N kB")
-        std::fs::read_to_string("/proc/meminfo").ok().and_then(|t| t.lines().next()?.split_whitespace().nth(1)?.parse::<u64>().ok()).map_or(0, |kb| kb * 1024)
+        // (Linux: /proc/meminfo's "MemTotal: N kB" and "MemAvailable: N kB")
+        let text = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+        let field = |name: &str| text.lines().find(|l| l.starts_with(name)).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()).map_or(0, |kb| kb * 1024);
+        (field("MemTotal:"), field("MemAvailable:"))
     }
 }
 

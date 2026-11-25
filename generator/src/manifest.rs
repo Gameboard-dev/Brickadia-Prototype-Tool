@@ -305,6 +305,70 @@ fn cancel_local(next: &AtomicU64, len: usize) {
     next.store(len as u64, Ordering::Relaxed);
 }
 
+/// The record of the files found to match, in the generator's folder: a
+/// line each of the SHA-256 they matched, their size, their modification
+/// time and their path. The model's 9.9 GB took about 4 s to hash on the
+/// 5800X3D, and the files do not change between pictures, so a file is
+/// hashed again only when its size or modification time, or the hash the
+/// built-in list wants, differs from its line (docs/generator.md,
+/// "Security and verification"). The DLLs are not skipped so: they are
+/// code, and are hashed in full each time the generator starts.
+pub const RECORD: &str = "checked.txt";
+
+/// A file's size and modification time in nanoseconds, as the record keeps them.
+pub fn stamp(path: &Path) -> Option<(u64, u128)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos()))
+}
+
+/// The record's lines: path, then the hash, size and time it was kept with.
+fn recorded(folder: &Path) -> std::collections::HashMap<String, ([u8; 32], u64, u128)> {
+    let text = std::fs::read_to_string(folder.join(RECORD)).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            match w.as_slice() {
+                [sha, size, time, path] => Some((path.to_string(), (unhex(sha)?, size.parse().ok()?, time.parse().ok()?))),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// The entries that must be hashed before use: each whose size or time on
+/// disk, or the hash the list wants, is not the record's; with the stamp
+/// each had before it is hashed (taken first, so that a file changed while
+/// it is read is hashed again next time).
+pub fn unchecked<'a>(folder: &Path, entries: &[&'a Entry]) -> Vec<(&'a Entry, Option<(u64, u128)>)> {
+    let record = recorded(folder);
+    entries
+        .iter()
+        .map(|e| (*e, stamp(&e.at(folder))))
+        .filter(|(e, now)| match (record.get(&e.path), now) {
+            (Some((sha, size, time)), Some((s, t))) => *sha != e.sha256 || (*size, *time) != (*s, *t),
+            _ => true,
+        })
+        .collect()
+}
+
+/// Add `matched` (entries found to match, each with the stamp it had
+/// before it was hashed) to the record, written whole to a new file and
+/// renamed over the old.
+pub fn remember(folder: &Path, matched: &[(&Entry, Option<(u64, u128)>)]) -> std::io::Result<()> {
+    let mut record = recorded(folder);
+    for (e, stamp) in matched {
+        match stamp {
+            Some((size, time)) => record.insert(e.path.clone(), (e.sha256, *size, *time)),
+            None => record.remove(&e.path),
+        };
+    }
+    let mut lines: Vec<String> = record.iter().map(|(p, (sha, size, time))| format!("{} {size} {time} {p}", hex(sha))).collect();
+    lines.sort();
+    let tmp = folder.join(format!("{RECORD}.part"));
+    std::fs::write(&tmp, lines.join("\n") + "\n")?;
+    std::fs::rename(&tmp, folder.join(RECORD))
+}
+
 /// Check a runtime folder: every listed file of `pack` under it, and no DLL
 /// there that the list does not name.
 pub fn check_runtime(folder: &Path, pack: &Pack, counted: &AtomicU64) -> Result<(), Refused> {

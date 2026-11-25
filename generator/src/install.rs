@@ -238,6 +238,14 @@ fn write_checked(mut r: impl Read, dest: &Path, size: u64, sha: &[u8; 32], st: &
 /// Install `packs` under `folder` from `fetch`, reporting on `st`.
 pub fn run(folder: &Path, packs: &[&Pack], fetch: &dyn Fetch, st: &Installing) -> Result<(), Failure> {
     let outcome = install(folder, packs, fetch, st);
+    if outcome.is_ok() {
+        // (every file was just checked or written through its check: kept in the record, so that the generator does
+        // not hash the model's 9.9 GB again when it first loads it; see `manifest::RECORD`)
+        let all: Vec<(&Entry, Option<(u64, u128)>)> = packs.iter().flat_map(|p| p.files()).map(|e| (e, manifest::stamp(&e.at(folder)))).collect();
+        if let Err(e) = manifest::remember(folder, &all) {
+            crate::engine::log::line("warning", &format!("install: could not write {}: {e}; the model's files will be hashed again before it is loaded", manifest::RECORD));
+        }
+    }
     st.set(match outcome {
         Ok(()) => State::Done,
         Err(f) => State::Failed(f),

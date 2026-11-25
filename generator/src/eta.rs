@@ -64,18 +64,28 @@ pub enum Kind {
 pub const CHECK_RATE: f64 = 1.5e9;
 
 impl Times {
-    /// The estimate before anything was measured on this computer. CUDA is
-    /// ERNIE-Image-Turbo's on the RTX 4060 Ti in the bake-off
-    /// (brickloft-notes/gen99/bakeoff/timings.csv: 13 to 18 s before the
-    /// first step of a fresh load and 3 to 6 s after, each with a first
-    /// step of about 3 s; 2.1 to 2.3 s a later step at 1024 by 1024; 1.3
-    /// to 2 s to decode), rounded up; Vulkan twice that; the processor an
-    /// estimate for the 5800X3D (docs/generator.md, "Hardware").
-    pub fn prior(kind: Kind) -> Times {
-        let cuda = Times { first: 22.0, before: 8.0, step_per_mp: 2.2, decode_per_mp: 1.8 };
+    /// The estimate before anything was measured on this computer, for a
+    /// device and a layout (`layout::Layout::code`). CUDA is
+    /// ERNIE-Image-Turbo's on the RTX 4060 Ti with its weights in memory
+    /// (brickloft-notes/gen118/layouts.md: about 1 s before the steps once
+    /// the model is set up, 0.8 s a step at 608 and 2.1 s at 1024, 0.4 s and
+    /// 1.3 s to decode; the first picture after the generator starts 27 s
+    /// to its first step's end at 608, as the weights are read from disk:
+    /// brickloft-notes/gen118/real-run), rounded up; with the
+    /// text encoder read from disk a second more before the steps; with
+    /// every weight read from disk about 10 s a step at 608 (gen114). Vulkan
+    /// twice CUDA; the processor an estimate for the 5800X3D
+    /// (docs/generator.md, "Hardware").
+    pub fn prior(kind: Kind, layout: &str) -> Times {
+        let memory = Times { first: 28.0, before: 2.5, step_per_mp: 2.1, decode_per_mp: 1.3 };
+        let cuda = match layout {
+            "lean" => Times { first: 30.0, before: 3.5, ..memory },
+            "disk" => Times { first: 40.0, before: 12.0, step_per_mp: 27.0, decode_per_mp: 2.0 },
+            _ => memory,
+        };
         match kind {
             Kind::Cuda => cuda,
-            Kind::Vulkan => Times { first: 30.0, before: 12.0, step_per_mp: 2.0 * cuda.step_per_mp, decode_per_mp: 2.0 * cuda.decode_per_mp },
+            Kind::Vulkan => Times { first: 1.5 * cuda.first, before: 2.0 * cuda.before, step_per_mp: 2.0 * cuda.step_per_mp, decode_per_mp: 2.0 * cuda.decode_per_mp },
             Kind::Cpu => Times { first: 150.0, before: 120.0, step_per_mp: 400.0, decode_per_mp: 60.0 },
         }
     }

@@ -147,11 +147,23 @@ fn main() {
     // (weights kept in memory and moved to the card a segment at a time, with a gigabyte of the card's free memory
     // at start held back: the release's own advice for a model near the card's size, docs/guides/performance.md.
     // Without it, a 1024 picture failed whenever other programs held more of the card, as the desktop does.)
-    options.string("params_backend", "cpu").unwrap();
-    options.string("max_vram", &std::env::var("BAKEOFF_MAX_VRAM").unwrap_or("-2".into())).unwrap();
+    // (BAKEOFF_CTX replaces these with its own `key=value` pairs, `;` between, to time other layouts: gen118's
+    // measurements of where the weights live, brickloft-notes/gen118/layouts.csv)
+    match std::env::var("BAKEOFF_CTX") {
+        Ok(pairs) => {
+            for (k, v) in pairs.split(';').filter_map(|p| p.split_once('=')) {
+                options.string(k, v).unwrap_or_else(|e| panic!("{e}"));
+            }
+        }
+        Err(_) => {
+            options.string("params_backend", "cpu").unwrap();
+            options.string("max_vram", &std::env::var("BAKEOFF_MAX_VRAM").unwrap_or("-2".into())).unwrap();
+        }
+    }
     if let Some(b) = &backend {
         options.string("backend", b).unwrap();
     }
+    let tiling = std::env::var("BAKEOFF_TILING").is_ok();
     let model = Model::new(&api, &options).unwrap_or_else(|e| panic!("{e}"));
     // SAFETY: the callback keeps no data
     unsafe { model.on_progress(Some(on_progress), std::ptr::null_mut()) };
@@ -174,6 +186,9 @@ fn main() {
             image.int("seed", SEED).unwrap();
             image.int("sample.steps", 8).unwrap();
             image.float("sample.guidance.txt_cfg", 1.0).unwrap();
+            if tiling {
+                image.bool("vae_tiling.enabled", true).unwrap();
+            }
             peak.store(0, Ordering::Relaxed);
             // (what other programs, and this one between pictures, hold just before: the peak less this is the picture's own)
             let before_mib = nvml.as_ref().and_then(|n| n.used(0)).unwrap_or(0) >> 20;
