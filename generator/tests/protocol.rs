@@ -4,23 +4,30 @@
 
 use brickloft_generator::device::{Choice, Why};
 use brickloft_generator::eta::{Stage, Times};
-use brickloft_generator::http::{self, Service};
+use brickloft_generator::http::{self, Installer, Service};
+use brickloft_generator::install::Fetch;
 use brickloft_generator::jobs::{Backend, Drawn, Event, Failure, Jobs, Request};
+use brickloft_generator::manifest::{hex, Manifest};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
 /// A model that draws a flat picture of the seed's grey in `steps` steps,
-/// each `step` long, reporting as the real one does; or fails with `fail`.
+/// each `step` long, reporting as the real one does (its files checked on
+/// the first picture); or fails with `fail`'s failure its first `fail`'s
+/// count of tries.
 struct StandIn {
     step: Duration,
     cancelled: AtomicBool,
-    fail: Option<Failure>,
+    fail: Option<(Failure, u32)>,
+    failed: AtomicU32,
+    loaded: AtomicBool,
     seen: Mutex<Vec<Request>>,
 }
 
@@ -28,11 +35,18 @@ impl Backend for StandIn {
     fn draw(&self, r: &Request, report: &mut dyn FnMut(Event)) -> Result<Drawn, Failure> {
         self.cancelled.store(false, Ordering::Relaxed);
         self.seen.lock().unwrap().push(r.clone());
+        if !self.loaded.load(Ordering::Relaxed) {
+            for k in 0..=4 {
+                report(Event { stage: Stage::Check, done: k * 1000, of: 4000 });
+            }
+        }
         report(Event { stage: Stage::Load, done: 0, of: 2 });
         report(Event { stage: Stage::Load, done: 2, of: 2 });
         report(Event { stage: Stage::Encode, done: 0, of: 1 });
-        if let Some(f) = self.fail {
-            return Err(f);
+        if let Some((f, times)) = self.fail {
+            if self.failed.fetch_add(1, Ordering::Relaxed) < times {
+                return Err(f);
+            }
         }
         for k in 0..=8 {
             if self.cancelled.load(Ordering::Relaxed) {
@@ -44,12 +58,37 @@ impl Backend for StandIn {
             }
         }
         report(Event { stage: Stage::Decode, done: 0, of: 1 });
+        self.loaded.store(true, Ordering::Relaxed);
         Ok(Drawn { width: r.width, height: r.height, rgb: vec![(r.seed % 256) as u8; (r.width * r.height * 3) as usize] })
     }
 
     fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
     }
+
+    fn loaded(&self) -> bool {
+        self.loaded.load(Ordering::Relaxed)
+    }
+}
+
+/// Serves the bytes it holds for each URL, as a server would.
+struct Server(Vec<(String, Vec<u8>)>);
+
+impl Fetch for Server {
+    fn open(&self, url: &str) -> Result<Box<dyn Read + Send>, String> {
+        let body = self.0.iter().find(|(u, _)| u == url).map(|(_, b)| b.clone()).ok_or("404")?;
+        // (slowly enough that the Install is seen running)
+        std::thread::sleep(Duration::from_millis(100));
+        Ok(Box::new(std::io::Cursor::new(body)))
+    }
+}
+
+const WEIGHTS: &[u8] = b"the model's weights";
+
+/// A built-in list of one pack, `model`, of one file served by [`Server`].
+fn manifest() -> Manifest {
+    let sha = hex(&Sha256::digest(WEIGHTS).into());
+    Manifest::parse(&format!("pack model\nget https://example.invalid/w.gguf {n} {sha}\nfile models/w.gguf {n} {sha}\n", n = WEIGHTS.len())).unwrap()
 }
 
 struct Running {
@@ -57,13 +96,15 @@ struct Running {
     service: Arc<Service<StandIn>>,
 }
 
-fn start(step_ms: u64, fail: Option<Failure>, choice: Choice) -> Running {
+fn start(step_ms: u64, fail: Option<(Failure, u32)>, choice: Choice) -> Running {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
-    let backend = StandIn { step: Duration::from_millis(step_ms), cancelled: AtomicBool::new(false), fail, seen: Mutex::new(Vec::new()) };
-    let times = Times { before: 1.0, step_per_mp: 0.5, decode_per_mp: 0.1 };
+    let backend = StandIn { step: Duration::from_millis(step_ms), cancelled: AtomicBool::new(false), fail, failed: AtomicU32::new(0), loaded: AtomicBool::new(false), seen: Mutex::new(Vec::new()) };
+    let times = Times { first: 2.0, before: 1.0, step_per_mp: 0.5, decode_per_mp: 0.1 };
     let jobs = Jobs::new(backend, times, 8, Box::new(|_| {}));
-    let service = Arc::new(Service { jobs: Some(jobs), token: TOKEN.into(), port, choice, missing: Vec::new(), quit: AtomicBool::new(false) });
+    let folder = std::env::temp_dir().join(format!("brickloft-generator-protocol-{}", brickloft_generator::token::hex(4)));
+    let installer = Installer { folder, manifest: manifest(), fetch: Arc::new(Server(vec![("https://example.invalid/w.gguf".into(), WEIGHTS.to_vec())])), offer: vec!["model"], current: Mutex::new(None) };
+    let service = Arc::new(Service { jobs: Some(jobs), token: TOKEN.into(), port, choice, missing: Vec::new(), refused: None, ram: 32 << 30, seconds: 25.0, installer, quit: AtomicBool::new(false) });
     let s = service.clone();
     std::thread::spawn(move || http::run(s, listener, Arc::new(AtomicBool::new(false))));
     Running { port, service }
@@ -131,7 +172,9 @@ fn the_service_answers_only_the_editor_on_its_own_port_with_its_token() {
     let p = r.port;
     let (status, health) = editor(p, "GET", "/v1/health", None);
     assert_eq!(status, 200);
-    assert_eq!((health["service"].as_str(), health["protocol"].as_u64()), (Some("brickloft-generator"), Some(1)));
+    assert_eq!((health["service"].as_str(), health["protocol"].as_u64()), (Some("brickloft-generator"), Some(2)));
+    assert_eq!(health["packs"], json!([{ "name": "model", "installed": false, "download": WEIGHTS.len(), "disk": WEIGHTS.len() }]));
+    assert_eq!((health["offer"].clone(), health["seconds"].as_f64()), (json!(["model"]), Some(25.0)));
     assert_eq!((health["device"].as_str(), health["most_side"].as_u64()), (Some("cuda"), Some(1024)));
     assert_eq!(health["gpu"]["name"].as_str(), Some("NVIDIA GeForce RTX 4060 Ti"));
     assert_eq!(health["missing"], json!([]));
@@ -188,7 +231,8 @@ fn a_cancelled_job_stops_at_its_next_step_and_has_no_picture() {
 
 #[test]
 fn a_failed_job_says_its_code_and_bad_requests_are_refused_with_theirs() {
-    let r = start(1, Some(Failure::NotEnoughMemory), Choice::Cuda("card".into()));
+    // (it fails on the try and the one retry)
+    let r = start(1, Some((Failure::NotEnoughMemory, 2)), Choice::Cuda("card".into()));
     let (_, made) = editor(r.port, "POST", "/v1/pictures", Some(&picture("a peacock", 1, 512, 512)));
     let seen = until_done(r.port, made["job"].as_str().unwrap(), Duration::from_secs(5));
     assert_eq!((seen.last().unwrap()["state"].as_str(), seen.last().unwrap()["error"]["code"].as_str()), (Some("failed"), Some("not_enough_memory")));
@@ -241,6 +285,61 @@ fn base64(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+#[test]
+fn a_picture_that_fails_once_is_tried_again_and_drawn_but_a_refused_file_is_not_tried_again() {
+    let r = start(1, Some((Failure::ModelFailed, 1)), Choice::Cuda("card".into()));
+    let (_, made) = editor(r.port, "POST", "/v1/pictures", Some(&picture("a peacock", 5, 512, 512)));
+    let seen = until_done(r.port, made["job"].as_str().unwrap(), Duration::from_secs(5));
+    assert_eq!((seen.last().unwrap()["state"].as_str(), seen.last().unwrap()["attempt"].as_u64()), (Some("done"), Some(2)));
+    assert_eq!(r.service.jobs.as_ref().unwrap().with(made["job"].as_str().unwrap(), |j, _| j.attempt), Some(2));
+    let r = start(1, Some((Failure::Refused, 1)), Choice::Cuda("card".into()));
+    let (_, made) = editor(r.port, "POST", "/v1/pictures", Some(&picture("a peacock", 5, 512, 512)));
+    let last = until_done(r.port, made["job"].as_str().unwrap(), Duration::from_secs(5)).pop().unwrap();
+    assert_eq!((last["state"].as_str(), last["error"]["code"].as_str(), last["attempt"].as_u64()), (Some("failed"), Some("files_refused"), Some(1)));
+}
+
+#[test]
+fn the_first_picture_checks_the_models_files_and_counts_them_in_its_eta() {
+    // (the check's 4000 bytes at the assumed 1.5 GB/s are nothing; the first picture's longer time before its steps is not)
+    let r = start(30, None, Choice::Cuda("card".into()));
+    let (_, made) = editor(r.port, "POST", "/v1/pictures", Some(&picture("a peacock", 5, 1024, 1024)));
+    let id = made["job"].as_str().unwrap().to_string();
+    let jobs = r.service.jobs.as_ref().unwrap();
+    until_done(r.port, &id, Duration::from_secs(5));
+    // (the job measured, and the next picture's model is in memory: its ETA before the steps is the shorter time)
+    let (_, made) = editor(r.port, "POST", "/v1/pictures", Some(&picture("a peacock", 6, 1024, 1024)));
+    let second = made["job"].as_str().unwrap().to_string();
+    let progress = jobs.with(&second, |j, _| j.progress(8)).unwrap();
+    assert!(progress.loaded);
+    until_done(r.port, &second, Duration::from_secs(5));
+}
+
+#[test]
+fn install_fetches_the_packs_named_from_the_built_in_list_only_and_reports_its_bytes() {
+    let r = start(1, None, Choice::Cuda("card".into()));
+    let p = r.port;
+    assert_eq!(editor(p, "GET", "/v1/install", None).1["state"], "idle");
+    // (only packs of the built-in list; no URL or path is ever taken from the request)
+    assert_eq!(editor(p, "POST", "/v1/install", Some(&json!({ "packs": ["cuda"] }))).0, 400);
+    assert_eq!(editor(p, "POST", "/v1/install", Some(&json!({ "packs": [] }))).0, 400);
+    assert_eq!(editor(p, "POST", "/v1/install", Some(&json!({ "packs": ["model"], "url": "https://evil.example/w" }))).0, 202);
+    // (a picture is refused while the Install runs)
+    assert_eq!(editor(p, "POST", "/v1/pictures", Some(&picture("a rose", 1, 512, 512))).1["error"], "busy");
+    let start = Instant::now();
+    let last = loop {
+        let (status, m) = editor(p, "GET", "/v1/install", None);
+        assert_eq!(status, 200);
+        if m["state"] != "running" || start.elapsed() > Duration::from_secs(5) {
+            break m;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!((last["state"].as_str(), last["done"].as_u64(), last["of"].as_u64()), (Some("done"), Some(WEIGHTS.len() as u64), Some(WEIGHTS.len() as u64)));
+    assert_eq!(std::fs::read(r.service.installer.folder.join("models").join("w.gguf")).unwrap(), WEIGHTS);
+    assert_eq!(editor(p, "GET", "/v1/health", None).1["packs"][0]["installed"], true);
+    let _ = std::fs::remove_dir_all(&r.service.installer.folder);
 }
 
 #[test]

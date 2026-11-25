@@ -38,7 +38,8 @@ pub struct Nvml {
 impl Nvml {
     /// NVML, if this computer has an NVIDIA driver.
     pub fn open() -> Option<Nvml> {
-        let file = if cfg!(windows) { "nvml.dll" } else { "libnvidia-ml.so.1" };
+        // (by its full path in System32, never by a search: see `probe::system_library`)
+        let file = crate::probe::system_library("nvml.dll", "libnvidia-ml.so.1");
         // SAFETY: the driver's own library; its initialiser has no preconditions
         let library = unsafe { Library::new(file) }.ok()?;
         // SAFETY: the types are those of nvml.h

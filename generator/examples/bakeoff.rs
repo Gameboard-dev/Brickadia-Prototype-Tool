@@ -5,7 +5,9 @@
 //!
 //!   cargo run --release -p brickloft-generator --example bakeoff -- RUNTIME MODELS OUT MODEL SIZES [FIRST..LAST] [BACKEND]
 //!
-//! RUNTIME is a folder of one stable-diffusion.cpp DLL set, MODELS the
+//! RUNTIME is a set of stable-diffusion.cpp's DLLs as the generator's
+//! built-in list names it (`cuda` or `vulkan`), under the generator's
+//! folder and checked against the list before it is loaded, MODELS the
 //! folder of weights, MODEL `z` (Z-Image-Turbo) or `ernie`
 //! (ERNIE-Image-Turbo), SIZES the sides in pixels, comma-separated (each a
 //! square picture), FIRST..LAST the prompts to run (1-based, all by
@@ -101,7 +103,11 @@ fn main() {
     std::fs::write(out.join("prompts.txt"), SUBJECTS.join("\n") + "\n").unwrap();
     *LOG.lock().unwrap() = Some(std::fs::File::create(out.join(format!("{which}-log.txt"))).unwrap());
 
-    let api = sd::load(Path::new(&runtime)).unwrap_or_else(|e| panic!("{e}"));
+    // (RUNTIME is a set of the built-in list, checked and loaded from the generator's folder as the service does)
+    sd::harden_dll_search().unwrap();
+    let folder = brickloft_generator::places::folder().unwrap();
+    let pack = brickloft_generator::manifest::Manifest::built_in().pack(&runtime).unwrap_or_else(|| panic!("no runtime set {runtime}: cuda or vulkan"));
+    let api = sd::load(&folder, pack).unwrap_or_else(|e| panic!("{e}"));
     // SAFETY: a plain function with no data
     unsafe { (api.set_log_callback)(Some(on_log), std::ptr::null_mut()) };
     println!("stable-diffusion.cpp {}", sd::text(unsafe { (api.version)() }));

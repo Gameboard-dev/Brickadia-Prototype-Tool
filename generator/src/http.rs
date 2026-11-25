@@ -11,27 +11,53 @@
 //! | `POST /v1/jobs/ID/cancel` | 202 |
 //! | `GET /v1/jobs/ID/picture` | 200 `image/png`; 409 until it is done |
 //! | `POST /v1/quit` | 202, and the service stops |
+//! | `POST /v1/install` | 202: the packs named (`{"packs": ["cuda", "vulkan", "model"]}`) are installed; 400 for a pack not in the built-in list, 409 `busy` |
+//! | `GET /v1/install` | 200: the Install's state, stage, bytes and ETA |
+//! | `POST /v1/install/cancel` | 202 |
 //!
 //! Refused before a body is read (as trellis.md, section 2.1, sets out): a
 //! missing or wrong token (401), a `Host` other than this port on the
 //! loopback (403), any `Origin` (403: no web page has reason to call this
 //! service, which is the defence against a page in a browser reaching a
 //! local server), a body over its route's limit (413) or without a
-//! `Content-Length` (411).
+//! `Content-Length` (411). An Install names packs only: what each fetches,
+//! from where, and its hashes are the built-in list's, never the request's.
 
 use crate::device::Choice;
+use crate::install::{self, Installing};
 use crate::jobs::{Backend, Jobs, Refusal, Request, State, MOST_PROMPT};
+use crate::manifest::Manifest;
 use serde_json::{json, Map, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The service's name in its health answer, which the editor checks.
 pub const SERVICE: &str = "brickloft-generator";
-/// The protocol's version, which the editor checks.
-pub const PROTOCOL: u64 = 1;
+/// The protocol's version, which the editor checks: 2 added Install and
+/// the check stage.
+pub const PROTOCOL: u64 = 2;
+
+/// The Install action's part of the service.
+pub struct Installer {
+    /// the generator's folder, which the packs' paths are under
+    pub folder: PathBuf,
+    pub manifest: Manifest,
+    pub fetch: Arc<dyn install::Fetch>,
+    /// the packs offered, ticked, for this computer (`device::offer`)
+    pub offer: Vec<&'static str>,
+    /// the Install under way or last ended
+    pub current: Mutex<Option<Arc<Installing>>>,
+}
+
+impl Installer {
+    fn running(&self) -> bool {
+        self.current.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|i| matches!(i.state(), install::State::Running(_)))
+    }
+}
 /// The most read of a request's head.
 const MOST_HEAD: usize = 8 << 10;
 /// The most of a picture request's body: the old picture of an extension
@@ -47,8 +73,16 @@ pub struct Service<B: Backend> {
     pub token: String,
     pub port: u16,
     pub choice: Choice,
-    /// the model files not installed, by name
+    /// what is not installed: `runtime`, `model`
     pub missing: Vec<String>,
+    /// a file that failed its check against the built-in list, if one did
+    pub refused: Option<String>,
+    /// the computer's memory, bytes
+    pub ram: u64,
+    /// about how long a picture of the device's longest side takes, in
+    /// seconds, with the model in memory: the processor's notice says it
+    pub seconds: f64,
+    pub installer: Installer,
     pub quit: AtomicBool,
 }
 
@@ -145,20 +179,77 @@ pub fn route<B: Backend>(service: &Service<B>, asked: &Asked) -> Answer {
             service.quit.store(true, Ordering::Relaxed);
             json_answer(202, json!({}))
         }
+        ("POST", ["v1", "install"]) => start_install(service, &asked.body),
+        ("GET", ["v1", "install"]) => installing(service),
+        ("POST", ["v1", "install", "cancel"]) => {
+            if let Some(i) = service.installer.current.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                i.cancel.store(true, Ordering::Relaxed);
+            }
+            json_answer(202, json!({}))
+        }
         _ => error(404, "not_found"),
     }
 }
 
 fn health<B: Backend>(service: &Service<B>) -> Answer {
     let c = &service.choice;
+    let inst = &service.installer;
+    let packs: Vec<Value> = inst.manifest.packs.iter().map(|p| json!({ "name": p.name, "installed": p.present(&inst.folder), "download": p.download(), "disk": p.disk() })).collect();
+    let busy = service.jobs.as_ref().is_some_and(|j| j.busy()) || inst.running();
     let mut v = json!({
         "service": SERVICE, "protocol": PROTOCOL, "version": env!("CARGO_PKG_VERSION"),
-        "state": if service.jobs.as_ref().is_some_and(|j| j.busy()) { "busy" } else { "idle" },
+        "state": if busy { "busy" } else { "idle" },
         "device": c.code(), "why": c.why().code(), "most_side": c.most_side(),
+        "seconds": (service.seconds * 10.0).round() / 10.0,
         "missing": service.missing,
+        "packs": packs, "offer": inst.offer,
+        "ram": service.ram, "disk_free": crate::probe::disk_free(&inst.folder),
     });
     if let Some(card) = c.card() {
         v["gpu"] = json!({ "name": card });
+    }
+    if let Some(file) = &service.refused {
+        v["refused"] = json!(file);
+    }
+    json_answer(200, v)
+}
+
+/// Start an Install of the packs the body names.
+fn start_install<B: Backend>(service: &Service<B>, body: &[u8]) -> Answer {
+    let inst = &service.installer;
+    let names: Option<Vec<String>> = object(body).and_then(|m| m.get("packs")?.as_array()?.iter().map(|v| v.as_str().map(String::from)).collect());
+    let Some(names) = names.filter(|n| !n.is_empty() && n.len() <= 8 && n.iter().all(|n| inst.manifest.pack(n).is_some())) else { return error(400, "bad_request") };
+    if service.jobs.as_ref().is_some_and(|j| j.busy()) || inst.running() {
+        return error(409, "busy");
+    }
+    let st = Arc::new(Installing::default());
+    *inst.current.lock().unwrap_or_else(|e| e.into_inner()) = Some(st.clone());
+    let (folder, manifest, fetch) = (inst.folder.clone(), inst.manifest.clone(), inst.fetch.clone());
+    let _ = std::thread::Builder::new().name("install".into()).spawn(move || {
+        let packs: Vec<&crate::manifest::Pack> = names.iter().filter_map(|n| manifest.pack(n)).collect();
+        crate::engine::log::line("info", &format!("install: {}", names.join(", ")));
+        match install::run(&folder, &packs, fetch.as_ref(), &st) {
+            Ok(()) => crate::engine::log::line("info", "install: done"),
+            Err(f) => crate::engine::log::line("warning", &format!("install: stopped ({}) on {}", f.code(), st.failed_on.lock().unwrap_or_else(|e| e.into_inner()))),
+        }
+    });
+    json_answer(202, json!({}))
+}
+
+/// The Install's state.
+fn installing<B: Backend>(service: &Service<B>) -> Answer {
+    let current = service.installer.current.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(st) = current else { return json_answer(200, json!({ "state": "idle" })) };
+    let (done, of) = st.counts();
+    let mut v = json!({ "done": done, "of": of, "eta": (st.eta() * 10.0).round() / 10.0 });
+    match st.state() {
+        install::State::Running(phase) => (v["state"], v["stage"]) = (json!("running"), json!(phase.name())),
+        install::State::Done => v["state"] = json!("done"),
+        install::State::Failed(install::Failure::Cancelled) => v["state"] = json!("cancelled"),
+        install::State::Failed(f) => {
+            v["state"] = json!("failed");
+            v["error"] = json!({ "code": f.code() });
+        }
     }
     json_answer(200, v)
 }
@@ -166,7 +257,7 @@ fn health<B: Backend>(service: &Service<B>) -> Answer {
 fn job<B: Backend>(service: &Service<B>, id: &str) -> Answer {
     let Some(jobs) = &service.jobs else { return error(404, "not_found") };
     jobs.with(id, |job, left| {
-        let mut v = json!({ "state": job.state.name(), "stage": job.stage.name(), "done": job.done, "of": job.of, "eta": (left * 10.0).round() / 10.0 });
+        let mut v = json!({ "state": job.state.name(), "stage": job.stage.name(), "done": job.done, "of": job.of, "eta": (left * 10.0).round() / 10.0, "attempt": job.attempt });
         if let State::Failed(code) = job.state {
             v["error"] = json!({ "code": code });
         }
@@ -218,7 +309,10 @@ fn picture<B: Backend>(service: &Service<B>, body: &[u8]) -> Answer {
     if matches!(service.choice, Choice::Unsupported(_)) {
         return error(503, "unsupported");
     }
-    let Some(jobs) = &service.jobs else { return error(503, "models_missing") };
+    let Some(jobs) = &service.jobs else { return error(503, if service.refused.is_some() { "files_refused" } else { "models_missing" }) };
+    if service.installer.running() {
+        return error(409, "busy");
+    }
     let request = match request(body, service.choice.most_side()) {
         Ok(r) => r,
         Err(code) => return error(400, code),

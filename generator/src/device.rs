@@ -30,8 +30,8 @@ pub struct Facts {
     pub nvidia: Option<(String, u64)>,
     /// whether the CUDA set of DLLs is installed
     pub cuda_installed: bool,
-    /// the graphics card with the most memory that Vulkan sees, by ggml:
-    /// its name and total bytes (asked only when CUDA is not chosen)
+    /// the graphics card with the most memory that Vulkan sees
+    /// (`probe::vulkan_card`): its name and its own memory in bytes
     pub vulkan: Option<(String, u64)>,
     /// the computer's memory, in bytes
     pub ram: u64,
@@ -125,6 +125,11 @@ pub fn cuda(facts: &Facts) -> Option<String> {
 
 /// The device, from everything known.
 pub fn choose(facts: &Facts) -> Choice {
+    // (the weights are held in the computer's memory on every device, a segment at a time going to the card (see
+    // `engine::Engine::new`), so too little of it rules out the card as well as the processor; 0 is "not known")
+    if facts.ram > 0 && facts.ram < RAM_LEAST {
+        return Choice::Unsupported(Why::TooLittleMemory);
+    }
     if let Some(name) = cuda(facts) {
         return Choice::Cuda(name);
     }
@@ -144,6 +149,19 @@ pub fn choose(facts: &Facts) -> Choice {
     } else {
         Choice::Unsupported(Why::TooLittleMemory)
     }
+}
+
+/// The packs the Install action offers, ticked: the CUDA runtime where an
+/// NVIDIA card has the memory; the Vulkan runtime always, as it carries
+/// the processor's backends too and is the fallback if CUDA will not load;
+/// and the model. None where the computer cannot run the generator.
+pub fn offer(facts: &Facts) -> Vec<&'static str> {
+    let unsupported = matches!(choose(&Facts { cuda_installed: true, ..facts.clone() }), Choice::Unsupported(_));
+    if unsupported {
+        return Vec::new();
+    }
+    let nvidia = facts.nvidia.as_ref().is_some_and(|(_, t)| *t >= CARD_LEAST);
+    [nvidia.then_some("cuda"), Some("vulkan"), Some("model")].into_iter().flatten().collect()
 }
 
 /// The computer's memory in bytes, or 0 if it cannot be read.
@@ -213,6 +231,25 @@ mod tests {
         assert_eq!(choose(&facts(None, false, None, 16)), Choice::Cpu(Why::NoCard));
         assert_eq!(choose(&facts(None, false, None, 8)), Choice::Unsupported(Why::TooLittleMemory));
         assert_eq!(choose(&facts(None, false, None, 8)).runtime(), None);
-        assert_eq!(choose(&facts(Some(8 * GB), true, None, 8)).most_side(), 1024);
+        assert_eq!(choose(&facts(Some(8 * GB), true, None, 16)).most_side(), 1024);
+    }
+
+    #[test]
+    fn too_little_memory_rules_out_a_card_too_as_the_weights_are_held_in_it() {
+        // (the weights, 9.9 GB, stay in the computer's memory and go to the card a segment at a time)
+        assert_eq!(choose(&facts(Some(8 * GB), true, None, 8)), Choice::Unsupported(Why::TooLittleMemory));
+        assert_eq!(choose(&facts(None, false, Some(12 * GB), 8)), Choice::Unsupported(Why::TooLittleMemory));
+        // (memory not known: the card decides)
+        assert_eq!(choose(&Facts { ram: 0, ..facts(Some(8 * GB), true, None, 0) }).code(), "cuda");
+    }
+
+    #[test]
+    fn the_install_offer_is_cuda_where_an_nvidia_card_has_the_memory_and_vulkan_always() {
+        assert_eq!(offer(&facts(Some(8188 << 20), false, None, 32)), vec!["cuda", "vulkan", "model"]);
+        assert_eq!(offer(&facts(Some(4 * GB), false, Some(4 * GB), 32)), vec!["vulkan", "model"]);
+        assert_eq!(offer(&facts(None, false, Some(16 * GB), 32)), vec!["vulkan", "model"]);
+        assert_eq!(offer(&facts(None, false, None, 16)), vec!["vulkan", "model"]);
+        // (nothing to offer a computer that cannot run it)
+        assert!(offer(&facts(None, false, None, 8)).is_empty());
     }
 }

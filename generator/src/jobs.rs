@@ -51,6 +51,10 @@ pub enum Failure {
     ModelsMissing,
     NotEnoughMemory,
     ModelFailed,
+    /// a model file failed its check against the built-in list
+    Refused,
+    /// the computer's own memory was too short for the model's weights
+    MemoryShort,
 }
 
 impl Failure {
@@ -60,6 +64,8 @@ impl Failure {
             Failure::ModelsMissing => "models_missing",
             Failure::NotEnoughMemory => "not_enough_memory",
             Failure::ModelFailed => "model_failed",
+            Failure::Refused => "files_refused",
+            Failure::MemoryShort => "memory_short",
         }
     }
 }
@@ -76,6 +82,22 @@ pub struct Drawn {
 pub trait Backend: Send + Sync + 'static {
     fn draw(&self, request: &Request, report: &mut dyn FnMut(Event)) -> Result<Drawn, Failure>;
     fn cancel(&self);
+    /// Whether the model is in memory, so that a picture need not read it
+    /// from disk first (for the ETA's time before the first step).
+    fn loaded(&self) -> bool {
+        true
+    }
+}
+
+impl Failure {
+    /// Whether a picture that failed so is tried once more: ERNIE-Image-Turbo
+    /// failed 2 of 40 pictures in the bake-off ("diffusion output shape []
+    /// does not match input") and drew both when asked again
+    /// (brickloft-notes/gen99/bakeoff/timings.csv). A cancel, a refused
+    /// file or a missing one would fail the same way again.
+    pub fn retried(self) -> bool {
+        matches!(self, Failure::ModelFailed | Failure::NotEnoughMemory | Failure::MemoryShort)
+    }
 }
 
 /// A job's state as the protocol says it.
@@ -117,19 +139,37 @@ pub struct Job {
     sampling_ended: Option<Instant>,
     cancel: Arc<AtomicBool>,
     pub png: Option<Vec<u8>>,
+    /// when the stages before the first step began, after any check
+    pre_start: Option<Instant>,
+    /// whether the model was in memory when the picture began
+    loaded: bool,
+    /// 1, or 2 when the picture is being tried again after a failure
+    pub attempt: u32,
 }
 
 impl Job {
     /// Where it has got, for the ETA.
     pub fn progress(&self, steps: u64) -> Progress {
-        Progress { stage: self.stage, done: self.done, of: self.of, elapsed: self.started.elapsed().as_secs_f64(), steps_taken: self.steps_taken.clone(), megapixels: self.request.megapixels(), steps }
+        let elapsed = self.pre_start.map_or(0.0, |t| t.elapsed().as_secs_f64());
+        Progress { stage: self.stage, done: self.done, of: self.of, elapsed, in_stage: self.stage_started.elapsed().as_secs_f64(), steps_taken: self.steps_taken.clone(), megapixels: self.request.megapixels(), steps, loaded: self.loaded }
+    }
+
+    /// Back to the start, for the picture tried again.
+    fn restart(&mut self, loaded: bool) {
+        let now = Instant::now();
+        (self.stage, self.done, self.of, self.started, self.stage_started) = (Stage::Load, 0, 1, now, now);
+        (self.steps_taken, self.last_step, self.before, self.sampling_ended, self.pre_start, self.loaded) = (Vec::new(), None, None, None, None, loaded);
+        self.attempt += 1;
     }
 
     fn note(&mut self, e: Event) {
         let now = Instant::now();
+        if e.stage != Stage::Check && self.pre_start.is_none() {
+            self.pre_start = Some(now);
+        }
         if e.stage != self.stage {
             if e.stage == Stage::Picture {
-                self.before = Some((now - self.started).as_secs_f64());
+                self.before = self.pre_start.map(|t| (now - t).as_secs_f64());
                 self.last_step = Some(now);
             }
             if self.stage == Stage::Picture {
@@ -151,9 +191,12 @@ impl Job {
     /// What this job measured, for the next estimate.
     fn measured(&self, ended: Instant) -> Times {
         let mp = self.request.megapixels().max(1e-6);
-        let step = if self.steps_taken.len() >= 2 { self.steps_taken[1..].iter().sum::<f64>() / (self.steps_taken.len() - 1) as f64 } else { f64::NAN };
+        // (the steps timed after the first's end: see `eta::step_seconds`)
+        let step = if self.steps_taken.is_empty() { f64::NAN } else { self.steps_taken.iter().sum::<f64>() / self.steps_taken.len() as f64 };
         let decode = self.sampling_ended.map_or(f64::NAN, |s| (ended - s).as_secs_f64());
-        Times { before: self.before.unwrap_or(f64::NAN), step_per_mp: step / mp, decode_per_mp: decode / mp }
+        let before = self.before.unwrap_or(f64::NAN);
+        let (first, before) = if self.loaded { (f64::NAN, before) } else { (before, f64::NAN) };
+        Times { first, before, step_per_mp: step / mp, decode_per_mp: decode / mp }
     }
 }
 
@@ -201,7 +244,7 @@ impl<B: Backend> Jobs<B> {
         }
         let id = crate::token::hex(16);
         let now = Instant::now();
-        inner.jobs.push_back(Job { id: id.clone(), request, state: State::Queued, stage: Stage::Load, done: 0, of: 1, started: now, stage_started: now, steps_taken: Vec::new(), last_step: None, before: None, sampling_ended: None, cancel: Arc::new(AtomicBool::new(false)), png: None });
+        inner.jobs.push_back(Job { id: id.clone(), request, state: State::Queued, stage: Stage::Load, done: 0, of: 1, started: now, stage_started: now, steps_taken: Vec::new(), last_step: None, before: None, sampling_ended: None, cancel: Arc::new(AtomicBool::new(false)), png: None, pre_start: None, loaded: true, attempt: 1 });
         while inner.jobs.len() > KEPT {
             inner.jobs.pop_front();
         }
@@ -252,8 +295,8 @@ impl<B: Backend> Jobs<B> {
                 loop {
                     if let Some(job) = inner.jobs.iter_mut().find(|j| j.state == State::Queued) {
                         job.state = State::Running;
-                        let now = Instant::now();
-                        (job.started, job.stage_started) = (now, now);
+                        job.restart(self.backend.loaded());
+                        job.attempt = 1;
                         break (job.id.clone(), job.request.clone(), job.cancel.clone());
                     }
                     inner = self.wake.wait(inner).unwrap_or_else(|e| e.into_inner());
@@ -264,7 +307,17 @@ impl<B: Backend> Jobs<B> {
                     job.note(e);
                 }
             };
-            let drawn = if cancel.load(Ordering::Relaxed) { Err(Failure::Cancelled) } else { self.backend.draw(&request, &mut report) };
+            let mut drawn = if cancel.load(Ordering::Relaxed) { Err(Failure::Cancelled) } else { self.backend.draw(&request, &mut report) };
+            // (once more after a failure that may not recur, from the start, the bar too)
+            if let Err(f) = drawn {
+                if f.retried() && !cancel.load(Ordering::Relaxed) {
+                    crate::engine::log::line("warning", &format!("the picture failed ({}); trying it once more", f.code()));
+                    if let Some(job) = self.lock().jobs.iter_mut().find(|j| j.id == id) {
+                        job.restart(self.backend.loaded());
+                    }
+                    drawn = self.backend.draw(&request, &mut report);
+                }
+            }
             let png = drawn.and_then(|d| crate::picture::png(&d).map_err(|_| Failure::ModelFailed));
             let ended = Instant::now();
             let mut inner = self.lock();

@@ -109,28 +109,86 @@ pub struct Api {
 #[cfg(windows)]
 #[link(name = "kernel32")]
 extern "system" {
-    fn SetDllDirectoryW(path: *const u16) -> i32;
+    fn SetDefaultDllDirectories(flags: u32) -> i32;
+    fn AddDllDirectory(path: *const u16) -> *mut c_void;
 }
 
-/// Load the DLLs in `dir`: `ggml.dll` and `stable-diffusion.dll`, and
-/// through ggml the backends beside them (`ggml-cuda.dll`,
-/// `ggml-vulkan.dll`, the `ggml-cpu-*.dll` for each processor generation).
-/// `dir` is made a DLL search folder first, so that the CUDA backend
-/// finds NVIDIA's runtime DLLs beside it rather than on the PATH.
-pub fn load(dir: &Path) -> Result<Api, String> {
+/// `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR`, `_USER_DIRS` and `_SYSTEM32`
+/// (<https://learn.microsoft.com/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw>).
+#[cfg(windows)]
+const SEARCH_DLL_LOAD_DIR: u32 = 0x100;
+#[cfg(windows)]
+const SEARCH_USER_DIRS: u32 = 0x400;
+#[cfg(windows)]
+const SEARCH_SYSTEM32: u32 = 0x800;
+
+/// Make every DLL this process loads from now on, by any code, come only
+/// from System32 or a folder added with `AddDllDirectory` (the runtime's
+/// own): never the current folder, the program's folder or the PATH, the
+/// places a planted `ggml.dll` or `cudart64_12.dll` would otherwise be
+/// found first (DLL search-order hijacking). Called first thing in `main`.
+/// It covers the libraries ggml loads itself (`ggml-cuda.dll` and its
+/// NVIDIA dependencies), which this program does not name.
+/// <https://learn.microsoft.com/windows/win32/api/libloaderapi/nf-libloaderapi-setdefaultdlldirectories>
+pub fn harden_dll_search() -> Result<(), String> {
+    #[cfg(windows)]
+    // SAFETY: flags only
+    if unsafe { SetDefaultDllDirectories(SEARCH_SYSTEM32 | SEARCH_USER_DIRS) } == 0 {
+        return Err(format!("could not limit where DLLs are loaded from: {}", std::io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
+/// Why the runtime was not loaded.
+#[derive(Debug)]
+pub enum NotLoaded {
+    /// a file failed its check against the built-in list: never loaded
+    Refused(crate::manifest::Refused),
+    /// it matched, but Windows or the library would not load it
+    Failed(String),
+}
+
+impl std::fmt::Display for NotLoaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotLoaded::Refused(r) => write!(f, "refused: {r}"),
+            NotLoaded::Failed(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+/// Check the runtime set `pack` under the generator's `folder` against the
+/// built-in list (every file, and no DLL there it does not name), and only
+/// then load it: `ggml-base.dll`, `ggml.dll` and `stable-diffusion.dll` by
+/// their full paths, each with its own folder and System32 as the only
+/// places its dependencies are looked for, and through ggml the backends
+/// beside them (`ggml-cuda.dll`, `ggml-vulkan.dll`, a `ggml-cpu-*.dll` for
+/// the processor). The folder is added to the process's DLL folders so
+/// that the CUDA backend finds NVIDIA's runtime DLLs beside it.
+pub fn load(folder: &Path, pack: &crate::manifest::Pack) -> Result<Api, NotLoaded> {
+    let dir = folder.join("runtime").join(&pack.name);
+    crate::manifest::check_runtime(folder, pack, &std::sync::atomic::AtomicU64::new(0)).map_err(NotLoaded::Refused)?;
+    load_checked(&dir).map_err(NotLoaded::Failed)
+}
+
+fn load_checked(dir: &Path) -> Result<Api, String> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
         let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-        // SAFETY: a NUL-terminated wide string that lives through the call
-        if unsafe { SetDllDirectoryW(wide.as_ptr()) } == 0 {
-            return Err(format!("could not add {} to the DLL search path: {}", dir.display(), std::io::Error::last_os_error()));
+        // SAFETY: a NUL-terminated wide path that lives through the call; the cookie is kept for the process's life
+        if unsafe { AddDllDirectory(wide.as_ptr()) }.is_null() {
+            return Err(format!("could not add {} to the DLL folders: {}", dir.display(), std::io::Error::last_os_error()));
         }
     }
     let open = |name: &str| -> Result<Library, String> {
         let path: PathBuf = dir.join(name);
-        // SAFETY: the DLLs are the pinned release's, whose initialisers have no preconditions
-        unsafe { Library::new(&path) }.map_err(|e| format!("could not load {}: {e}", path.display()))
+        // SAFETY: the DLLs were checked against the built-in list just now; their initialisers have no preconditions
+        #[cfg(windows)]
+        let lib = unsafe { libloading::os::windows::Library::load_with_flags(&path, SEARCH_DLL_LOAD_DIR | SEARCH_SYSTEM32) }.map(Library::from);
+        #[cfg(not(windows))]
+        let lib = unsafe { Library::new(&path) };
+        lib.map_err(|e| format!("could not load {}: {e}", path.display()))
     };
     // (ggml.dll holds the device registry, ggml-base.dll the devices' own functions)
     let names: [&str; 3] = if cfg!(windows) { ["ggml-base.dll", "ggml.dll", "stable-diffusion.dll"] } else { ["libggml-base.so", "libggml.so", "libstable-diffusion.so"] };

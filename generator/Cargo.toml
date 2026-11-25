@@ -24,6 +24,37 @@ png = "0.17"
 # Reads and writes the protocol's JSON, as the editor's client does.
 # https://docs.rs/serde_json
 serde_json = "1"
+# SHA-256, for the built-in list every DLL and model file is checked
+# against before it is used (see `manifest`). RustCrypto's, which uses the
+# processor's SHA instructions where it has them (about 2 GB/s on the
+# 5800X3D against about 0.4 GB/s without), so checking the 10 GB of
+# weights before each load costs seconds, not a minute. Its dependencies
+# (digest, block-buffer, cpufeatures) are built already for blake3.
+# https://docs.rs/sha2
+sha2 = "0.10"
+# Unpacks the runtime's zip archives at install (see `zip`): the deflate
+# stream itself, with its proven inflater; the zip directory round it is
+# read by hand, as only the members the manifest lists are taken from an
+# archive already checked against its hash. The version png builds.
+# https://docs.rs/flate2
+flate2 = "1"
+# Asks Vulkan which graphics cards there are and how much memory each has
+# (see `probe`), before any of the runtime's DLLs is installed, so that the
+# Install offer can say which device will draw. The version and features
+# the editor builds, so it adds nothing to compile.
+# https://docs.rs/ash
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+
+# Downloads the pinned files at install (see `install`), over HTTPS with
+# the system's own TLS (Schannel on Windows, through native-tls), which
+# keeps the certificate store and proxy trust the computer already has.
+# The smallest client that streams a body and follows redirects: ureq
+# brings the url and idna crates (about 20 more to compile), reqwest an
+# async runtime. Windows only, as the runtime packs are Windows builds;
+# elsewhere Install says so.
+# https://docs.rs/minreq
+[target.'cfg(windows)'.dependencies]
+minreq = { version = "3", default-features = false, features = ["https-native-tls"] }
 
 [dev-dependencies]
 # The bake-off wraps its prompts as the editor does (`full_prompt`).
