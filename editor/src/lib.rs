@@ -315,6 +315,10 @@ pub fn run_form(launch: launch::Launch) {
         state.gif.clipboard = !launch.hidden;
         // (and whether to rest in the background: --rest-in-background, else as kept; a hidden editor only when asked at launch, see `rest`)
         state.rest_in_background = rest::at_start(launch.rest_in_background, kept.get(rest::KEPT_AS).filter(|_| !launch.hidden));
+        // (the picture generator's port, for a test's editor: see `generator::set_port`)
+        if let Some(port) = launch.generator_port {
+            generator::set_port(port);
+        }
     }
     // the leg of a flight the camera is on: where it set out from and
     // which way it was looking, and how long ago in seconds

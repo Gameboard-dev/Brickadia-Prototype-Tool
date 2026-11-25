@@ -553,8 +553,8 @@ fn the_panel_keeps_its_width_with_a_canvas() {
     (state.spec.radius, state.spec.depth, state.spec.fill) = (16.0, 3, true);
     state.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::DEFAULT });
     let glass_wide = panel_width(&context, &mut state);
-    // (the generator not running, so that its long sentence shows)
-    state.generation.link = Some(crate::generator::Link::Absent);
+    // (the generator not with this editor, so that its long sentence shows)
+    state.generation.link = Some(crate::generator::Link::NotShipped);
     state.set_texture(Texture::Canvas);
     let wide = panel_width(&context, &mut state);
     assert!(wide <= glass_wide + 1.0, "a Canvas: the panel grew from {glass_wide} to {wide} points");
@@ -601,7 +601,7 @@ fn canvas_box() -> State {
     state.preset();
     state.spec.points = vec![brickloft_core::DVec3::new(0.5, 0.5, 15.5)];
     (state.spec.radius, state.spec.stretch) = (15.0, brickloft_core::DVec3::ONE);
-    state.generation.link = Some(crate::generator::Link::Absent);
+    state.generation.link = Some(crate::generator::Link::NotShipped);
     state.set_texture(Texture::Canvas);
     state
 }
