@@ -410,13 +410,13 @@ fn a_build_cut_onto_extra_grids_is_raised_as_one() {
 #[test]
 fn a_landscape_with_a_river_is_saved_with_its_lowest_brick_on_the_ground() {
     use brickloft_core::grass::land;
-    use brickloft_core::spec::{build, Form, FLATTENS, SHARP};
+    use brickloft_core::spec::{build, river_point, Form};
     use brickloft_core::DVec3;
     let corners = [(-90.0, -60.0), (90.0, -60.0), (90.0, 60.0), (-90.0, 60.0)];
     let lawn = land::settings(&Spec { form: Form::Landscape, points: corners.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), closed: true, protrude: true, radius: 4.0, ..Spec::default() });
     let spec = Spec { pulls: land::compose(&lawn, 7, None).unwrap().pulls, ..lawn }.snapped();
-    // (Randomize's river: the touches that lay its bed, see `land::laid_out`)
-    assert!(spec.pulls.iter().any(|(_, by)| by.y == SHARP + FLATTENS), "no river");
+    // (Randomize's river: its control points, which the build lays its bed along, see `brickloft_core::spec::RIVER`)
+    assert!(spec.pulls.iter().any(|(_, by)| river_point(*by).is_some()), "no river");
     let built = build(&spec).unwrap();
     let bricks: Vec<Painted> = built.bricks.iter().map(|c| (*c, None, 0, [0; 3])).collect();
     let forms = vec![(spec, Paint::default(), [0; 3])];

@@ -72,6 +72,8 @@ mod grown;
 pub use grown::*;
 mod walled;
 pub use walled::walled;
+mod water_points;
+pub use water_points::*;
 
 /// A form to build. Lengths are in cells; points sit in cell space, where
 /// whole numbers are cell corners and halves are cell centres.
@@ -460,7 +462,14 @@ pub const MOST_POINTS: usize = 64;
 /// are its added points (see `tree_lay`); no other form has any. A stroke
 /// of the brush is tens of touches, and each costs a little arithmetic for
 /// each tuft. The editor's dragging is held to it too.
-pub const MOST_TOUCHES: usize = 240;
+///
+/// 480: Randomize keeps each pond as its touch and the 16 points of its
+/// shore ([`POND_POINT`], which are not touches of the brush and cost the
+/// build nothing per tuft), each river as its control points, and the
+/// valleys as touches; on a landscape 500 by 400 that was 185 of the 240
+/// there were, and too few were left for the brush (land107). See
+/// `grass::tests::large::randomize_keeps_within_the_touches_a_lawn_takes`.
+pub const MOST_TOUCHES: usize = 480;
 
 impl Spec {
     /// Whether this is a lawn, the one form whose added points (`pulls`)

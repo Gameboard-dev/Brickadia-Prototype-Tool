@@ -349,6 +349,7 @@ pub fn run_form(launch: launch::Launch) {
     // where the cursor last was over the window, for the face R held chooses
     let mut pointer: Option<PhysicalPoint> = None;
     let mut shown_handles: Vec<(Handle, DVec3)> = Vec::new();
+    let mut shown_guides: Vec<DVec3> = Vec::new();
     let mut shown_eye = (Vec3::zero(), Vec3::zero());
     let mut first = true;
     let mut shown_scene = state.scene;
@@ -459,6 +460,10 @@ pub fn run_form(launch: launch::Launch) {
                     if let Some(render::Hit::Handle(n)) = renderer.pick(&camera, *position, render::Among::Handles) {
                         dragging = shown_handles.get(n).map(|h| h.0);
                         *handled = dragging.is_some();
+                        // (a river's or a pond's point clicked is chosen, its line drawn, before it is dragged at all: see `State::guide_dots`)
+                        if let Some(Handle::Pull(which)) = dragging {
+                            state.choose_touch(which);
+                        }
                         // (with Shift, a size dot scales the whole form: see `state::scale`)
                         if let (Some(handle), true) = (dragging, modifiers.shift) {
                             state.hold_uniform(handle);
@@ -1294,9 +1299,11 @@ pub fn run_form(launch: launch::Launch) {
             lap!(Shadow);
         }
         let handles = if state.show_dots { state.handles() } else { Vec::new() };
+        // (and the line of the river or pond whose point was last dragged, as small dots that are not taken hold of: see `State::guide_dots`)
+        let guides = if state.show_dots { state.guide_dots() } else { Vec::new() };
         // (a placed brick's side dots are kept a few pixels across, so they are drawn again when the camera moves or turns)
         let faced = handles.iter().any(|(h, _)| matches!(h, Handle::Face(_)));
-        if handles != shown_handles || first || (faced && (camera.position(), camera.view_direction()) != shown_eye) {
+        if handles != shown_handles || guides != shown_guides || first || (faced && (camera.position(), camera.view_direction()) != shown_eye) {
             shown_eye = (camera.position(), camera.view_direction());
             let mut shown = Vec::with_capacity(handles.len());
             for (handle, at) in &handles {
@@ -1313,13 +1320,17 @@ pub fn run_form(launch: launch::Launch) {
                 let colour = match handle {
                     Handle::Move | Handle::Slide(_) | Handle::Spin(_) | Handle::Bricks => [250, 250, 250],
                     Handle::Point(_) => [255, 220, 60],
+                    // (a river's or a pond's point blue, as its water: dragged over the ground and not up and down, see `State::drag_alone`)
+                    Handle::Pull(i) if state.spec.pulls.get(*i).is_some_and(|(_, by)| brickloft_core::spec::is_shaped(*by)) => [60, 170, 255],
                     Handle::Pull(_) | Handle::Foliage => [255, 140, 40],
                     Handle::Radius | Handle::Rise | Handle::Side(_) | Handle::Face(_) => [70, 230, 240],
                 };
                 shown.push((Mat4::from_translation(v(*at)) * Mat4::from_scale(size), colour));
             }
+            // (after the handles, so that a pick's number is still a handle's: one past them is none)
+            shown.extend(guides.iter().map(|at| (Mat4::from_translation(v(*at)) * Mat4::from_scale(0.35), [150, 215, 255])));
             renderer.set_handles(&shown);
-            shown_handles = handles;
+            (shown_handles, shown_guides) = (handles, guides);
         }
         first = false;
 

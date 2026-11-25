@@ -18,10 +18,13 @@ pub(super) fn deep_landscape(seed: u64, river: i32, pond: i32, style: i32) -> Sp
 /// a stream's and a pond's, as the ground says.
 fn depths_of(spec: &Spec, g: &Ground) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
     let foot = spec.points[0];
-    let mut river: Vec<(DVec2, f64)> = spec.pulls.iter().filter(|(_, by)| by.y == crate::spec::SHARP + crate::spec::FLATTENS).map(|(at, by)| ((*at - foot).truncate(), by.x)).collect();
+    let beds = river_beds(spec).into_iter().flatten().collect::<Vec<_>>();
+    // (the river's water, less where it is in the pond it runs from: its head is inside the pool, or a mere for a channel, and the pond's depth
+    // is the pond's there; the river and the pool are one water since land105)
+    let mut river: Vec<(DVec2, f64)> = river_beds(spec).iter().flat_map(|run| run.iter().filter(|touch| touch.at.distance(run[0].at) > 2.0 * touch.range).map(|touch| (touch.at.truncate(), touch.range)).collect::<Vec<_>>()).collect();
     // (none where its touches are all at one height: a pool by the edge with no room for a river's bed has its sill alone, which lets it down a
     // cell to run over and fall, and holds no river's water, see `land::laid_out`, 2026-11-23)
-    let amounts: Vec<f64> = spec.pulls.iter().filter(|(_, by)| by.y == crate::spec::SHARP + crate::spec::FLATTENS).map(|(_, by)| by.z).collect();
+    let amounts: Vec<f64> = beds.iter().map(|touch| touch.amount).collect();
     if amounts.windows(2).all(|pair| pair[0] == pair[1]) {
         river.clear();
     }
@@ -80,9 +83,10 @@ fn water_stands_as_deep_as_river_depth_and_pond_depth_say_and_is_held_in() {
             let g = crate::spec::lawn_ground(&spec).unwrap();
             let (streams, ponds, rivers) = depths_of(&spec, &g);
             let deepest = |v: &[i32]| v.iter().copied().max().unwrap_or(0);
-            let amounts: Vec<f64> = spec.pulls.iter().filter(|(_, by)| by.y == crate::spec::SHARP + crate::spec::FLATTENS).map(|(_, by)| by.z).collect();
+            let amounts: Vec<f64> = river_beds(&spec).first().map_or_else(Vec::new, |bed| bed.iter().map(|touch| touch.amount).collect());
             let lowest = amounts.iter().copied().fold(f64::MAX, f64::min);
-            let bed = amounts.iter().filter(|z| **z == lowest).count() >= 5 && amounts.iter().any(|z| *z > lowest + 1.5);
+            // (a bed and the sill at the edge a cell over it: the sill at the head, at the lawn's water, is gone since the river and the pool are one water, land105)
+            let bed = amounts.iter().filter(|z| **z == lowest).count() >= 5 && amounts.iter().any(|z| *z > lowest + 0.5);
             with_beds += bed as usize;
             rivers_seen += (bed && !rivers.is_empty()) as usize;
             let rivers = if bed { rivers } else { Vec::new() };

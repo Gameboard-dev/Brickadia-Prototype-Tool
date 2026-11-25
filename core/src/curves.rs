@@ -288,28 +288,31 @@ pub fn catmull_rom(points: &[DVec3], closed: bool) -> Result<Vec<DVec3>, String>
     let mut out = Vec::new();
     let spans = if closed { n } else { n - 1 };
     for i in 0..spans as isize {
-        let (p0, p1, p2, p3) = (get(i - 1), get(i), get(i + 1), get(i + 2));
-        let t1 = p0.distance(p1).sqrt().max(1e-6);
-        let t2 = t1 + p1.distance(p2).sqrt();
-        let t3 = t2 + p2.distance(p3).sqrt().max(1e-6);
-        let mix = |a: DVec3, b: DVec3, ta: f64, tb: f64, t: f64| a.lerp(b, (t - ta) / (tb - ta));
-        // the Barry-Goldman pyramid
-        let piece = flatten(
-            |t| {
-                let (a1, a2, a3) = (
-                    mix(p0, p1, 0.0, t1, t),
-                    mix(p1, p2, t1, t2, t),
-                    mix(p2, p3, t2, t3, t),
-                );
-                let (b1, b2) = (mix(a1, a2, 0.0, t2, t), mix(a2, a3, t1, t3, t));
-                mix(b1, b2, t1, t2, t)
-            },
-            t1,
-            t2,
-        );
+        let (span, t1, t2) = catmull_rom_span(get(i - 1), get(i), get(i + 1), get(i + 2));
+        let piece = flatten(span, t1, t2);
         out.extend(piece.into_iter().skip((i > 0) as usize));
     }
     Ok(dedupe(out))
+}
+
+/// One span of [`catmull_rom`], from `p1` to `p2` with `p0` and `p3` the
+/// points either side: the curve as a function of its knot `t`, and the
+/// knots `p1` and `p2` are at, between which the span runs. For whatever
+/// reads a spline a span at a time and not as a whole polyline: a
+/// landscape's pond, whose outline is a closed one of these through points
+/// round its middle (`grass::profile::pond_distance`).
+pub fn catmull_rom_span(p0: DVec3, p1: DVec3, p2: DVec3, p3: DVec3) -> (impl Fn(f64) -> DVec3, f64, f64) {
+    let t1 = p0.distance(p1).sqrt().max(1e-6);
+    let t2 = t1 + p1.distance(p2).sqrt();
+    let t3 = t2 + p2.distance(p3).sqrt().max(1e-6);
+    let mix = |a: DVec3, b: DVec3, ta: f64, tb: f64, t: f64| a.lerp(b, (t - ta) / (tb - ta));
+    // the Barry-Goldman pyramid
+    let span = move |t: f64| {
+        let (a1, a2, a3) = (mix(p0, p1, 0.0, t1, t), mix(p1, p2, t1, t2, t), mix(p2, p3, t2, t3, t));
+        let (b1, b2) = (mix(a1, a2, 0.0, t2, t), mix(a2, a3, t1, t3, t));
+        mix(b1, b2, t1, t2, t)
+    };
+    (span, t1, t2)
 }
 
 /// Rational Bézier curve: the points are handles, and a weight above 1 pulls

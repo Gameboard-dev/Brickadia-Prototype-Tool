@@ -671,13 +671,29 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             if which >= count {
                 return Err(format!("the form has {count} added points, numbered from 0"));
             }
+            // (moved over the ground as dragging its dot moves it: a river's point bends the river, a pond's point its shore, and a river stays joined to its pond, see `brickloft_core::spec::move_touch`)
+            let moved = arguments.get("to").filter(|to| !to.is_null()).map(|to| three(Some(to), "to", brickloft_core::spec::MAX_SPAN)).transpose()?;
+            let changed = arguments.get("pulled_by").filter(|by| !by.is_null()).map(|by| three(Some(by), "pulled_by", brickloft_core::spec::MAX_SPAN)).transpose()?;
             if name == "remove_pull_point" {
                 spec.pulls.remove(which);
             } else {
-                spec.pulls[which].1 = DVec3::from_array(three(arguments.get("pulled_by"), "pulled_by", brickloft_core::spec::MAX_SPAN)?);
+                if moved.is_none() && changed.is_none() {
+                    return Err("give pulled_by, what the touch now does, or to, where it now is, or both".into());
+                }
+                if let Some(by) = changed {
+                    spec.pulls[which].1 = DVec3::from_array(by);
+                }
+                if let Some(to) = moved {
+                    brickloft_core::spec::move_touch(spec, which, brickloft_core::DVec2::new(to[0], to[1]));
+                }
             }
             brickloft_core::spec::build(&crate::state::fitted(most, spec))?;
+            let shaped = name == "move_pull_point" && forms[at].0.pulls.get(which).is_some_and(|(_, by)| brickloft_core::spec::is_shaped(*by));
             state.open(forms);
+            // (and a river's or pond's point moved on the form being edited is the touch the panel changes, its river's line drawn, as after a drag: see `State::guide_dots`)
+            if shaped && at == 0 {
+                state.touched = Some(which);
+            }
         }
         "line_up_arch" => {
             let at = index(&forms)?;

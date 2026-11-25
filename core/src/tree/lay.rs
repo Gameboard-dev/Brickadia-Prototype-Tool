@@ -65,6 +65,12 @@ pub struct Sculpt {
     /// the tufts within its range as thick as `amount` says, 0 to 100 (see
     /// `crate::grass::Grass::coverage`); later strokes over earlier ones
     pub tufts: bool,
+    /// Its outline, where otherwise it is round: how far its shore is from
+    /// its middle each of the sixteen ways round, bent into bays and spits
+    /// (see `crate::grass::profile::pond_distance`); Randomize's ponds
+    /// (`crate::spec::WARPED`, `crate::spec::pond_outline`). Worked out once
+    /// for the touch, and not again at every cell it reaches.
+    pub outline: Option<[f32; 16]>,
 }
 
 /// The least a brush reaches: under this a push is a spike.
@@ -100,6 +106,9 @@ pub const LEAST_RANGE: f64 = 4.0;
 /// is `pi * amount / (2 * range)`, 40 degrees only where the hill is
 /// more than half as high as its range, and 60 where it is higher than
 /// its range. Over the band the same height falls five times as steeply.
+///
+/// These curves are the landscape's shared height profiles
+/// (`crate::grass::profile::touch_share`).
 pub fn ground(touches: &[Sculpt], p: DVec3) -> f64 {
     ground_on(0.0, touches, p)
 }
@@ -114,20 +123,13 @@ pub fn ground_on(height: f64, touches: &[Sculpt], p: DVec3) -> f64 {
     let mut height = height;
     for touch in touches.iter().filter(|touch| !touch.tufts) {
         let range = touch.range.max(LEAST_RANGE);
-        let d = touch.at.truncate().distance(p.truncate());
+        // (a pond's touch reads its distance against its outline, a closed spline bent by noise, and reaches no further than a round one: see `profile::pond_distance`)
+        let d = if let Some(radii) = &touch.outline { crate::grass::profile::pond_distance(touch.at.truncate(), range, radii, p.truncate()) } else { touch.at.truncate().distance(p.truncate()) };
         if d >= range {
             continue;
         }
-        if touch.sharp {
-            let band = (range * 0.2).max(2.0).min(range);
-            let share = if d < range - band { 1.0 } else { 0.5 * (1.0 + (PI * (d - (range - band)) / band).cos()) };
-            height += if touch.flatten { (touch.amount - height) * share } else { touch.amount * share };
-        } else if touch.flatten {
-            let share = if d < range * 0.5 { 1.0 } else { 0.5 * (1.0 + (PI * (d - range * 0.5) / (range * 0.5)).cos()) };
-            height += (touch.amount - height) * share;
-        } else {
-            height += touch.amount * 0.5 * (1.0 + (PI * d / range).cos());
-        }
+        let share = crate::grass::profile::touch_share(d, range, touch.sharp, touch.flatten);
+        height += if touch.flatten { (touch.amount - height) * share } else { touch.amount * share };
     }
     height
 }

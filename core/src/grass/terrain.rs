@@ -55,9 +55,10 @@
 //! grid it is 60,000 places, and each ground reads the grid. The grids of
 //! the last few terrains are kept ([`basis`]).
 //!
-//! Everything is whole-number hashing and the four operations of
-//! arithmetic, so the same terrain is the same on any machine: no sine or
-//! cosine, which the platform's library may round differently.
+//! The noises are the landscape's shared ones ([`super::noise`]), which the
+//! pond outlines, the island's underside and the river's meander read too:
+//! whole-number hashing and the four operations of arithmetic, so the same
+//! terrain is the same on any machine.
 
 use super::*;
 use std::sync::Mutex;
@@ -107,95 +108,18 @@ pub fn usual_height(breadth: f64) -> f64 {
     if breadth >= base { 0.32 * breadth.powf(0.85) } else { 0.32 * base.powf(0.85) * (breadth.max(1.0) / base).powf(1.5) }
 }
 
-/// Sixteen directions, evenly round, for the gradients at the lattice's
-/// points: written out, so that no machine works out a cosine of its own.
-const WAYS: [(f64, f64); 16] = [
-    (1.0, 0.0), (0.923_879_532_511_286_7, 0.382_683_432_365_089_8), (0.707_106_781_186_547_6, 0.707_106_781_186_547_6), (0.382_683_432_365_089_8, 0.923_879_532_511_286_7),
-    (0.0, 1.0), (-0.382_683_432_365_089_8, 0.923_879_532_511_286_7), (-0.707_106_781_186_547_6, 0.707_106_781_186_547_6), (-0.923_879_532_511_286_7, 0.382_683_432_365_089_8),
-    (-1.0, 0.0), (-0.923_879_532_511_286_7, -0.382_683_432_365_089_8), (-0.707_106_781_186_547_6, -0.707_106_781_186_547_6), (-0.382_683_432_365_089_8, -0.923_879_532_511_286_7),
-    (0.0, -1.0), (0.382_683_432_365_089_8, -0.923_879_532_511_286_7), (0.707_106_781_186_547_6, -0.707_106_781_186_547_6), (0.923_879_532_511_286_7, -0.382_683_432_365_089_8),
-];
-
-/// A hash of a lattice point and a seed (a few rounds of multiply and
-/// shift, as `tree::hash`), whole.
-fn lattice(i: i32, j: i32, seed: u32) -> u32 {
-    let mut h = (i as u32).wrapping_mul(0x8DA6_B343) ^ (j as u32).wrapping_mul(0xD816_3841) ^ seed.wrapping_mul(0xCB1A_B31F);
-    h = (h ^ (h >> 16)).wrapping_mul(0x7FEB_352D);
-    h = (h ^ (h >> 15)).wrapping_mul(0x846C_A68B);
-    h ^ (h >> 16)
-}
-
-/// Gradient noise at `p`, about -1 to 1: Perlin's, eased by his quintic.
-fn gradient(p: DVec2, seed: u32) -> f64 {
-    let (fi, fj) = (p.x.floor(), p.y.floor());
-    let (fx, fy) = (p.x - fi, p.y - fj);
-    let (i, j) = (fi as i32, fj as i32);
-    let fade = |t: f64| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-    let dot = |di: i32, dj: i32| {
-        let (gx, gy) = WAYS[(lattice(i + di, j + dj, seed) & 15) as usize];
-        gx * (fx - di as f64) + gy * (fy - dj as f64)
-    };
-    let (u, v) = (fade(fx), fade(fy));
-    let (a, b) = (dot(0, 0) + u * (dot(1, 0) - dot(0, 0)), dot(0, 1) + u * (dot(1, 1) - dot(0, 1)));
-    // (a 2-D gradient noise of unit gradients reaches about 0.7: scaled to about 1)
-    1.414 * (a + v * (b - a))
-}
-
-/// The next octave's place: twice as fine, turned by about 37 degrees
-/// (cos 0.8, sin 0.6, a rotation in rational numbers) and moved, so that
-/// the octaves' lattices do not line up.
-fn finer(q: DVec2) -> DVec2 {
-    DVec2::new(1.6 * q.x - 1.2 * q.y + 17.3, 1.2 * q.x + 1.6 * q.y - 9.1)
-}
-
-/// Fractional Brownian motion: `octaves` of gradient noise, each twice as
-/// fine and half as strong; about -1 to 1.
-fn fbm(p: DVec2, octaves: u32, seed: u32) -> f64 {
-    let (mut sum, mut strength, mut whole, mut q) = (0.0, 1.0, 0.0, p);
-    for k in 0..octaves {
-        sum += strength * gradient(q, seed.wrapping_add(k.wrapping_mul(0x9E37)));
-        whole += strength;
-        strength *= 0.5;
-        q = finer(q);
-    }
-    sum / whole
-}
-
-/// Ridged noise, 0 to 1: sharp crests along the lines where gradient noise
-/// is 0, each octave weighted by the one before so that the fine crests
-/// stand on the large ones and the valleys between them are smooth.
-fn ridged(p: DVec2, octaves: u32, seed: u32) -> f64 {
-    let (mut sum, mut strength, mut whole, mut weight, mut q) = (0.0, 1.0, 0.0, 1.0, p);
-    for k in 0..octaves {
-        let crest = 1.0 - gradient(q, seed.wrapping_add(k.wrapping_mul(0x51ED))).abs().min(1.0);
-        let crest = crest * crest * weight;
-        weight = (crest * 1.8).clamp(0.0, 1.0);
-        sum += strength * crest;
-        whole += strength;
-        strength *= 0.5;
-        q = finer(q);
-    }
-    sum / whole
-}
-
-fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 impl Terrain {
     /// The terrain's own number at `q`, a place measured from its middle
     /// in breadths, before it is ranked: higher is higher ground.
     fn raw(&self, q: DVec2) -> f64 {
         let s = self.seed;
         // (moved by noise a third as large as the terrain's own features, so that a ridge bends and a valley winds)
-        let warp = DVec2::new(fbm(q * 1.3 + DVec2::new(3.1, 7.7), 3, s ^ 0xA11C), fbm(q * 1.3 + DVec2::new(-5.3, 2.9), 3, s ^ 0xB22D));
-        let w = q + warp * 0.32;
+        let w = q + noise::warp(q * 1.3, 3, s) * 0.32;
         // (about two of its largest features to a breadth: hills half the landscape across)
-        let rolling = 0.5 + 0.5 * fbm(w * 2.2, 5, s);
-        let crests = ridged(w * 1.8 + DVec2::new(11.0, 4.0), 5, s ^ 0xC33E);
+        let rolling = 0.5 + 0.5 * noise::fbm(w * 2.2, 5, s);
+        let crests = noise::ridged(w * 1.8 + DVec2::new(11.0, 4.0), 5, s ^ 0xC33E);
         // (where the ridges are: over about two fifths of the landscape, in one or two ranges)
-        let range = smoothstep(-0.1, 0.45, gradient(q * 1.1 + DVec2::new(2.3, -6.1), s ^ 0xD44F));
+        let range = noise::smoothstep(-0.1, 0.45, noise::gradient(q * 1.1 + DVec2::new(2.3, -6.1), s ^ 0xD44F));
         rolling * (1.0 - 0.75 * range) + (0.15 + 0.85 * crests) * 0.75 * range
     }
 }
@@ -271,6 +195,7 @@ impl Basis {
         let place = |c: usize| lo + DVec2::new((c % n[0]) as f64, (c / n[0]) as f64) * step;
         let rows: Vec<Vec<(f64, bool)>> = threads.map(n[1], 8, |j| (0..n[0]).map(|i| { let p = place(j * n[0] + i); (terrain.raw((p - terrain.at) / breadth), far(p) >= 0.0) }).collect());
         let (raw, inside): (Vec<f64>, Vec<bool>) = rows.into_iter().flatten().unzip();
+        let raw = spread_out(&raw, n, (0.15 * breadth / step).round().max(1.0) as usize);
         // ranked over the places inside the outline: the top of the lowlands and the highest ground
         let mut ranked: Vec<f64> = raw.iter().zip(&inside).filter(|(_, inside)| **inside).map(|(v, _)| *v).collect();
         ranked.sort_by(f64::total_cmp);
@@ -280,11 +205,43 @@ impl Basis {
             _ => (-1.0, 0.0, 1.0),
         };
         // (and nothing outside the outline, where the landscape's edge comes down to its floor: the flood's way out there is at the lawn's level, and a lowland near the edge is not filled to the height of the hills beyond it, which made it a flat as high as they)
-        let mut high: Vec<f64> = raw.iter().zip(&inside).map(|(v, inside)| if *inside { terrain.height * ramp((v - low) / (top - low), (least - low) / (top - low)) } else { 0.0 }).collect();
+        let mut high: Vec<f64> = raw.iter().zip(&inside).map(|(v, inside)| if *inside { terrain.height * ramp((v - low) / (top - low), (least - low) / (top - low)).min(1.15) } else { 0.0 }).collect();
         breached(&mut high, &inside, n);
         Basis { lo, step, n, high }
     }
 }
+
+/// The terrain's numbers `raw` on a grid `n` across with most of their
+/// broadest swell taken out: each less [`EVEN`] of their mean over the
+/// square `r` places to each side of it (a box blur, by a table of sums,
+/// <https://en.wikipedia.org/wiki/Summed-area_table>). The noise's largest
+/// octave is half a landscape across, and on some seeds it set the hills in
+/// one half and a broad low plain over the rest, which the ranking then made
+/// lowland (terrain95's pictures at 1000 by 800: the near third a plain,
+/// the hills in the back half). Less the mean round it, every part of the
+/// landscape has its high and its low ground, and the hills, as broad as
+/// they were, stand all over it.
+fn spread_out(raw: &[f64], n: [usize; 2], r: usize) -> Vec<f64> {
+    let (w, h) = (n[0], n[1]);
+    let mut sums = vec![0.0; (w + 1) * (h + 1)];
+    for j in 0..h {
+        for i in 0..w {
+            sums[(j + 1) * (w + 1) + i + 1] = raw[j * w + i] + sums[j * (w + 1) + i + 1] + sums[(j + 1) * (w + 1) + i] - sums[j * (w + 1) + i];
+        }
+    }
+    (0..w * h)
+        .map(|c| {
+            let (i, j) = (c % w, c / w);
+            let (i0, i1, j0, j1) = (i.saturating_sub(r), (i + r + 1).min(w), j.saturating_sub(r), (j + r + 1).min(h));
+            let sum = sums[j1 * (w + 1) + i1] - sums[j0 * (w + 1) + i1] - sums[j1 * (w + 1) + i0] + sums[j0 * (w + 1) + i0];
+            raw[c] - EVEN * sum / ((i1 - i0) * (j1 - j0)) as f64
+        })
+        .collect()
+}
+
+/// How much of the mean round it [`spread_out`] takes from each place:
+/// most, and not all, so that some parts are still hillier than others.
+const EVEN: f64 = 0.95;
 
 /// How much of a hollow's depth [`breached`] fills, the rest being cut
 /// through its rim: half, so that neither the fill's level floor nor the
@@ -430,5 +387,37 @@ mod tests {
             let p = basis.lo + DVec2::new(40.0, 50.0) * basis.step;
             assert!((basis.at(p) - basis.high[50 * n[0] + 40]).abs() < 1e-9);
         }
+    }
+
+    /// Hills stand all over a large landscape, and not in one half of it
+    /// with a plain over the rest (terrain95's pictures at 1000 by 800: the
+    /// near third a broad, gently sloping plain, the hills in the back half).
+    /// Of each ninth of the landscape (three by three), some share is hills,
+    /// ground over a quarter of the terrain's height.
+    #[test]
+    fn hills_stand_all_over_a_large_landscape() {
+        let (long, wide) = (1000.0, 800.0);
+        let breadth = f64::sqrt(long * wide);
+        let mut least: Vec<(u32, f64)> = Vec::new();
+        for seed in 1..=8u32 {
+            let terrain = Terrain { at: DVec2::ZERO, breadth, height: usual_height(breadth), seed };
+            let far = |p: DVec2| (long / 2.0 - p.x.abs()).min(wide / 2.0 - p.y.abs());
+            let basis = Basis::new(&terrain, DVec2::new(-long / 2.0, -wide / 2.0), DVec2::new(long / 2.0, wide / 2.0), &far, Threads::available());
+            let mut ninths = [(0usize, 0usize); 9];
+            for (c, h) in basis.high.iter().enumerate() {
+                let p = basis.lo + DVec2::new((c % basis.n[0]) as f64, (c / basis.n[0]) as f64) * basis.step;
+                if far(p) < 0.0 {
+                    continue;
+                }
+                let k = ((3.0 * (p.x / long + 0.5)) as usize).min(2) + 3 * ((3.0 * (p.y / wide + 0.5)) as usize).min(2);
+                ninths[k] = (ninths[k].0 + (*h > 0.25 * terrain.height) as usize, ninths[k].1 + 1);
+            }
+            let shares: Vec<f64> = ninths.iter().map(|(hills, all)| *hills as f64 / (*all).max(1) as f64).collect();
+            eprintln!("seed {seed}: hills in each ninth {:?}", shares.iter().map(|s| format!("{s:.2}")).collect::<Vec<_>>());
+            least.push((seed, shares.iter().copied().fold(1.0, f64::min)));
+        }
+        // (before the broad swell was taken out (spread_out), the least share was 0.02 to 0.16, 0.09 on the whole)
+        let mean = least.iter().map(|(_, share)| share).sum::<f64>() / least.len() as f64;
+        assert!(mean >= 0.18 && least.iter().all(|(_, share)| *share >= 0.08), "the least share of hills in a ninth, by seed: {least:?}");
     }
 }

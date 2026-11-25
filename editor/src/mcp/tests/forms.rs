@@ -972,6 +972,45 @@ fn a_canvas_is_added_given_a_picture_and_told_back() {
     assert!(told["canvas_set_because"].as_str().is_some_and(|why| why.contains("Fill is ticked")) && told["settings"]["fill"].as_str() == Some("true"), "{told}");
 }
 
+/// MCP moves a river's point as dragging its dot does: `move_pull_point`
+/// with `to` bends the river through it, the point now the touch the panel
+/// changes; a pond's shore point goes out along its own way; and the river
+/// stays joined to its pond when the pond is moved. Each is one step to
+/// undo, and a move with neither `to` nor `pulled_by` is refused.
+#[test]
+fn move_pull_point_moves_a_rivers_point_and_a_ponds_shore() {
+    use brickloft_core::spec::{is_pond, is_pond_point, river_point};
+    let mut state = State::new();
+    state.form = crate::state::Menu::Landscape;
+    state.preset();
+    state.refresh(|| 0.0);
+    state.randomize_lawn(1, 0).unwrap();
+    state.refresh(|| 0.0);
+    let pulls = state.spec.pulls.clone();
+    let i = (0..pulls.len()).filter(|i| river_point(pulls[*i].1) == Some(false)).nth(1).expect("a river of three points");
+    let to = pulls[i].0 + DVec3::new(6.0, -4.0, 0.0);
+    apply(&mut state, "move_pull_point", &json!({ "index": 0, "added_point": i, "to": to.to_array() }), || 0.0).unwrap();
+    assert!(state.spec.pulls[i].0.truncate().distance(to.truncate()) <= 1.0 && state.spec.pulls[i].1 == pulls[i].1 && state.touched == Some(i), "the river's point is at {} with {:?}", state.spec.pulls[i].0, state.spec.pulls[i].1);
+    assert!(state.undo() && state.spec.pulls == pulls, "not one step to undo");
+    // a pond's shore point: out along its way, however far to the side it is sent
+    let pond = (0..pulls.len()).find(|p| is_pond(pulls[*p].1)).expect("no pond");
+    let k = pond + 1;
+    assert!(is_pond_point(pulls[k].1));
+    let (middle, point) = (pulls[pond].0, pulls[k].0);
+    let way = (point - middle).truncate().normalize();
+    let sent = point + (way * 10.0 + way.perp() * 7.0).extend(0.0);
+    apply(&mut state, "move_pull_point", &json!({ "index": 0, "added_point": k, "to": sent.to_array() }), || 0.0).unwrap();
+    let now = (state.spec.pulls[k].0 - middle).truncate();
+    assert!(now.perp_dot(way).abs() <= 1.5 && now.length() > (point - middle).truncate().length() + 8.0, "the shore's point is at {now} from the middle, its way {way}");
+    // the pond moved: the river's end in it goes with it
+    state.undo();
+    let head = (0..pulls.len()).find(|j| river_point(pulls[*j].1) == Some(true)).unwrap();
+    apply(&mut state, "move_pull_point", &json!({ "index": 0, "added_point": pond, "to": (middle + DVec3::new(8.0, 0.0, 0.0)).to_array() }), || 0.0).unwrap();
+    assert_eq!(state.spec.pulls[head].0 - pulls[head].0, DVec3::new(8.0, 0.0, 0.0), "the river's end stayed behind its pond");
+    let refused = apply(&mut state, "move_pull_point", &json!({ "index": 0, "added_point": i }), || 0.0).unwrap_err();
+    assert!(refused.contains("pulled_by") && refused.contains("to"), "{refused}");
+}
+
 /// One picture a face through the tools: get_workspace lists a box's six
 /// faces with their sizes; open_canvas_image with `face` gives that face
 /// its own picture, the form's untouched, and is refused, saying what to

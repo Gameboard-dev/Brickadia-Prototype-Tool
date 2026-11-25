@@ -151,7 +151,7 @@ fn plated_with_water() -> Vec<(String, Spec)> {
     let mut all = plated_lawns(0);
     let lawn = land::settings(&with(plain(180.0, 120.0), |g| g.coverage = 0));
     all.push(("a landscape".into(), Spec { pulls: land::compose(&lawn, 2, None).unwrap().pulls, ..lawn }));
-    all.push(("the user's pond".into(), with(dug_to_the_edge(50), |g| g.coverage = 0)));
+    all.push(("the user's pond".into(), with(edge_water::dug_to_the_edge(50), |g| g.coverage = 0)));
     all.into_iter().map(|(name, spec)| (name, spec.snapped())).collect()
 }
 

@@ -567,7 +567,7 @@ its format. A `.brz` made by an earlier version (every save from before
 open it in the version that made it. The text files of one form's
 settings that saves were before that (`.txt`) are not listed at all. A
 save may come from anyone, so a form in it is held to what Claude may
-send over MCP: at most 64 points, and for a lawn 240 touches of the brush.
+send over MCP: at most 64 points, and for a lawn 480 touches of the brush.
 One with more is refused.
 
 ## Placing bricks
@@ -1870,6 +1870,18 @@ brush:
 - A touch leaves an orange dot. Drag it up or down to change how far it
   raises or lowers the ground, or the level it flattens to. Alt +
   right-click takes it off.
+- Randomize's rivers and ponds have blue dots, on the lawn's level: a
+  river's control points, a pond's middle and the sixteen points of its
+  shore. Click one and the river's line, or the pond's shore, shows as
+  small light-blue dots. Drag a river's dot over the ground and the river
+  bends through it, its bed, banks and water following, as a Spline's
+  point bends the Spline; drag a shore dot and the shore goes out or in
+  along its own way from the pond's middle; drag a pond's middle and the
+  pond moves. A river that runs into a pond stays in it: dragged out, the
+  pond's shore comes out to meet it; the pond moved or its shore brought
+  in, the river's end comes along. Each drag is one undo. The panel
+  changes such a dot's reach and depth, not its kind. Over MCP,
+  `move_pull_point` with `to` does the same.
 - **Change a touch already made** puts the last touch in the panel, with
   its **Height** (below 0 for a hollow), or for a flattening touch its
   **Level**. **Next** steps through the touches, and **Done** goes back to
@@ -1877,7 +1889,8 @@ brush:
 - After Alt + click, keep the button down and hold Ctrl as well to paint a
   stroke: the same touch, at the height you dragged the first to, is made
   again every 0.4 of its range as you move.
-- A patch takes 240 touches.
+- A patch takes 480 touches (Randomize's landscapes use up to about 190,
+  each pond its touch and 16 points of its shore).
 - **Foliage Brush** (tick it under the brush) makes Alt + drag paint
   instead of shape, over the brush's **Range**: **Type** Grass thickens
   the tufts to **Intensity** (a stroke of touches that leave the ground as
@@ -1980,7 +1993,8 @@ brush:
   largest hills about half the landscape across; a table of rock with a
   pond on it and a waterfall over its side to a pond below; a river along
   the valleys from that pond to the edge; and two to six ponds as the
-  patch has room for, tarns high in the hills and meres in the lowlands.
+  patch has room for, tarns high in the hills near lower water and meres
+  in the lowlands, each with an outline of bays and spits.
   Plants
   are set where each belongs, as forms of their own that you can pick,
   move, change or delete. **Climate** chooses which, and the ground's
@@ -2107,10 +2121,15 @@ brush:
   plates: a narrower width asked for is set to 150%, and a line under the
   slider says what was asked and why. River width widens the streams that run from raised ponds at once,
   and Randomize's river (its level bed wider) at the next press.
-  Randomize's river runs from the waterfall's lower pond, past a sill
-  that keeps the pond at its level, to the edge of the landscape and
-  over it, where it falls down the bank to the foot (or down a wall, or
-  off a floating island); a lawn whose pond is by the edge has none. Pond size enlarges the
+  Randomize's river runs out of the waterfall's lower pond, the two one
+  water, to the edge of the landscape and over it, where it falls down
+  the bank to the foot (or down a wall, or off a floating island); where
+  the pond is by the edge the river is short, but still water from the
+  pond to the bank. It runs away from the fall, towards the view, and
+  meanders on the way, as a river's sine-generated curve does: bends
+  about twelve river widths long, fewer on a short river so that three or
+  more fit, rounded all along and none tighter than about half the
+  river's width, some deeper than others. A mere near it is joined to it by a channel. Pond size enlarges the
   ponds Randomize digs: the waterfall's lower pond, the tarns on their
   hills and the meres in the low ground, each wider and as deep as
   before. The pond on the waterfall's table stays as it was, so that the

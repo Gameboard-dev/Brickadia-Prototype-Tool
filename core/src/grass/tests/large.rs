@@ -64,3 +64,34 @@ fn a_randomized_landscape_1000_by_800_is_built_in_its_time() {
     // (13.6 s before step 5, 2026-11-22)
     assert!(took < 40.0, "{took:.2} s");
 }
+
+/// Randomize's touches on lawns 216 by 144 to 1400 by 1100, several seeds
+/// each, facing either way: within what a lawn takes
+/// ([`crate::spec::MOST_TOUCHES`]), with a third of it to spare for the
+/// brush, and read back from a save. A pond is kept as its touch and 16
+/// points of its shore (`crate::spec::POND_POINT`): 500 by 400, seed 3,
+/// had 185 touches of the 240 there were (land107), and a landscape whose
+/// touches are over the most is refused when it is opened again.
+#[test]
+fn randomize_keeps_within_the_touches_a_lawn_takes() {
+    let (mut most, mut composed) = ((0, String::new()), Vec::new());
+    for (long, wide, seeds) in [(216.0, 144.0, 1..=4u64), (500.0, 400.0, 1..=6), (1000.0, 800.0, 1..=4), (1400.0, 1100.0, 1..=2)] {
+        for seed in seeds {
+            for facing in [None, Some(270)] {
+                let lawn = land::settings(&plain(long, wide));
+                let Ok(made) = land::compose(&lawn, seed, facing) else { continue };
+                let name = format!("{long}x{wide} seed {seed} facing {facing:?}");
+                composed.push(format!("{long}x{wide}: {}", made.pulls.len()));
+                if made.pulls.len() > most.0 {
+                    most = (made.pulls.len(), name.clone());
+                }
+                assert!(made.pulls.len() * 3 <= crate::spec::MOST_TOUCHES * 2, "{name}: {} touches of {}", made.pulls.len(), crate::spec::MOST_TOUCHES);
+                let saved = crate::report::spec_text(&Spec { pulls: made.pulls.clone(), ..lawn.clone() });
+                assert!(crate::report::parse_spec(&saved).is_ok_and(|read| read.pulls.len() == made.pulls.len()), "{name}: its save is not read back");
+            }
+        }
+    }
+    println!("the most touches: {} ({}), of {}; each landscape's {composed:?}", most.0, most.1, crate::spec::MOST_TOUCHES);
+    // (the largest lawns composed too, and not refused as too large)
+    assert!(composed.iter().any(|c| c.starts_with("1400x1100")), "{composed:?}");
+}
