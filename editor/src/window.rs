@@ -180,6 +180,9 @@ impl Desk {
                     window.request_redraw();
                 }
             }
+            // (the picture generator this editor started gives its model's memory back now, not after its idle minutes)
+            #[cfg(not(target_arch = "wasm32"))]
+            Event::LoopDestroyed => crate::generator::stop_service(),
             _ => {}
         });
     }

@@ -148,6 +148,11 @@ pub struct Job {
 }
 
 impl Job {
+    fn new(id: String, request: Request) -> Job {
+        let now = Instant::now();
+        Job { id, request, state: State::Queued, stage: Stage::Load, done: 0, of: 1, started: now, stage_started: now, steps_taken: Vec::new(), last_step: None, before: None, sampling_ended: None, cancel: Arc::new(AtomicBool::new(false)), png: None, pre_start: None, loaded: true, attempt: 1 }
+    }
+
     /// Where it has got, for the ETA.
     pub fn progress(&self, steps: u64) -> Progress {
         let elapsed = self.pre_start.map_or(0.0, |t| t.elapsed().as_secs_f64());
@@ -167,18 +172,20 @@ impl Job {
         if e.stage != Stage::Check && self.pre_start.is_none() {
             self.pre_start = Some(now);
         }
+        let was_picture = self.stage == Stage::Picture;
         if e.stage != self.stage {
             if e.stage == Stage::Picture {
                 self.before = self.pre_start.map(|t| (now - t).as_secs_f64());
                 self.last_step = Some(now);
             }
-            if self.stage == Stage::Picture {
+            if was_picture {
                 self.sampling_ended = Some(now);
             }
             self.stage = e.stage;
             self.stage_started = now;
         }
-        if e.stage == Stage::Picture && e.done > self.done {
+        // (a step timed only from the end of one before it: the first step's end, which enters the stage, starts the clock)
+        if was_picture && e.stage == Stage::Picture && e.done > self.done {
             if let Some(last) = self.last_step {
                 self.steps_taken.push((now - last).as_secs_f64());
             }
@@ -243,8 +250,7 @@ impl<B: Backend> Jobs<B> {
             return Err(Refusal::Busy);
         }
         let id = crate::token::hex(16);
-        let now = Instant::now();
-        inner.jobs.push_back(Job { id: id.clone(), request, state: State::Queued, stage: Stage::Load, done: 0, of: 1, started: now, stage_started: now, steps_taken: Vec::new(), last_step: None, before: None, sampling_ended: None, cancel: Arc::new(AtomicBool::new(false)), png: None, pre_start: None, loaded: true, attempt: 1 });
+        inner.jobs.push_back(Job::new(id.clone(), request));
         while inner.jobs.len() > KEPT {
             inner.jobs.pop_front();
         }
@@ -340,5 +346,33 @@ impl<B: Backend> Jobs<B> {
             }
             inner.idle_since = Instant::now();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_are_timed_from_the_first_steps_end_and_the_stages_before_from_after_the_check() {
+        let mut job = Job::new("a".into(), Request { prompt: "a rose".into(), seed: 1, width: 1024, height: 1024, extend: None });
+        job.loaded = false;
+        let e = |stage, done, of| Event { stage, done, of };
+        job.note(e(Stage::Check, 0, 100));
+        assert!(job.pre_start.is_none(), "the check is not part of the time before the first step");
+        job.note(e(Stage::Load, 0, 1));
+        assert!(job.pre_start.is_some());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        // (the first step's end enters the stage: no step timed yet, as its time is the load's too)
+        job.note(e(Stage::Picture, 1, 8));
+        assert!(job.steps_taken.is_empty());
+        assert!(job.before.is_some_and(|b| b >= 0.02));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        job.note(e(Stage::Picture, 2, 8));
+        assert_eq!(job.steps_taken.len(), 1);
+        assert!(job.steps_taken[0] >= 0.01 && job.steps_taken[0] < 1.0);
+        // (measured as a first picture's: the time before goes to `first`)
+        let m = job.measured(Instant::now());
+        assert!(m.first.is_finite() && m.before.is_nan());
     }
 }
