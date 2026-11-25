@@ -106,7 +106,7 @@ fn a_large_build_is_saved_as_a_world_brick_for_brick_as_its_prefab() {
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
 
     // (the prefab raised as the world was, onto the ground: see `on_ground`)
-    let prefab_bytes = prefab_within(&bricks, &forms, crate::brz::MOST_IN_A_CHUNK, saved.raise).unwrap().to_brz_vec().unwrap();
+    let prefab_bytes = prefab_within(&bricks, &forms, &[], crate::brz::MOST_IN_A_CHUNK, saved.raise).unwrap().to_brz_vec().unwrap();
     let from_prefab = every_brick(&Brz::read_slice(&prefab_bytes).unwrap().into_reader());
     let file = Brdb::open(&saved.path).unwrap().into_reader();
     let from_world = every_brick(&file);
@@ -235,13 +235,13 @@ fn bricks_over_a_chunks_limit_go_on_grids_of_their_own_each_where_it_was() {
     // the ball, whose chunks of the world's grid hold tens of thousands each, at a limit of 500; and the arches
     // alone, whose grid at an angle holds a few dozen, at a limit of a third of them
     let arches: Vec<Painted> = bricks.iter().filter(|b| b.2 > 0).copied().collect();
-    let on_arches = prefab_within(&arches, &forms, usize::MAX, 0).unwrap().grids[0].1.len();
+    let on_arches = prefab_within(&arches, &forms, &[], usize::MAX, 0).unwrap().grids[0].1.len();
     assert!(on_arches > 30, "{on_arches}");
     let folder = scratch("split");
     std::fs::create_dir_all(&folder).unwrap();
     for (bricks, most) in [(&bricks, 500), (&arches, on_arches / 3)] {
-        let whole = prefab_within(bricks, &forms, usize::MAX, 0).unwrap();
-        let split = prefab_within(bricks, &forms, most, 0).unwrap();
+        let whole = prefab_within(bricks, &forms, &[], usize::MAX, 0).unwrap();
+        let split = prefab_within(bricks, &forms, &[], most, 0).unwrap();
         assert!(split.grids.len() >= whole.grids.len() + 2, "{} grids", split.grids.len());
         // the bricks of the world in memory are those of the whole one, each where it was, each grid frozen
         let meant = bricks_in(&whole);
@@ -261,7 +261,7 @@ fn bricks_over_a_chunks_limit_go_on_grids_of_their_own_each_where_it_was() {
         assert_eq!(bounds(&split), bounds(&whole));
     }
     // a build under the limit is written as it was
-    let few = prefab_within(&bricks[..500], &forms[..1], 500, 0).unwrap();
+    let few = prefab_within(&bricks[..500], &forms[..1], &[], 500, 0).unwrap();
     assert!(few.grids.is_empty() && few.bricks.len() == 500);
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -280,7 +280,7 @@ fn a_world_of_over_a_million_bricks_in_one_chunk_is_saved_with_no_chunk_over_the
     // two grids: the world's, and one at its origin, of about half each
     assert_eq!(grids, 2);
     assert!(most <= crate::brz::MOST_IN_A_CHUNK && most < bricks.len() * 6 / 10, "{most} in a chunk");
-    same_bricks(&got, &bricks_in(&prefab_within(&bricks, &forms, usize::MAX, saved.raise).unwrap()));
+    same_bricks(&got, &bricks_in(&prefab_within(&bricks, &forms, &[], usize::MAX, saved.raise).unwrap()));
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -381,8 +381,8 @@ fn a_build_cut_onto_extra_grids_is_raised_as_one() {
     std::fs::create_dir_all(&folder).unwrap();
     // (a limit far under the ball's bricks, and the arches', so that both are cut)
     let most = 20;
-    let level = prefab_within(&bricks, &forms, most, 0).unwrap();
-    let raised = prefab_within(&bricks, &forms, most, 7).unwrap();
+    let level = prefab_within(&bricks, &forms, &[], most, 0).unwrap();
+    let raised = prefab_within(&bricks, &forms, &[], most, 7).unwrap();
     let path = folder.join("Cut.brdb");
     Brdb::create(&path).unwrap().save("test", &raised).unwrap();
     let (got, in_chunk, grids) = bricks_by_place(&Brdb::open(&path).unwrap().into_reader());
