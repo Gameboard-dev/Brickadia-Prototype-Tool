@@ -14,8 +14,9 @@
 //! pattern on its top (`pattern_flat_faces`). A band standing upright (an
 //! arch, a spline drawn in an upright plane, a circle facing sideways) is a
 //! wall where it is at least as thick as one brick or stone is long
-//! (`piece_length`): from the front each segment's bricks then run through
-//! it like an arch's voussoirs, each at least as deep as it is wide. A
+//! (`piece_length`), and is laid in voussoirs, a brick or stone to each
+//! segment in one ring or more (`curved::arch`; round 2 laid it as a wall
+//! along its curve, and each segment showed on its front as one slab). A
 //! thinner one keeps the fit on its own grid, its front showing the
 //! pattern in courses: there a segment would be a flat slab a brick long,
 //! which the user found worse (2026-11-25, on a 6 thick arch in bricks of
@@ -32,7 +33,7 @@
 //! that (see `pattern::settle`, which keeps bricks off it).
 
 use super::*;
-use crate::curved::{lay, laid_turned, measure, period, Laying, Plane, Sheet, Wall};
+use crate::curved::{lay, lay_arch, laid_turned, measure, period, Laying, Plane, Sheet, Voussoir, Wall};
 
 /// Whether `spec` is a band that is laid as a curved wall when it stands as
 /// one: its form, texture and settings (see the module's notes). Whether a
@@ -99,8 +100,13 @@ pub(super) fn band_wall(spec: &Spec, solid: &Solid, path: &[DVec3], threads: Thr
     let (long, tall) = (long.ceil() as usize + 2, *depth as usize);
     let opts = crate::fit_planar::Opts { max_ext: spec.max_ext, reach: spec.reach, threads };
     let sheet = Sheet::new(crate::maze::walls::sheet(&mosaic, long, tall, &opts), long, tall);
-    let how = Laying { plane, period: period(&mosaic), max_ext: spec.max_ext, whole: true };
-    let turned = lay(&wall, &sheet, &how);
-    let (solid, error) = measure(&wall, how.period);
+    let (turned, (solid, error)) = if *axis == 2 {
+        let how = Laying { plane, period: period(&mosaic), max_ext: spec.max_ext, whole: true };
+        (lay(&wall, &sheet, &how), measure(&wall, how.period))
+    } else {
+        // an upright band in voussoirs, coloured as the pattern's pieces are (see `curved::arch`)
+        let piece = Voussoir::of(&mosaic, sheet.piece_shades());
+        (lay_arch(&wall, &piece, plane, spec.max_ext), measure(&wall, piece.broad))
+    };
     Some(Built { turned, solid, error, path: path.to_vec(), grain: 1, ..Built::default() })
 }

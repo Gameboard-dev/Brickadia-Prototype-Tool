@@ -53,8 +53,16 @@
 //! - **Whole pieces.** A brick or a stone the joint falls through is laid
 //!   whole on the side that holds its middle, run straight on past the joint
 //!   in that segment's grid, as far as the run leaves the neighbour's face
-//!   by no more than [`TOLERANCE`]; past that it is split by the joint. That
+//!   by no more than `RUN_ON_STEP`; past that it is split by the joint. That
 //!   side has the joint, and the other side's rows clear it.
+//! - **Flush.** No corner at a joint stands out past the neighbour's face
+//!   by more than `CORNER`: the row on the outside of a bend stops short of
+//!   the mitre where running on to a whole column would stand out further
+//!   (`joint`). An open line's end segments lie along its own way at its
+//!   ends, so a wall's end (a maze's wall at a door) is flat and where the
+//!   line ends, not stepped a cell to a row.
+//! - **Arches.** A thick upright band is laid in voussoirs instead, a
+//!   segment to each brick or stone (see `arch`).
 //!
 //! ## Why not ramps
 //!
@@ -71,6 +79,14 @@ use glam::{DMat3, DVec2, DVec3};
 /// far a brick laid whole past a joint may leave the neighbouring segment's
 /// face: half a microbrick, the rounding any fitted surface has.
 pub const TOLERANCE: f64 = 0.5;
+
+/// How far a brick or stone laid whole past a joint may stand off the
+/// neighbouring segment's face, in cells. It was [`TOLERANCE`], and the
+/// user found the half-cell steps it left at tight bends and at a maze's
+/// joins ragged (2026-11-25, on round 2's pictures): now no corner at a
+/// joint stands out further than `CORNER`, a row's or a whole piece's, and
+/// a piece that would is split by the joint, each part on its own grid.
+const RUN_ON_STEP: f64 = CORNER;
 
 /// The most a brick or stone is run on past a joint, in its pattern's
 /// lengths: past a joint where the wall barely turns, any piece may be.
@@ -254,6 +270,17 @@ impl Sheet {
         if a < 0 || a as usize >= self.long || z >= self.tall { 0 } else { self.shades[a as usize * self.tall + z] }
     }
 
+    /// Each piece's colour number, in the order the sheet first has them.
+    pub fn piece_shades(&self) -> Vec<u8> {
+        let mut out = vec![0; self.middle.len()];
+        for (piece, shade) in self.piece.iter().zip(&self.shades) {
+            if *piece != NONE {
+                out[*piece as usize] = *shade;
+            }
+        }
+        out
+    }
+
     fn piece_at(&self, a: i64, z: i64) -> u32 {
         if a < 0 || a as usize >= self.long || z < 0 || z as usize >= self.tall { NONE } else { self.piece[a as usize * self.tall + z as usize] }
     }
@@ -342,6 +369,31 @@ impl Line {
         self.points[from..to.max(from)].iter().map(|r| off(*r)).fold(0.0, f64::max)
     }
 
+    /// How far along the line from its start (`start`) or back from its end
+    /// it keeps within `tolerance` of the straight line along its own way
+    /// there, found by halving.
+    fn along_way(&self, start: bool, tolerance: f64) -> f64 {
+        let long = self.long();
+        let (end, way) = if start { (self.at(0.0), self.way(0.0)) } else { (self.at(long), -self.way(long)) };
+        let off = |l: f64| -> f64 {
+            let range = if start { 0..self.along.partition_point(|s| *s <= l) } else { self.along.partition_point(|s| *s < long - l)..self.points.len() };
+            self.points[range].iter().map(|p| (*p - end).perp_dot(way).abs()).fold(0.0, f64::max)
+        };
+        if off(long) <= tolerance {
+            return long;
+        }
+        let (mut lo, mut hi) = (1.0_f64.min(long), long);
+        while hi - lo > 0.05 {
+            let mid = (lo + hi) / 2.0;
+            if off(mid) <= tolerance {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    }
+
     /// Which way the line goes at `s`.
     fn way(&self, s: f64) -> DVec2 {
         let (a, b) = (self.at((s - STEP).max(0.0)), self.at((s + STEP).min(self.long())));
@@ -354,12 +406,32 @@ impl Line {
 /// cut back to whole lengths of `period` where it is one or more.
 pub fn plan(path: &[DVec2], closed: bool, joints: &[f64], period: f64, tolerance: f64) -> Vec<f64> {
     let line = Line::new(path, closed);
-    cuts(&line, joints, period, tolerance)
+    cuts(&line, !closed, joints, period, tolerance)
 }
 
-fn cuts(line: &Line, joints: &[f64], period: f64, tolerance: f64) -> Vec<f64> {
+/// Where a line is cut (see [`plan`]). An open line's end segments lie along
+/// the line's own way at its ends, not along a chord (see [`lay`]): each is
+/// as long as the line keeps within `tolerance` of that way, and no longer.
+fn cuts(line: &Line, open: bool, joints: &[f64], period: f64, tolerance: f64) -> Vec<f64> {
     let long = line.long();
     let mut stops: Vec<f64> = joints.iter().copied().filter(|s| *s > 0.5 && *s < long - 0.5).collect();
+    if open {
+        // (Within `CORNER` and not the tolerance: the line along the way at
+        // an end leaves a curve on its outside, so the end segment's far
+        // corner stands out past the curve as far as the line leaves it.)
+        let (s, e) = (line.along_way(true, CORNER.min(tolerance)), line.along_way(false, CORNER.min(tolerance)));
+        if s + e < long - 1.0 {
+            // (a joint nearer the end than that makes the end segment shorter still)
+            if !stops.iter().any(|j| *j <= s) {
+                stops.push(s);
+            }
+            if !stops.iter().any(|j| *j >= long - e) {
+                stops.push(long - e);
+            }
+        } else if s < long - 1e-9 && stops.is_empty() {
+            stops.push(long * s / (s + e));
+        }
+    }
     stops.sort_by(f64::total_cmp);
     stops.dedup_by(|a, b| (*a - *b).abs() < 0.5);
     stops.push(long);
@@ -428,6 +500,10 @@ pub struct Laying {
 struct Segment {
     /// where it starts and ends along the sheet
     from: f64,
+    /// how far its grid is moved back along its way, under half a cell: its
+    /// column `x` lies at `x - from + shift` along it from `start`, so that
+    /// an end segment's last column ends where the line ends (see `lay`)
+    shift: f64,
     to: f64,
     start: DVec2,
     way: DVec2,
@@ -435,7 +511,7 @@ struct Segment {
     /// last segment's way to its own or from its way to the next (or the
     /// line's own way at an open end)
     turns: [f64; 2],
-    /// how far a piece may run on past each end ([`TOLERANCE`] over the turn), 0 where none may
+    /// how far a piece may run on past each end (`RUN_ON_STEP` over the turn's sine), 0 where none may
     run_on: [f64; 2],
     /// how long its chord is: a little less than `to - from`, the line's length between its ends
     chord: f64,
@@ -445,7 +521,8 @@ impl Segment {
     /// Where row `yc` (its middle's offset from the line, to the left)
     /// starts and ends along the sheet: on the mitre at each end.
     fn bounds(&self, yc: f64) -> (f64, f64) {
-        (self.from + yc * self.turns[0], self.from + self.chord - yc * self.turns[1])
+        let from = self.from - self.shift;
+        (from + yc * self.turns[0], from + self.chord - yc * self.turns[1])
     }
 
     /// The colour of column `a` in course `z`. A column of its own (its
@@ -501,6 +578,11 @@ const TOUCH: f64 = 1e-6;
 /// column, a cell of the next brick or stone, for a sliver no one sees.
 const SLACK: f64 = 0.05;
 
+/// How far the corner of a row on the outside of a bend may stand out past
+/// the neighbouring segment's face, where it runs on past the mitre to a
+/// whole column, in cells (see `joint`).
+const CORNER: f64 = 0.1;
+
 /// How far a row of one segment must start or end so that its cells clear
 /// a row of its neighbour at a joint, in the frame of the segment before
 /// (`x` along its way from the joint, `y` to the left), with the segment
@@ -553,8 +635,9 @@ fn joint(before: &Segment, after: &Segment, run_on: f64, rows: &[f64], tall: usi
     // at a closed line's seam is not the one after's start), and where its
     // corner is in each side's columns: the one before's columns are laid
     // along its chord, shorter than the line, so its chord ends at `g0`.
-    let (j0, j1) = (before.to, after.from);
-    let g0 = before.from + before.chord;
+    // (A grid moved by its `shift` has its columns that much further back.)
+    let (j0, j1) = (before.to, after.from - after.shift);
+    let g0 = before.from - before.shift + before.chord;
     // where each row's mitre falls, from the joint along each side's way: the least and most over the row's width
     let mitre = |yc: f64, sign: f64| -> (f64, f64) {
         let (p, q) = (sign * (yc - 0.5) * t, sign * (yc + 0.5) * t);
@@ -562,6 +645,28 @@ fn joint(before: &Segment, after: &Segment, run_on: f64, rows: &[f64], tall: usi
     };
     let span = |yc: f64| (yc - 0.5, yc + 0.5);
     let deep = rows.len();
+    // The row on the outside of the bend, whose face is convex there: run
+    // on past the mitre to a whole column, its corner stands out past the
+    // other side's face by what it runs on times the turn's sine (up to a
+    // third of a cell on a maze's inner rings, which the user saw as
+    // bricks jutting at the joins, 2026-11-25). Where that is more than
+    // `CORNER`, it stops at the last column short of the mitre and the
+    // other side's starts at the first clear of it: the notch left between
+    // them is where two bricks meet at an outside corner, and the rows
+    // within close the joint behind it.
+    let convex = if turn > 0.0 { 0 } else { deep - 1 };
+    let sine = turn.abs().sin();
+    // (the column the convex row reaches past its mitre at `m`, up or down the sheet, or short of it where that stands out too far)
+    let past = |m: f64, up: bool| -> i64 {
+        let whole = if up { (m - SLACK).ceil() } else { (m + SLACK).floor() };
+        if (whole - m).abs() * sine <= CORNER {
+            whole as i64
+        } else if up {
+            (m + SLACK).floor() as i64
+        } else {
+            (m - SLACK).ceil() as i64
+        }
+    };
     let (mut ends, mut starts) = (vec![0; deep * tall], vec![0; deep * tall]);
     for z in 0..tall {
         // Which side has the joint: the one after where a brick or stone
@@ -582,7 +687,7 @@ fn joint(before: &Segment, after: &Segment, run_on: f64, rows: &[f64], tall: usi
         let (ends, starts) = (&mut ends[z * deep..(z + 1) * deep], &mut starts[z * deep..(z + 1) * deep]);
         if first {
             for (r, yc) in rows.iter().enumerate() {
-                let reach = (g0 + mitre(*yc, -1.0).1 - SLACK).ceil() as i64;
+                let reach = if r == convex { past(g0 + mitre(*yc, -1.0).1, true) } else { (g0 + mitre(*yc, -1.0).1 - SLACK).ceil() as i64 };
                 // run on along the piece the joint falls through, if it ends within the run on allowed
                 let mut e = reach;
                 if crossing != NONE {
@@ -602,7 +707,7 @@ fn joint(before: &Segment, after: &Segment, run_on: f64, rows: &[f64], tall: usi
             }
         } else {
             for (r, yc) in rows.iter().enumerate() {
-                let reach = (j1 + mitre(*yc, 1.0).0 + SLACK).floor() as i64;
+                let reach = if r == convex { past(j1 + mitre(*yc, 1.0).0, false) } else { (j1 + mitre(*yc, 1.0).0 + SLACK).floor() as i64 };
                 let mut s = reach;
                 if crossing != NONE {
                     while sheet.piece_at(s - 1, z as i64) == crossing {
@@ -630,9 +735,31 @@ pub fn lay(wall: &Wall, sheet: &Sheet, how: &Laying) -> Vec<Turned> {
         return Vec::new();
     }
     let line = Line::new(&wall.path, wall.closed);
-    let cuts = cuts(&line, &wall.joints, how.period, TOLERANCE);
+    let cuts = cuts(&line, !wall.closed, &wall.joints, how.period, TOLERANCE);
     let n = cuts.len() - 1;
-    let points: Vec<DVec2> = cuts.iter().map(|s| line.at(*s)).collect();
+    let mut points: Vec<DVec2> = cuts.iter().map(|s| line.at(*s)).collect();
+    // An open line's end segments lie along its own way at its ends (`cuts`
+    // keeps them short enough to): the wall's end stands square to the
+    // line there, so on a grid along that way every row ends in the same
+    // column, and the end is flat and where the line's end is (each end
+    // segment's grid moved so, `shift`). Along a chord the rows ended a
+    // cell apart in steps, half a cell past the end or short of it (the
+    // ends of a maze's ring walls at its doorways).
+    let open_ends = !wall.closed && n >= 2;
+    if open_ends {
+        let (w0, w1) = (line.way(0.0), line.way(line.long()));
+        if n == 2 {
+            // (the two ways' lines meet where the one cut is)
+            let d = w0.perp_dot(w1);
+            let t = if d.abs() > 1e-9 { (points[2] - points[0]).perp_dot(w1) / d } else { -1.0 };
+            if t > 0.0 && t < line.long() {
+                points[1] = points[0] + w0 * t;
+            }
+        } else {
+            points[1] = points[0] + w0 * (points[1] - points[0]).dot(w0);
+            points[n - 1] = points[n] - w1 * (points[n] - points[n - 1]).dot(w1);
+        }
+    }
     let ways: Vec<DVec2> = (0..n).map(|i| (points[i + 1] - points[i]).normalize_or_zero()).collect();
     // The turn at each cut, from the way before it to the way after. At a
     // joint the rows end on the mitre, which halves the turn: a row `yc` to
@@ -657,18 +784,19 @@ pub fn lay(wall: &Wall, sheet: &Sheet, how: &Laying) -> Vec<Turned> {
         turns[k] = if end { turn.tan() } else { (turn / 2.0).tan() };
         // (pieces run on only at a joint between two segments, never at the wall's ends or at a closed line's seam, where the sheet starts again)
         if how.whole && k > 0 && k < n {
-            run_on[k] = (TOLERANCE / turn.abs().sin().max(1e-6)).min(MOST_RUN_ON * how.period);
+            run_on[k] = (RUN_ON_STEP / turn.abs().sin().max(1e-6)).min(MOST_RUN_ON * how.period);
         }
     }
     let segments: Vec<Segment> = (0..n)
-        .map(|i| Segment {
-            from: wall.start + cuts[i],
-            to: wall.start + cuts[i + 1],
-            start: points[i],
-            way: ways[i],
-            turns: [turns[i], turns[i + 1]],
-            run_on: [run_on[i], run_on[i + 1]],
-            chord: points[i].distance(points[i + 1]),
+        .map(|i| {
+            let (from, chord) = (wall.start + cuts[i], points[i].distance(points[i + 1]));
+            // (an end segment's first or last column, its end to half a cell, ends exactly where the line does)
+            let shift = match (open_ends, i) {
+                (true, 0) => from - (from - 0.5).ceil(),
+                (true, i) if i == n - 1 => from + chord - (from + chord - 0.5).ceil(),
+                _ => 0.0,
+            };
+            Segment { from, shift, to: wall.start + cuts[i + 1], start: points[i], way: ways[i], turns: [turns[i], turns[i + 1]], run_on: [run_on[i], run_on[i + 1]], chord }
         })
         .collect();
     let rows: Vec<f64> = (0..wall.thick).map(|r| r as f64 + 0.5 - wall.thick as f64 / 2.0).collect();
@@ -720,7 +848,7 @@ pub fn lay(wall: &Wall, sheet: &Sheet, how: &Laying) -> Vec<Turned> {
                 })
                 .collect();
             // the grid's origin: its cell 0 starts at the column `origin`, the fraction of a cell before the segment's start, and its row 0 on the wall's right face
-            let o = s.start + s.way * (origin - s.from) - n_ * (wall.thick as f64 / 2.0);
+            let o = s.start + s.way * (origin - s.from + s.shift) - n_ * (wall.thick as f64 / 2.0);
             let plane = how.plane;
             let turn = DMat3::from_cols(plane.lift(s.way, 0.0), plane.lift(n_, 0.0), plane.lift(DVec2::ZERO, plane.sign));
             Turned { turn, at: plane.lift(o, 0.0), bricks, shades }
@@ -728,8 +856,8 @@ pub fn lay(wall: &Wall, sheet: &Sheet, how: &Laying) -> Vec<Turned> {
         .collect()
 }
 
-/// `part` with every cell taken out that shares area with a brick of
-/// `others` in a course they share, its bricks then joined again: where one
+/// `part` with every cell taken out that shares area with the box of
+/// another part's cells in its grid, its bricks then joined again: where one
 /// wall runs into another (a maze's spoke into a ring wall), so that no cell
 /// is laid twice (see [`joint`] on why). The parts are level, turned about
 /// the upright alone, as a maze's walls are; a part that is not is
@@ -746,14 +874,18 @@ pub fn cleared(part: &Turned, others: &[Turned], max_ext: i32) -> Turned {
     let hi = [0, 1, 2].map(|k| part.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap());
     // (only the bricks near the part: a maze's spoke is near two ring walls' few segments of hundreds)
     let (plo, phi) = boxed(&outline(part, [lo[0], hi[0]], [lo[1], hi[1]]));
+    // Each other part as the whole strip its cells lie in, the same in
+    // every course: cleared against its bricks, a spoke's end followed the
+    // ring wall's joints and run-ons, which differ from course to course,
+    // and its top course stopped ragged at the join (the user, 2026-11-25).
     let theirs: Vec<([DVec2; 4], (DVec2, DVec2), (f64, f64))> = others
         .iter()
-        .filter(|t| level(t))
-        .flat_map(|t| {
-            t.bricks.iter().map(move |b| {
-                let p = outline(t, [b.min[0], b.min[0] + b.ext[0]], [b.min[1], b.min[1] + b.ext[1]]);
-                (p, boxed(&p), (t.at.z + b.min[2] as f64, t.at.z + (b.min[2] + b.ext[2]) as f64))
-            })
+        .filter(|t| level(t) && !t.bricks.is_empty())
+        .map(|t| {
+            let lo = [0, 1, 2].map(|k| t.bricks.iter().map(|b| b.min[k]).min().unwrap());
+            let hi = [0, 1, 2].map(|k| t.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap());
+            let p = outline(t, [lo[0], hi[0]], [lo[1], hi[1]]);
+            (p, boxed(&p), (t.at.z + lo[2] as f64, t.at.z + hi[2] as f64))
         })
         .filter(|(_, (l, h), _)| l.x < phi.x && plo.x < h.x && l.y < phi.y && plo.y < h.y)
         .collect();
@@ -845,11 +977,14 @@ fn boxes(cells: &[u8], size: [usize; 3], max_ext: i32) -> (Vec<CellBrick>, Vec<u
 /// thickness by its height.
 pub fn measure(wall: &Wall, period: f64) -> (f64, f64) {
     let line = Line::new(&wall.path, wall.closed);
-    let cuts = cuts(&line, &wall.joints, period, TOLERANCE);
+    let cuts = cuts(&line, !wall.closed, &wall.joints, period, TOLERANCE);
     let tall = (wall.high - wall.low) as f64;
     let error: f64 = cuts.windows(2).map(|c| 2.0 * 2.0 / 3.0 * line.departure(c[0], c[1]) * (c[1] - c[0])).sum();
     (line.long() * wall.thick as f64 * tall, error * tall)
 }
+
+mod arch;
+pub use arch::{lay_arch, Voussoir};
 
 #[cfg(test)]
 mod tests;

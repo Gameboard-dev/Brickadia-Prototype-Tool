@@ -1000,8 +1000,13 @@ mod tests {
         assert!(parts.len() > 10, "{} parts", parts.len());
         let mut tried = 0;
         for part in parts.iter().step_by(7) {
-            // a brick on the wall's face (row 0), long enough that the middle of its face is no other brick's
-            let Some((b, colour)) = part.bricks.iter().find(|(b, c)| b.min[1] == 0 && b.ext[0] >= 3 && b.ext[2] >= 2 && c.is_some()) else { continue };
+            // A brick on the wall's face (row 0), long enough that the middle
+            // of its face is no other brick's, and away from the part's ends:
+            // at a joint the neighbour's piece run on past it may stand a
+            // tenth of a cell in front of its face (`curved::RUN_ON_STEP`),
+            // and the eyedropper rightly finds that one first.
+            let (lo, hi) = (part.bricks.iter().map(|(b, _)| b.min[0]).min().unwrap_or(0), part.bricks.iter().map(|(b, _)| b.min[0] + b.ext[0]).max().unwrap_or(0));
+            let Some((b, colour)) = part.bricks.iter().find(|(b, c)| b.min[1] == 0 && b.ext[0] >= 3 && b.ext[2] >= 2 && b.min[0] >= lo + 3 && b.min[0] + b.ext[0] <= hi - 3 && c.is_some()) else { continue };
             let turn = brickloft_core::DMat3::from_cols_array_2d(&part.turn);
             let face = DVec3::new(b.min[0] as f64 + b.ext[0] as f64 / 2.0, 0.0, b.min[2] as f64 + b.ext[2] as f64 / 2.0);
             let world = crate::state::out_of_grid(&state.spec, DVec3::from_array(part.at) + turn * face + state.standing());
