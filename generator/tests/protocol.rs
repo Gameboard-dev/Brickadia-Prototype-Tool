@@ -6,7 +6,7 @@ use brickloft_generator::device::{Choice, Why};
 use brickloft_generator::eta::{Stage, Times};
 use brickloft_generator::http::{self, Installer, Service};
 use brickloft_generator::install::Fetch;
-use brickloft_generator::jobs::{Backend, Drawn, Event, Failure, Jobs, Request};
+use brickloft_generator::jobs::{Backend, Drawn, Event, Failure, Jobs, Request, TimesStore};
 use brickloft_generator::manifest::{hex, Manifest};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -101,7 +101,7 @@ fn start(step_ms: u64, fail: Option<(Failure, u32)>, choice: Choice) -> Running 
     let port = listener.local_addr().unwrap().port();
     let backend = StandIn { step: Duration::from_millis(step_ms), cancelled: AtomicBool::new(false), fail, failed: AtomicU32::new(0), loaded: AtomicBool::new(false), seen: Mutex::new(Vec::new()) };
     let times = Times { first: 2.0, before: 1.0, step_per_mp: 0.5, decode_per_mp: 0.1 };
-    let jobs = Jobs::new(backend, times, 8, Box::new(|_| {}));
+    let jobs = Jobs::new(backend, TimesStore::fixed(times), 8);
     let folder = std::env::temp_dir().join(format!("brickloft-generator-protocol-{}", brickloft_generator::token::hex(4)));
     let installer = Installer { folder, manifest: manifest(), fetch: Arc::new(Server(vec![("https://example.invalid/w.gguf".into(), WEIGHTS.to_vec())])), offer: vec!["model"], current: Mutex::new(None) };
     let service = Arc::new(Service { jobs: Some(jobs), token: TOKEN.into(), port, choice, missing: Vec::new(), refused: None, ram: 32 << 30, seconds: 25.0, installer, quit: AtomicBool::new(false) });
@@ -174,7 +174,10 @@ fn the_service_answers_only_the_editor_on_its_own_port_with_its_token() {
     assert_eq!(status, 200);
     assert_eq!((health["service"].as_str(), health["protocol"].as_u64()), (Some("brickloft-generator"), Some(2)));
     assert_eq!(health["packs"], json!([{ "name": "model", "installed": false, "download": WEIGHTS.len(), "disk": WEIGHTS.len() }]));
-    assert_eq!((health["offer"].clone(), health["seconds"].as_f64()), (json!(["model"]), Some(25.0)));
+    // (the seconds from the times measured for the model's layout, here the stand-in's: 1 s before, 7 steps of 0.5 s
+    // a megapixel and a decode of 0.1 at 1024 by 1024)
+    let mp = 1024.0 * 1024.0 / 1e6;
+    assert_eq!((health["offer"].clone(), health["seconds"].as_f64()), (json!(["model"]), Some(((1.0 + 7.0 * 0.5 * mp + 0.1 * mp) * 10.0f64).round() / 10.0)));
     assert_eq!((health["device"].as_str(), health["most_side"].as_u64()), (Some("cuda"), Some(1024)));
     assert_eq!(health["gpu"]["name"].as_str(), Some("NVIDIA GeForce RTX 4060 Ti"));
     assert_eq!(health["missing"], json!([]));

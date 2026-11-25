@@ -1,0 +1,73 @@
+# Builds a Windows release of the editor and the picture generator, with a
+# build provenance attestation for each program and a SHA256SUMS file, and
+# publishes them as a GitHub release (docs/generator.md, "Verifying a
+# release"). Run by hand only (dev-standards: no CI on private repos, as
+# every run is billed): Actions, Release, Run workflow, with the tag.
+#
+# The generator's runtime (stable-diffusion.cpp's DLLs) and its weights are
+# not built or shipped here: Install downloads them from the pinned
+# addresses in generator/manifest.txt and checks each against the SHA-256
+# compiled into the generator.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release's tag, such as v0.3.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write       # to create the release
+  id-token: write       # to sign the attestations
+  attestations: write   # to record them
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag
+        shell: pwsh
+        # (a tag of plain characters only: it becomes part of file names and a command line)
+        run: |
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$') { throw "the tag must look like v0.3.0, not '$env:TAG'" }
+
+      - name: Build
+        run: cargo build --release -p brickloft-editor -p brickloft-generator
+
+      - name: Test
+        run: cargo test --release -p brickloft-generator
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $dir = "brickloft-$env:TAG-windows-x64"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item target/release/brickloft.exe, target/release/brickloft-generator.exe, README.md, LICENSE, THIRD-PARTY.md $dir
+          Copy-Item docs/generator.md "$dir/generator.md"
+          Compress-Archive -Path "$dir/*" -DestinationPath "$dir.zip"
+          Copy-Item target/release/brickloft.exe, target/release/brickloft-generator.exe .
+          $files = @("brickloft.exe", "brickloft-generator.exe", "$dir.zip")
+          $lines = foreach ($f in $files) { "{0}  {1}" -f (Get-FileHash -Algorithm SHA256 $f).Hash.ToLower(), $f }
+          Set-Content -Path SHA256SUMS -Value $lines -Encoding ascii
+          "ZIP=$dir.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Attest the build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            brickloft.exe
+            brickloft-generator.exe
+            ${{ env.ZIP }}
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:TAG brickloft.exe brickloft-generator.exe $env:ZIP SHA256SUMS --title "Brickloft $env:TAG" --notes "Windows build. Verify a file with: gh attestation verify brickloft-generator.exe --repo ${{ github.repository }}. The picture generator downloads its runtime and model when Install is pressed; see generator.md in the zip."

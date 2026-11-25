@@ -87,6 +87,15 @@ pub trait Backend: Send + Sync + 'static {
     fn loaded(&self) -> bool {
         true
     }
+    /// Where the weights are kept (`layout::Layout::code`), or "" for a
+    /// model that has one way only: the times are kept for each.
+    fn layout(&self) -> &'static str {
+        ""
+    }
+    /// What memory is short, making pictures slower (`layout::Short::code`).
+    fn short(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 impl Failure {
@@ -159,6 +168,13 @@ impl Job {
         Progress { stage: self.stage, done: self.done, of: self.of, elapsed, in_stage: self.stage_started.elapsed().as_secs_f64(), steps_taken: self.steps_taken.clone(), megapixels: self.request.megapixels(), steps, loaded: self.loaded }
     }
 
+    /// Whether the model was set up and had drawn before this picture
+    /// began, so that its load stage is only getting it ready, not reading
+    /// it from disk (the editor names the stage so).
+    pub fn warm(&self) -> bool {
+        self.loaded
+    }
+
     /// Back to the start, for the picture tried again.
     fn restart(&mut self, loaded: bool) {
         let now = Instant::now();
@@ -215,7 +231,8 @@ pub enum Refusal {
 
 struct Inner {
     jobs: VecDeque<Job>,
-    times: Times,
+    /// the times measured for each layout, as read from the times files
+    times: Vec<(&'static str, Times)>,
     /// when the last job ended (or the service began), for the idle exit
     idle_since: Instant,
 }
@@ -227,13 +244,28 @@ pub struct Jobs<B: Backend> {
     wake: Condvar,
     /// the sampling steps of every picture
     pub steps: u64,
-    /// called with the new times after each picture, to keep them
-    keep_times: Box<dyn Fn(Times) + Send + Sync>,
+    /// the times last kept for a layout, or the prior for it
+    read_times: Box<dyn Fn(&str) -> Times + Send + Sync>,
+    /// called with a layout's new times after each picture, to keep them
+    keep_times: Box<dyn Fn(&str, Times) + Send + Sync>,
+}
+
+/// How the times of a layout are read and kept (the generator's files).
+pub struct TimesStore {
+    pub read: Box<dyn Fn(&str) -> Times + Send + Sync>,
+    pub keep: Box<dyn Fn(&str, Times) + Send + Sync>,
+}
+
+impl TimesStore {
+    /// The same times for every layout, kept nowhere: for the tests.
+    pub fn fixed(times: Times) -> TimesStore {
+        TimesStore { read: Box::new(move |_| times), keep: Box::new(|_, _| {}) }
+    }
 }
 
 impl<B: Backend> Jobs<B> {
-    pub fn new(backend: B, times: Times, steps: u64, keep_times: Box<dyn Fn(Times) + Send + Sync>) -> Arc<Jobs<B>> {
-        let jobs = Arc::new(Jobs { backend: Arc::new(backend), inner: Mutex::new(Inner { jobs: VecDeque::new(), times, idle_since: Instant::now() }), wake: Condvar::new(), steps, keep_times });
+    pub fn new(backend: B, store: TimesStore, steps: u64) -> Arc<Jobs<B>> {
+        let jobs = Arc::new(Jobs { backend: Arc::new(backend), inner: Mutex::new(Inner { jobs: VecDeque::new(), times: Vec::new(), idle_since: Instant::now() }), wake: Condvar::new(), steps, read_times: store.read, keep_times: store.keep });
         let worker = jobs.clone();
         std::thread::Builder::new().name("worker".into()).spawn(move || worker.work()).expect("the worker thread");
         jobs
@@ -241,6 +273,32 @@ impl<B: Backend> Jobs<B> {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The model, for its state.
+    pub fn backend(&self) -> &B {
+        &self.backend
+    }
+
+    /// The times for the layout the model is in now: those measured in it
+    /// on this computer before (kept in a file, so that a picture's first
+    /// estimate is right, not the prior's), else the prior.
+    fn times(&self, inner: &mut Inner) -> Times {
+        let layout = self.backend.layout();
+        if let Some((_, t)) = inner.times.iter().find(|(l, _)| *l == layout) {
+            return *t;
+        }
+        let t = (self.read_times)(layout);
+        inner.times.push((layout, t));
+        t
+    }
+
+    /// About how long a picture of `megapixels` takes with the model in
+    /// memory, seconds, in the layout it is in (or would be first set up in).
+    pub fn seconds(&self, megapixels: f64) -> f64 {
+        let t = self.times(&mut self.lock());
+        // (`before` runs to the end of the first step: see `eta::left`)
+        t.before + (self.steps - 1) as f64 * t.step_per_mp * megapixels + t.decode_per_mp * megapixels
     }
 
     /// Take a request as a new job, or refuse it while another runs.
@@ -273,10 +331,11 @@ impl<B: Backend> Jobs<B> {
 
     /// `f` of job `id`, with the seconds it has left, if there is one.
     pub fn with<T>(&self, id: &str, f: impl FnOnce(&Job, f64) -> T) -> Option<T> {
-        let inner = self.lock();
+        let mut inner = self.lock();
+        let times = self.times(&mut inner);
         let job = inner.jobs.iter().find(|j| j.id == id)?;
         let left = match job.state {
-            State::Queued | State::Running => eta::left(&job.progress(self.steps), inner.times),
+            State::Queued | State::Running => eta::left(&job.progress(self.steps), times),
             _ => 0.0,
         };
         Some(f(job, left))
@@ -341,8 +400,12 @@ impl<B: Backend> Jobs<B> {
                 };
             }
             if let Some(m) = learnt {
-                inner.times = inner.times.learn(m);
-                (self.keep_times)(inner.times);
+                let layout = self.backend.layout();
+                let t = self.times(&mut inner).learn(m);
+                if let Some(slot) = inner.times.iter_mut().find(|(l, _)| *l == layout) {
+                    slot.1 = t;
+                }
+                (self.keep_times)(layout, t);
             }
             inner.idle_since = Instant::now();
         }

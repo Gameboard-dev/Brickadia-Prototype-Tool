@@ -1,22 +1,25 @@
 //! The picture generator: a service on this computer's loopback, port
 //! 7879, that draws a picture from a prompt for the editor's Canvas
 //! (docs/generator.md). The editor starts it when Generate or Install is
-//! pressed and it is not running; it stops after ten minutes without a
-//! picture, or when the editor asks it to.
+//! first pressed and it is not running, and keeps it, with the model set
+//! up, until the editor closes; started by hand, it stops after ten
+//! minutes without a picture.
 //!
-//!   brickloft-generator [--device cuda|vulkan|cpu] [--port N] [--verbose]
+//!   brickloft-generator [--device cuda|vulkan|cpu] [--port N] [--editor-pid N] [--verbose]
 //!
 //! `--device` sets the device rather than choosing it (`device::choose`);
 //! `--port` listens on another port of the loopback (the editor passes its
-//! own `--generator-port`); `--verbose` writes stable-diffusion.cpp's own
-//! diagnostics and every progress report to the log too. All are
-//! documented in docs/generator.md, "Launch options".
+//! own `--generator-port`); `--editor-pid` is the editor that started it,
+//! whose end it ends with, even if the editor could not say goodbye;
+//! `--verbose` writes stable-diffusion.cpp's own diagnostics and every
+//! progress report to the log too. All are documented in
+//! docs/generator.md, "Launch options".
 
 use brickloft_generator::device::{self, Choice, Facts};
-use brickloft_generator::engine::{self, log, Engine};
+use brickloft_generator::engine::{self, log, Engine, Sd};
 use brickloft_generator::eta::{Kind, Times};
 use brickloft_generator::http::{self, Installer, Service};
-use brickloft_generator::jobs::Jobs;
+use brickloft_generator::jobs::{Jobs, TimesStore};
 use brickloft_generator::manifest::Manifest;
 use brickloft_generator::{install, nvml, places, probe, sd, token};
 use std::net::TcpListener;
@@ -28,12 +31,15 @@ use std::time::Duration;
 /// Where the service listens unless `--port` says otherwise, as the
 /// editor's client has it.
 const PORT: u16 = 7879;
-/// Seconds without a picture before the service stops, giving back the
-/// memory the model holds (about 10 GB of the computer's while loaded).
+/// Seconds without a picture before a service started by hand (without
+/// `--editor-pid`) stops, giving back the memory the model holds (about
+/// 10 GB of the computer's while set up). One the editor started stays
+/// until the editor closes: setting the model up again costs 20 s or
+/// more, which every picture after a pause would otherwise pay.
 const IDLE: f64 = 600.0;
 
 fn usage(what: &str) -> ! {
-    eprintln!("brickloft-generator: {what}; the options are --device cuda|vulkan|cpu, --port N and --verbose (docs/generator.md)");
+    eprintln!("brickloft-generator: {what}; the options are --device cuda|vulkan|cpu, --port N, --editor-pid N and --verbose (docs/generator.md)");
     std::process::exit(2);
 }
 
@@ -44,7 +50,7 @@ fn main() {
         std::process::exit(2);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (mut forced, mut port) = (None, PORT);
+    let (mut forced, mut port, mut editor) = (None, PORT, None);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -54,6 +60,10 @@ fn main() {
             }
             "--port" => {
                 port = args.get(i + 1).and_then(|p| p.parse().ok()).filter(|p| *p > 0).unwrap_or_else(|| usage("--port takes a port number from 1 to 65535"));
+                i += 1;
+            }
+            "--editor-pid" => {
+                editor = Some(args.get(i + 1).and_then(|p| p.parse::<u32>().ok()).filter(|p| *p > 0).unwrap_or_else(|| usage("--editor-pid takes a process id")));
                 i += 1;
             }
             "--verbose" => engine::TRACE.store(true, Ordering::Relaxed),
@@ -94,7 +104,7 @@ fn main() {
     };
     log::line("info", &format!("device: {} ({}), longest side {}", choice.code(), choice.card().unwrap_or("no card"), choice.most_side()));
 
-    let (api, mut missing, refused) = load_runtime(&folder, manifest, &choice, port);
+    let (api, mut missing, refused) = load_runtime(&folder, manifest, &choice, port, editor);
     if !manifest.pack("model").is_some_and(|p| p.present(&folder)) {
         missing.push("model".into());
     }
@@ -103,22 +113,25 @@ fn main() {
         Choice::Vulkan(..) => Kind::Vulkan,
         _ => Kind::Cpu,
     };
-    let times_file = folder.join(format!("times-{}.txt", choice.code()));
-    let times = std::fs::read_to_string(&times_file).ok().and_then(|t| Times::read(&t)).unwrap_or_else(|| Times::prior(kind));
+    // (the times measured for each device and layout, so that the first estimate of a picture is this computer's:
+    // a layout's times differ by many seconds, as where the weights are read from does)
+    let code = choice.code();
+    let (read_folder, keep_folder) = (folder.clone(), folder.clone());
+    let store = TimesStore {
+        read: Box::new(move |layout: &str| std::fs::read_to_string(read_folder.join(format!("times-{code}-{layout}.txt"))).ok().and_then(|t| Times::read(&t)).unwrap_or_else(|| Times::prior(kind, layout))),
+        keep: Box::new(move |layout: &str, t: Times| {
+            let _ = std::fs::write(keep_folder.join(format!("times-{code}-{layout}.txt")), t.line());
+        }),
+    };
     let side_mp = (choice.most_side() as f64).powi(2) / 1e6;
-    // (`before` runs to the end of the first step: see `eta::left`)
-    let seconds = times.before + (engine::STEPS - 1) as f64 * times.step_per_mp * side_mp + times.decode_per_mp * side_mp;
+    let prior = Times::prior(kind, "memory");
+    let seconds = prior.before + (engine::STEPS - 1) as f64 * prior.step_per_mp * side_mp + prior.decode_per_mp * side_mp;
     let jobs = match api {
         Some(api) if missing.is_empty() => {
-            let backend = matches!(choice, Choice::Cpu(_)).then_some("CPU");
-            match Engine::new(api, &folder, backend, kind) {
-                Ok(engine) => Some(Jobs::new(engine, times, engine::STEPS, Box::new(move |t: Times| { let _ = std::fs::write(&times_file, t.line()); }))),
-                Err(e) => {
-                    log::line("error", &format!("could not set up the model: {e}"));
-                    missing.push("model".into());
-                    None
-                }
-            }
+            let backend = matches!(choice, Choice::Cpu(_)).then(|| "CPU".to_string());
+            let entries = manifest.pack("model").map(|p| p.files().cloned().collect()).unwrap_or_default();
+            let engine = Engine::new(Sd { api, models: folder.join("models"), backend }, &folder, entries, kind);
+            Some(Jobs::new(engine, store, engine::STEPS))
         }
         _ => None,
     };
@@ -141,12 +154,25 @@ fn main() {
         std::thread::spawn(move || http::run(service, listener, stop));
     }
     log::line("info", &format!("listening on 127.0.0.1:{port}"));
-    // (stop when asked, or after IDLE seconds with no picture and no Install; checked each second, which costs nothing while idle)
+    let editor_gone = Arc::new(AtomicBool::new(false));
+    if let Some(pid) = editor {
+        let gone = editor_gone.clone();
+        std::thread::spawn(move || {
+            watch(pid);
+            gone.store(true, Ordering::Relaxed);
+        });
+    }
+    // (stop when asked, when the editor that started it has closed, or, started by hand, after IDLE seconds with no
+    // picture and no Install; checked each second, which costs nothing while idle)
     let mut idle_since = std::time::Instant::now();
     loop {
         std::thread::sleep(Duration::from_secs(1));
         if service.quit.load(Ordering::Relaxed) {
             log::line("info", "stopping: the editor asked");
+            break;
+        }
+        if editor_gone.load(Ordering::Relaxed) {
+            log::line("info", "stopping: the editor that started the generator has closed");
             break;
         }
         let installing = service.installer.current.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|i| matches!(i.state(), install::State::Running(_)));
@@ -158,7 +184,7 @@ fn main() {
         if installing {
             idle_since = std::time::Instant::now();
         }
-        if idle > IDLE {
+        if editor.is_none() && idle > IDLE {
             log::line("info", &format!("stopping: no picture for {} minutes", IDLE / 60.0));
             break;
         }
@@ -168,10 +194,49 @@ fn main() {
     std::process::exit(0);
 }
 
+/// Wait until process `pid` (the editor) has ended. The process handle is
+/// waited on, not polled, so this costs nothing; if it cannot be opened,
+/// the editor's own quit is the only end.
+/// <https://learn.microsoft.com/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject>
+fn watch(pid: u32) {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+            fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+            fn CloseHandle(handle: *mut c_void) -> i32;
+        }
+        /// SYNCHRONIZE: the right to wait on the process, and no other
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        const INFINITE: u32 = u32::MAX;
+        // SAFETY: plain calls with a handle checked before use and closed once
+        unsafe {
+            let handle = OpenProcess(SYNCHRONIZE, 0, pid);
+            if handle.is_null() {
+                log::line("warning", &format!("could not watch the editor (process {pid}): {}; the generator stops when the editor asks", std::io::Error::last_os_error()));
+                loop {
+                    std::thread::park();
+                }
+            }
+            WaitForSingleObject(handle, INFINITE);
+            CloseHandle(handle);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        // (elsewhere: whether /proc/PID is still there, each second)
+        while std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+}
+
 /// The runtime for the device, checked and loaded: the library (`None` if
 /// it is not installed, failed its check, or would not load), what is
 /// missing, and the file refused if one was.
-fn load_runtime(folder: &Path, manifest: &Manifest, choice: &Choice, port: u16) -> (Option<&'static sd::Api>, Vec<String>, Option<String>) {
+fn load_runtime(folder: &Path, manifest: &Manifest, choice: &Choice, port: u16, editor: Option<u32>) -> (Option<&'static sd::Api>, Vec<String>, Option<String>) {
     let Some(pack) = choice.runtime().and_then(|set| manifest.pack(set)) else { return (None, Vec::new(), None) };
     if !pack.present(folder) {
         return (None, vec!["runtime".into()], None);
@@ -197,6 +262,9 @@ fn load_runtime(folder: &Path, manifest: &Manifest, choice: &Choice, port: u16) 
             if let Ok(exe) = std::env::current_exe() {
                 let mut again = std::process::Command::new(exe);
                 again.args(["--device", "vulkan", "--port", &port.to_string()]);
+                if let Some(pid) = editor {
+                    again.args(["--editor-pid", &pid.to_string()]);
+                }
                 if engine::TRACE.load(Ordering::Relaxed) {
                     again.arg("--verbose");
                 }

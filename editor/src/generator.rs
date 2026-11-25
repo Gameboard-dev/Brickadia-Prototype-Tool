@@ -102,11 +102,15 @@ pub fn program() -> Option<PathBuf> {
 }
 
 /// Start the generator on [`port`], not waiting for it: no window of its
-/// own, nothing read from or written to it but over the loopback.
+/// own, nothing read from or written to it but over the loopback. It is
+/// given this editor's process id and stays, its model set up, until this
+/// editor closes (it watches the process, so it ends even if the editor
+/// cannot ask it to), so that a picture after the first never waits for
+/// the model to be read again.
 fn launch() -> Result<(), String> {
     let path = program().ok_or_else(|| Link::NotShipped.sentence())?;
     let mut command = std::process::Command::new(&path);
-    command.args(["--port", &port().to_string()]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    command.args(["--port", &port().to_string(), "--editor-pid", &std::process::id().to_string()]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -157,6 +161,10 @@ pub struct Status {
     /// the computer's memory and the disk's free bytes
     pub ram: u64,
     pub disk_free: Option<u64>,
+    /// where the model's weights are (`memory`, `lean`, `disk`), and what
+    /// memory is short, making pictures slower (`card_busy`, `memory_short`)
+    pub layout: &'static str,
+    pub short: Option<&'static str>,
 }
 
 impl Status {
@@ -299,8 +307,20 @@ impl Status {
                 let reason = if why == "card_too_small" { "No graphics card here has the 6 GB of its own memory the model needs" } else { "No graphics card was found that the generator can use" };
                 Some(format!("{reason}, so pictures are drawn on the processor: each takes about {} and is at most {} pixels across, so a large Canvas gets a coarser picture. Press Generate and leave the editor open while it draws; for quicker, finer pictures, use a computer with a graphics card of 6 GB or more.", seconds(self.seconds), self.most_side))
             }
-            _ => None,
+            _ => self.slower(&card),
         }
+    }
+
+    /// The note when memory another program holds makes pictures slower:
+    /// the generator chose so itself, and goes back to full speed on its
+    /// own once the memory is free, at the next Generate.
+    fn slower(&self, card: &str) -> Option<String> {
+        let back = "then press Generate: the generator sees the memory free and goes back to full speed";
+        Some(match (self.short?, self.layout) {
+            ("card_busy", _) => format!("Another program is using much of the {card}'s memory, so the generator moves its model to the card piece by piece at every step and each picture takes longer than usual. Close the program using the graphics card (a game, a video, another AI program), {back}."),
+            (_, "disk") => format!("The computer's memory is too short to hold the generator's 10 GB model, so it reads the model from disk at every step and each picture takes minutes rather than seconds. Close programs you are not using (a browser with many tabs, the game), {back}."),
+            _ => format!("The computer's memory is short, so the generator reads part of its model from disk for every picture, which adds a few seconds to each. Close programs you are not using (a browser with many tabs, the game), {back}."),
+        })
     }
 }
 
@@ -536,8 +556,14 @@ fn status_of(map: &Map<String, Value>) -> Status {
         offer: names("offer", &PACKS),
         ram: number(map.get("ram"), 1e15).unwrap_or(0.0) as u64,
         disk_free: number(map.get("disk_free"), 1e16).map(|n| n as u64),
+        layout: one_of(map.get("layout"), &LAYOUTS).unwrap_or(""),
+        short: one_of(map.get("short"), &SHORTS),
     }
 }
+
+/// The layouts and shortages the service names (`generator/src/layout.rs`).
+const LAYOUTS: [&str; 3] = ["memory", "lean", "disk"];
+const SHORTS: [&str; 2] = ["card_busy", "memory_short"];
 
 /// Ask the service whether it is there and what it can do. Never starts it.
 pub fn health() -> Link {
@@ -612,10 +638,14 @@ pub fn install_failure(code: &str) -> String {
     }
 }
 
-/// The editor's name for a picture's stage, with its count.
-fn stage(name: &str, done: u64, of: u64) -> Option<String> {
+/// The editor's name for a picture's stage, with its count. `warm`: the
+/// model was set up by an earlier picture, so its load stage only gets it
+/// ready (a second or two) and is not called loading, which would say the
+/// model is read again for every picture.
+fn stage(name: &str, done: u64, of: u64, warm: bool) -> Option<String> {
     Some(match name {
         "check" => "Checking the model's files".into(),
+        "load" if warm => "Getting ready".into(),
         "load" => "Loading the model".into(),
         "encode" => "Reading the prompt".into(),
         "picture" => format!("Step {} of {}", done.min(of), of),
@@ -675,7 +705,8 @@ fn run(ask: Ask, send: &Sender<Update>, stop: &AtomicBool) {
         match short(map.get("state")).as_deref() {
             Some("running") => {
                 let (done, of) = (number(map.get("done"), 1e12).unwrap_or(0.0) as u64, number(map.get("of"), 1e12).unwrap_or(1.0).max(1.0) as u64);
-                if let Some(mut name) = short(map.get("stage")).as_deref().and_then(|s| stage(s, done, of)) {
+                let warm = map.get("warm").and_then(Value::as_bool).unwrap_or(false);
+                if let Some(mut name) = short(map.get("stage")).as_deref().and_then(|s| stage(s, done, of, warm)) {
                     if map.get("attempt").and_then(Value::as_u64) == Some(2) {
                         name = format!("Trying again: {name}");
                     }
@@ -684,7 +715,15 @@ fn run(ask: Ask, send: &Sender<Update>, stop: &AtomicBool) {
                     let _ = send.send(Update::Progress(name, share, eta));
                 }
             }
-            Some("done") => break,
+            Some("done") => {
+                // (the service as it is now, for the panel: a note if memory was short for this picture)
+                if map.contains_key("short") || map.contains_key("layout") {
+                    if let Link::Answered(s) = health() {
+                        let _ = send.send(Update::Link(Link::Answered(s)));
+                    }
+                }
+                break;
+            }
             Some("cancelled") => {
                 let _ = send.send(Update::Cancelled);
                 return;
@@ -853,7 +892,25 @@ mod tests {
         let refused = answered(json!({ "refused": "runtime/cuda/ggml.dll" }));
         assert!(refused.note().unwrap().contains("runtime/cuda/ggml.dll") && refused.note().unwrap().contains("Press Install") && refused.installable());
         assert!(Link::NotShipped.note().unwrap().contains("not installed with this editor"));
+        // (memory short: said with its cause and what to close, whatever layout the service names)
+        let busy = answered(json!({ "layout": "memory", "short": "card_busy" }));
+        let note = busy.note().unwrap();
+        assert!(busy.ready() && note.contains("Another program") && note.contains("takes longer") && note.contains("Close the program using the graphics card"), "{note}");
+        let lean = answered(json!({ "layout": "lean", "short": "memory_short" }));
+        let note = lean.note().unwrap();
+        assert!(note.contains("memory is short") && note.contains("a few seconds") && note.contains("Close programs"), "{note}");
+        let disk = answered(json!({ "layout": "disk", "short": "memory_short" }));
+        assert!(disk.note().unwrap().contains("minutes rather than seconds"));
+        let strange = answered(json!({ "layout": "<b>", "short": "rm -rf" }));
+        assert!((strange.layout, strange.short, strange.note()) == ("", None, None));
         assert!(Link::Stopped.note().is_none() && Link::Stopped.usable());
+    }
+
+    #[test]
+    fn a_picture_after_the_first_is_not_said_to_load_the_model() {
+        assert_eq!(stage("load", 0, 1, false).as_deref(), Some("Loading the model"));
+        assert_eq!(stage("load", 0, 1, true).as_deref(), Some("Getting ready"));
+        assert_eq!(stage("picture", 3, 8, true).as_deref(), Some("Step 3 of 8"));
     }
 
     #[test]

@@ -7,7 +7,8 @@
 //! - [`install`], [`zip`]: the Install action's downloads and archives;
 //! - [`nvml`], [`probe`]: the cards and their memory, before any DLL loads;
 //! - [`device`]: which device draws, and why;
-//! - [`engine`]: the model as a [`jobs::Backend`];
+//! - [`engine`]: the model as a [`jobs::Backend`], set up once and kept;
+//! - [`layout`]: where its weights live, from the memory free;
 //! - [`jobs`]: one picture at a time, its progress and cancel;
 //! - [`eta`]: the live ETA;
 //! - [`http`]: the protocol the editor speaks;
@@ -19,6 +20,7 @@ pub mod eta;
 pub mod http;
 pub mod install;
 pub mod jobs;
+pub mod layout;
 pub mod manifest;
 pub mod nvml;
 pub mod picture;

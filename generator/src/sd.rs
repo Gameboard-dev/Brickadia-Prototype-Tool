@@ -82,6 +82,7 @@ pub struct Api {
     pub ctx_free: unsafe extern "C" fn(*mut Ctx),
     pub ctx_get_dgl_ctx: unsafe extern "C" fn(*mut Ctx) -> *mut DglCtx,
     pub dgl_ctx_unload_models: unsafe extern "C" fn(*mut DglCtx) -> Status,
+    pub dgl_ctx_release_staging: unsafe extern "C" fn(*mut DglCtx) -> Status,
     pub generate_image: unsafe extern "C" fn(*mut Ctx, *const Opt, *mut *mut SdResult) -> Status,
     pub cancel_generation: unsafe extern "C" fn(*mut Ctx, c_int),
     pub result_get_image_count: unsafe extern "C" fn(*const SdResult) -> usize,
@@ -215,6 +216,7 @@ fn load_checked(dir: &Path) -> Result<Api, String> {
         ctx_free: get!(sd, "sd_ctx_free"),
         ctx_get_dgl_ctx: get!(sd, "sd_ctx_get_dgl_ctx"),
         dgl_ctx_unload_models: get!(sd, "sd_dgl_ctx_unload_models"),
+        dgl_ctx_release_staging: get!(sd, "sd_dgl_ctx_release_staging"),
         generate_image: get!(sd, "sd_generate_image"),
         cancel_generation: get!(sd, "sd_cancel_generation"),
         result_get_image_count: get!(sd, "sd_result_get_image_count"),
@@ -446,6 +448,15 @@ impl<'a> Model<'a> {
         // SAFETY: a live, idle context; the DGL context is borrowed from it
         let status = unsafe { (self.api.dgl_ctx_unload_models)((self.api.ctx_get_dgl_ctx)(self.raw)) };
         if status == OK { Ok(()) } else { Err(format!("could not release the model: status {status}, {}", self.api.last_error())) }
+    }
+
+    /// Give back the card's copies of weights kept in the computer's
+    /// memory, idle between pictures (`sd_dgl_ctx_release_staging`); the
+    /// next picture stages them again.
+    pub fn release_staging(&self) -> Result<(), String> {
+        // SAFETY: a live, idle context; the DGL context is borrowed from it
+        let status = unsafe { (self.api.dgl_ctx_release_staging)((self.api.ctx_get_dgl_ctx)(self.raw)) };
+        if status == OK { Ok(()) } else { Err(format!("could not release the card's copies of the weights: status {status}, {}", self.api.last_error())) }
     }
 
     /// Report progress on this context to `cb` with `data`; `None` stops.
