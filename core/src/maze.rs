@@ -694,13 +694,19 @@ impl Layout {
                 all.push((curve(a, b), false, start(a), met(a, b)));
             }
         }
+        // A spoke runs from the middle of the ring wall inside it to the
+        // middle of the one outside it, and is then cut back to the ring
+        // walls' faces (`curved::cleared`): run on through them to their far
+        // faces, as its outline is, it laid its cells where theirs are, and
+        // the two showed through each other in stripes on the walls' tops
+        // and on the rim's outer face.
         let spoke_long = self.spoke_long();
         for k in 1..rings {
             let n = self.counts[k];
             for d in (0..n).filter(|d| self.standing[self.spoke(k, *d)]) {
                 let way = DVec2::from_angle((d + 1) as f64 * TAU / n as f64);
-                let line = vec![self.centre + way * (k as f64 * gap - half), self.centre + way * ((k + 1) as f64 * gap + half)];
-                all.push((line, false, (self.strips[rings + k - 1] + d * spoke_long) as f64, Vec::new()));
+                let line = vec![self.centre + way * (k as f64 * gap), self.centre + way * ((k + 1) as f64 * gap)];
+                all.push((line, false, (self.strips[rings + k - 1] + d * spoke_long) as f64 + half, Vec::new()));
             }
         }
         all

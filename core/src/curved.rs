@@ -728,6 +728,81 @@ pub fn lay(wall: &Wall, sheet: &Sheet, how: &Laying) -> Vec<Turned> {
         .collect()
 }
 
+/// `part` with every cell taken out that shares area with a brick of
+/// `others` in a course they share, its bricks then joined again: where one
+/// wall runs into another (a maze's spoke into a ring wall), so that no cell
+/// is laid twice (see [`joint`] on why). The parts are level, turned about
+/// the upright alone, as a maze's walls are; a part that is not is
+/// returned as it is.
+pub fn cleared(part: &Turned, others: &[Turned], max_ext: i32) -> Turned {
+    let level = |t: &Turned| (t.turn.z_axis - DVec3::Z).length() < 1e-9;
+    if part.bricks.is_empty() || !level(part) {
+        return part.clone();
+    }
+    // a brick's outline on the ground, its box there, and the heights it spans
+    let outline = |t: &Turned, x: [i32; 2], y: [i32; 2]| [(x[0], y[0]), (x[1], y[0]), (x[1], y[1]), (x[0], y[1])].map(|(x, y)| t.point(DVec3::new(x as f64, y as f64, 0.0)).truncate());
+    let boxed = |p: &[DVec2; 4]| p.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), q| (lo.min(*q), hi.max(*q)));
+    let lo = [0, 1, 2].map(|k| part.bricks.iter().map(|b| b.min[k]).min().unwrap());
+    let hi = [0, 1, 2].map(|k| part.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap());
+    // (only the bricks near the part: a maze's spoke is near two ring walls' few segments of hundreds)
+    let (plo, phi) = boxed(&outline(part, [lo[0], hi[0]], [lo[1], hi[1]]));
+    let theirs: Vec<([DVec2; 4], (DVec2, DVec2), (f64, f64))> = others
+        .iter()
+        .filter(|t| level(t))
+        .flat_map(|t| {
+            t.bricks.iter().map(move |b| {
+                let p = outline(t, [b.min[0], b.min[0] + b.ext[0]], [b.min[1], b.min[1] + b.ext[1]]);
+                (p, boxed(&p), (t.at.z + b.min[2] as f64, t.at.z + (b.min[2] + b.ext[2]) as f64))
+            })
+        })
+        .filter(|(_, (l, h), _)| l.x < phi.x && plo.x < h.x && l.y < phi.y && plo.y < h.y)
+        .collect();
+    let size = [0, 1, 2].map(|k| (hi[k] - lo[k]) as usize);
+    let at = |x: i32, y: i32, z: i32| ((z - lo[2]) as usize * size[1] + (y - lo[1]) as usize) * size[0] + (x - lo[0]) as usize;
+    let mut cells = vec![u8::MAX; size[0] * size[1] * size[2]];
+    for (b, shade) in part.bricks.iter().zip(&part.shades) {
+        for z in b.min[2]..b.min[2] + b.ext[2] {
+            for y in b.min[1]..b.min[1] + b.ext[1] {
+                for x in b.min[0]..b.min[0] + b.ext[0] {
+                    cells[at(x, y, z)] = *shade;
+                }
+            }
+        }
+    }
+    // (a column of cells at a time: the bricks it shares area with on the ground, then the heights)
+    for y in lo[1]..hi[1] {
+        for x in lo[0]..hi[0] {
+            let cell = outline(part, [x, x + 1], [y, y + 1]);
+            let (clo, chi) = boxed(&cell);
+            let over: Vec<(f64, f64)> = theirs.iter().filter(|(_, (l, h), _)| l.x < chi.x && clo.x < h.x && l.y < chi.y && clo.y < h.y).filter(|(p, ..)| shared_area(&cell, p) > TOUCH).map(|t| t.2).collect();
+            for (a, b) in over {
+                for z in lo[2]..hi[2] {
+                    let (z0, z1) = (part.at.z + z as f64, part.at.z + z as f64 + 1.0);
+                    if z0 < b - 1e-9 && a < z1 - 1e-9 {
+                        cells[at(x, y, z)] = u8::MAX;
+                    }
+                }
+            }
+        }
+    }
+    let (bricks, shades) = boxes(&cells, size, max_ext);
+    let bricks = bricks.into_iter().map(|b| CellBrick { min: [0, 1, 2].map(|k| b.min[k] + lo[k]), ..b }).collect();
+    Turned { turn: part.turn, at: part.at, bricks, shades }
+}
+
+/// The area two convex outlines share, each with its corners anticlockwise.
+fn shared_area(a: &[DVec2], b: &[DVec2]) -> f64 {
+    let mut poly = a.to_vec();
+    for i in 0..b.len() {
+        let (p, q) = (b[i], b[(i + 1) % b.len()]);
+        poly = clip(&poly, |r| (q - p).perp_dot(r - p));
+        if poly.len() < 3 {
+            return 0.0;
+        }
+    }
+    area(&poly)
+}
+
 /// Cells of colour numbers (`u8::MAX` for none), `size` each way, as
 /// boxes: each a run along x as long as it goes, then grown across y and
 /// up z while every cell it takes is its colour and not yet taken.

@@ -982,6 +982,36 @@ mod tests {
     use super::*;
     use brickloft_core::bricks::find;
 
+    /// The eyedropper on a brick of a part on a grid of its own (a theta
+    /// maze's wall in bricks, each segment on a turned grid): the colour that
+    /// brick is drawn. It looked only among the form's own bricks, the floor,
+    /// and found none.
+    #[test]
+    fn the_colour_at_a_brick_on_a_turned_grid_is_the_colour_it_is_drawn() {
+        let mut state = State::new();
+        state.form = Menu::Maze;
+        state.preset();
+        state.spec.maze.kind = brickloft_core::maze::Kind::Theta;
+        let bricks = brickloft_core::pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap();
+        state.spec.mosaic = Some(brickloft_core::pattern::Mosaic { style: bricks, ..Default::default() });
+        state.paint.mode = crate::paint::Mode::Pattern;
+        state.refresh(|| 0.0);
+        let parts = state.turned_painted();
+        assert!(parts.len() > 10, "{} parts", parts.len());
+        let mut tried = 0;
+        for part in parts.iter().step_by(7) {
+            // a brick on the wall's face (row 0), long enough that the middle of its face is no other brick's
+            let Some((b, colour)) = part.bricks.iter().find(|(b, c)| b.min[1] == 0 && b.ext[0] >= 3 && b.ext[2] >= 2 && c.is_some()) else { continue };
+            let turn = brickloft_core::DMat3::from_cols_array_2d(&part.turn);
+            let face = DVec3::new(b.min[0] as f64 + b.ext[0] as f64 / 2.0, 0.0, b.min[2] as f64 + b.ext[2] as f64 / 2.0);
+            let world = crate::state::out_of_grid(&state.spec, DVec3::from_array(part.at) + turn * face + state.standing());
+            // (looking into the wall through that face, along the part's y)
+            assert_eq!(state.colour_at(0, world, turn.y_axis), *colour, "a brick at {:?} of the part at {:?}", b.min, part.at);
+            tried += 1;
+        }
+        assert!(tried > 3, "{tried} bricks tried");
+    }
+
     /// A workspace whose one form is a Bricks form holding `bricks`.
     fn holding(bricks: Vec<Brick>) -> State {
         let mut state = State::new();

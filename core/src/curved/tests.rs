@@ -89,20 +89,6 @@ fn outline(part: &Turned, b: &CellBrick) -> (Vec<DVec2>, (i32, i32)) {
     (corners.to_vec(), (b.min[2], b.min[2] + b.ext[2]))
 }
 
-/// The area two convex outlines share.
-fn shared(a: &[DVec2], b: &[DVec2]) -> f64 {
-    let mut poly = a.to_vec();
-    for i in 0..b.len() {
-        let (p, q) = (b[i], b[(i + 1) % b.len()]);
-        // (b's corners go anticlockwise: what is inside is to the left of each edge)
-        poly = clip(&poly, |r| (q - p).perp_dot(r - p));
-        if poly.len() < 3 {
-            return 0.0;
-        }
-    }
-    area(&poly)
-}
-
 /// Two neighbouring segments meet at their corners: no cell of one is laid
 /// where a cell of the other is (they share no area in any course), and on
 /// each face of the wall the last cell of one and the first of the next,
@@ -132,7 +118,7 @@ fn neighbouring_segments_meet_at_their_corners() {
                     for bb in &b.bricks {
                         let (pb, zb) = outline(b, bb);
                         if za.0 < zb.1 && zb.0 < za.1 {
-                            let common = shared(&pa, &pb);
+                            let common = shared_area(&pa, &pb);
                             assert!(common < 1e-4, "radius {radius}, {style}: segments {i} and the next share {common:.4} cells of area");
                         }
                     }
@@ -316,6 +302,48 @@ fn a_theta_maze_has_no_ramps_in_its_walls() {
         assert_eq!(built.bricks.is_empty(), floor == 0);
         // every grid is level: turned about the upright alone
         assert!(built.turned.iter().all(|p| (p.turn.z_axis - DVec3::Z).length() < 1e-9));
+    }
+}
+
+/// No cell of a theta maze's walls is laid twice: no two of its parts share
+/// area in a course, neither two segments of a ring wall nor a spoke and the
+/// ring walls it meets (a spoke ran on through them to their far faces, and
+/// the two showed through each other in stripes).
+#[test]
+fn no_two_parts_of_a_theta_maze_share_a_cell() {
+    use crate::spec::{Form, Spec};
+    for style in ["bricks", "cobblestone"] {
+        let spec = Spec { form: Form::Maze, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: 144.0, thick: 5.0, mosaic: Some(mosaic(style)), ..Spec::default() };
+        let parts = built(&spec).turned;
+        let outlines: Vec<Vec<(Vec<DVec2>, (i32, i32), (DVec2, DVec2))>> = parts
+            .iter()
+            .map(|p| {
+                p.bricks
+                    .iter()
+                    .map(|b| {
+                        let (o, z) = outline(p, b);
+                        let bx = o.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), q| (lo.min(*q), hi.max(*q)));
+                        (o, z, bx)
+                    })
+                    .collect()
+            })
+            .collect();
+        let near = |a: &(DVec2, DVec2), b: &(DVec2, DVec2)| a.0.x < b.1.x && b.0.x < a.1.x && a.0.y < b.1.y && b.0.y < a.1.y;
+        let mut pairs = 0;
+        for i in 0..parts.len() {
+            for j in i + 1..parts.len() {
+                for (pa, za, ba) in &outlines[i] {
+                    for (pb, zb, bb) in &outlines[j] {
+                        if za.0 < zb.1 && zb.0 < za.1 && near(ba, bb) {
+                            pairs += 1;
+                            let common = shared_area(pa, pb);
+                            assert!(common < 1e-4, "{style}: parts {i} and {j} share {common:.4} cells of area");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(pairs > 100, "{style}: {pairs} pairs near each other");
     }
 }
 

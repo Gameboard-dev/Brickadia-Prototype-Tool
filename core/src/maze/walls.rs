@@ -577,10 +577,11 @@ impl Walls {
     /// the walls had, in straight bricks. With the volume of the walls and
     /// of where the segments leave them (see `curved::measure`).
     ///
-    /// Where a spoke meets a ring wall the two overlap, each on its grid:
-    /// the spoke runs on half a wall's thickness into the ring wall, as its
-    /// outline does, and ends at a corner of the ring wall's segments, never
-    /// at the middle of a chord, where it would show past the chord's face.
+    /// Where a spoke meets a ring wall, the spoke stops at the ring wall's
+    /// face: it is laid to the ring wall's middle line and every cell of it
+    /// the ring wall has is taken out (`curved::cleared`), so that no cell
+    /// is laid twice. The ring wall's segments have a corner where a spoke
+    /// meets them, never the middle of a chord.
     fn turned(&self, mosaic: &Mosaic, opts: &Opts) -> (Vec<crate::curved::Turned>, f64, f64) {
         use crate::curved::{lay, measure, period, Laying, Plane, Sheet, Wall};
         let (long, tall) = (self.layout.long().max(1), self.height.max(1) as usize);
@@ -591,6 +592,13 @@ impl Walls {
         let walls: Vec<Wall> = self.layout.turned_lines().into_iter().map(|(path, closed, start, joints)| Wall { path, closed, thick, low: top, high: top + self.height, start, joints }).collect();
         // (each wall on a thread of its own; their order is the walls', whatever the threads)
         let laid = opts.threads.map(walls.len(), 1, |n| lay(&walls[n], &sheet, &how));
+        // The spokes, after the ring walls (a ring's line is a curve of three
+        // points or more, a spoke's two), cut back to the ring walls' faces:
+        // each runs to their middles, and loses every cell a ring wall has.
+        let rings_end = walls.iter().take_while(|w| w.closed || w.path.len() > 2).count();
+        let rings: Vec<crate::curved::Turned> = laid[..rings_end].iter().flatten().cloned().collect();
+        let spokes = opts.threads.map(walls.len() - rings_end, 1, |n| laid[rings_end + n].iter().map(|part| crate::curved::cleared(part, &rings, opts.max_ext)).collect::<Vec<_>>());
+        let laid: Vec<Vec<crate::curved::Turned>> = laid[..rings_end].iter().cloned().chain(spokes).collect();
         let (mut solid, mut error) = (0.0, 0.0);
         for wall in &walls {
             let (s, e) = measure(wall, how.period);

@@ -11,7 +11,7 @@
 
 use crate::{paint, render, shown, state, tiles};
 use state::State;
-use three_d::{vec3, Mat4};
+use three_d::{vec3, Mat4, SquareMatrix};
 
 /// What the parts were made from: each form with any, by its number, its
 /// build (by pointer), its paint and whether it is picked.

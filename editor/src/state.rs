@@ -158,8 +158,30 @@ pub struct Leg {
 /// The cells a build occupies: its low corner and its high one.
 pub type Bounds = ([i32; 3], [i32; 3]);
 
+/// The box of a build's bricks and of its parts on grids of their own (a
+/// curved wall's segments, `Built::turned`), each part's bricks by their
+/// corners carried into the form's grid: a wall laid on turned grids alone
+/// has no bricks of its own, and had no box, so it was not stood on the
+/// ground nor framed, and its handles had nothing to stand by.
 fn bounds_of(built: &Built) -> Option<Bounds> {
-    bricks_box(&built.bricks)
+    let own = bricks_box(&built.bricks);
+    let corners = built.turned.iter().flat_map(|part| {
+        part.bricks.iter().flat_map(move |b| {
+            (0..8).map(move |k| {
+                let local = DVec3::new([b.min[0], b.min[0] + b.ext[0]][k & 1] as f64, [b.min[1], b.min[1] + b.ext[1]][(k >> 1) & 1] as f64, [b.min[2], b.min[2] + b.ext[2]][k >> 2] as f64);
+                part.point(local)
+            })
+        })
+    });
+    let theirs = corners.fold(None, |acc: Option<(DVec3, DVec3)>, p| Some(acc.map_or((p, p), |(lo, hi)| (lo.min(p), hi.max(p)))));
+    match (own, theirs) {
+        (own, None) => own,
+        (own, Some((lo, hi))) => {
+            // (whole cells: a turned brick's corner a hair past a cell's edge takes that cell)
+            let (lo, hi) = ((lo + 1e-6).floor().to_array().map(|v| v as i32), (hi - 1e-6).ceil().to_array().map(|v| v as i32));
+            Some(own.map_or((lo, hi), |(a, b)| ([0, 1, 2].map(|k| a[k].min(lo[k])), [0, 1, 2].map(|k| b[k].max(hi[k])))))
+        }
+    }
 }
 
 /// The box some bricks fill, in cells; `None` for no bricks. (`Standing`
