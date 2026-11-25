@@ -1357,7 +1357,7 @@ How each style is made is in [algorithm.md](algorithm.md), section 7.14,
 | **Style** | Pixels (at first) or Geometrize, as above. |
 | **Shapes** | shown for Geometrize only: the shapes the picture is redrawn with. Rotated rectangles and triangles with thin bars (at first), triangles, rectangles, rotated rectangles, ellipses, rotated ellipses, circles, or all six of geometrize's. Triangles and rotated rectangles follow slanted edges; the bars, a microbrick or two wide, are tried once the first 100 shapes have blocked in the picture's areas, and draw its thin lines, such as a stained-glass picture's lead; rectangles alone lose slanted edges; ellipses and circles give rounded blobs. |
 | **Block size** | shown for Pixels only, once there is a picture: 1 to 21 microbricks, 1 at first. |
-| **Detail** | shown for Geometrize only, once there is a picture: 0 to 20, the number of shapes for the face's size (12 at first, about 290 for each 100 by 100 microbricks). |
+| **Detail** | shown for Geometrize only, once there is a picture: 0 to 20, the number of shapes for the face's size (12 at first: about 290 on a face 100 microbricks across, about 100 on one 34 across). |
 | **One picture per face** | off at first. On, each face can have a picture of its own (see below). |
 | **Transparency** | 0 to 10, 0 at first: how see-through the picture is. At 0 its bricks are plain bricks in the picture's colours; from 1 to 10 they are the game's glass, from barely see-through to wholly clear. The frame stays solid. |
 

@@ -7202,17 +7202,17 @@ exactly one shape's colour. Detail $`d`$ on a face of $`A`$ cells asks
 for
 
 ```math
-n = 20 \cdot 1.25^{d} \cdot \frac{A}{10\,000}
+n = 20 \cdot 1.25^{d} \cdot \frac{\sqrt{A}}{100}
 ```
 
 shapes, rounded and held to 8 to 5,000 (`patches::shapes_for`): on a
 face 100 by 100, 20 at Detail 0, 291 at 12, 711 at 16 and 1,730 at 20,
-each step a quarter more. The count goes with the face's area so that a
-Detail gives patches of the same size in cells on any face: as one count
-for every face, the 291 shapes that a face 100 across shows cleanly made
-a face 34 across "a busy mosaic" (the user, 2026-11-24). At Detail 12 a
-face 34 across now has a few dozen shapes and one 200 across about
-1,160. The picture is fitted
+each step a quarter more. The count goes with the face's width (the
+root of its area A). One count for every face made a face 34 across "a
+busy mosaic" (the user, 2026-11-24); a count in proportion to the area
+left that face about 40 shapes, too few for a detailed picture, so the
+user chose to scale by width. At Detail 12 a face 34 across has about
+100 shapes and one 200 across about 580. The picture is fitted
 at 256 pixels on its longer side (`patches::FIT_LONG`), enough for a
 face 128 across at two pixels a cell, and at the sizes the library's
 random shapes are made for (up to 32 pixels across, moved up to 16 at a

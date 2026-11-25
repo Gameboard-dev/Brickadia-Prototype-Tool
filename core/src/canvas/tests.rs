@@ -459,16 +459,16 @@ fn pixels_blocks_are_centred_so_a_mirrored_picture_lays_a_mirrored_face() {
 }
 
 /// Detail is Geometrize's alone and starts at 12, and its count of shapes
-/// is in proportion to the face's area (the user, 2026-11-24: a face 34
-/// across at about 290 shapes "looks like a busy mosaic"): 291 at 12 on a
-/// face of 100 by 100, a quarter of that on one of 50 by 50 and four times
-/// it on one of 200 by 200, held to the fewest and the most a fit makes.
+/// is in proportion to the face's width (the user, 2026-11-24, "Scale by
+/// width"): 291 at 12 on a face of 100 by 100, half that on one of 50 by
+/// 50 and twice it on one of 200 by 200, held to the fewest and the most a
+/// fit makes.
 #[test]
-fn detail_is_geometrizes_and_its_shapes_go_with_the_faces_area() {
+fn detail_is_geometrizes_and_its_shapes_go_with_the_faces_width() {
     use super::patches::{shapes_for, FEWEST};
     assert_eq!((Canvas::DEFAULT.detail, Canvas::usual().detail), (12, 12));
-    assert_eq!((shapes_for(12, 100 * 100), shapes_for(12, 50 * 50), shapes_for(12, 200 * 200)), (291, 73, 1164));
-    assert_eq!((shapes_for(0, 34 * 34), shapes_for(20, 1000 * 1000)), (FEWEST, super::geometrize::MOST_SHAPES));
+    assert_eq!((shapes_for(12, 100 * 100), shapes_for(12, 50 * 50), shapes_for(12, 200 * 200)), (291, 146, 582));
+    assert_eq!((shapes_for(0, 3 * 3), shapes_for(20, 3000 * 3000)), (FEWEST, super::geometrize::MOST_SHAPES));
     for cells in [900, 10_000, 40_000] {
         for detail in 1..=super::patches::MOST_DETAIL {
             assert!(shapes_for(detail, cells) >= shapes_for(detail - 1, cells), "{cells} cells: fewer shapes at Detail {detail}");

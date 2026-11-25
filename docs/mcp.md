@@ -908,7 +908,7 @@ with the form; the workspace says which, and what to set, as
 <!-- rows of canvas -->
 | Value | Meaning |
 |---|---|
-| `detail` | 0 to 20 (12 if not given): read for `geometrize` only: how many flat-colour shapes the picture is fitted with, for the face's size: 20 * 1.25^detail shapes for each 100 by 100 microbricks of face (about 290 at 12), at least 8 and at most 5000, so that a detail is as fine on any face. |
+| `detail` | 0 to 20 (12 if not given): read for `geometrize` only: how many flat-colour shapes the picture is fitted with, for the face's size: 20 * 1.25^detail shapes for each 100 microbricks of the face's width (the root of its area; about 290 at 12 on a face 100 across, about 100 at 34 across), at least 8 and at most 5000. |
 | `transparency` | 0 to 10 (0 if not given): how see-through the picture is: 0 opaque (plain bricks in the picture's colours), 1 to 10 the game's glass from barely see-through to wholly clear; the frame stays opaque, and changing Transparency builds nothing. |
 | `per_face` | 1 or 0 (0 if not given): whether each flat face has its own picture (see get_workspace's canvas_picture faces, and open_canvas_image's and generate_canvas_picture's face); a face given none shows the form's picture. |
 | `style` | `pixels` if not given: `pixels`, square blocks each the picture's mean colour over it (block sets their size), or `geometrize`, the picture fitted with flat-colour shapes (see shapes) laid as patches cut on the slant. |

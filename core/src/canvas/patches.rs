@@ -54,27 +54,28 @@ pub fn options(shapes: super::Shapes) -> Options {
 /// The highest Detail (see [`shapes_for`]).
 pub const MOST_DETAIL: i32 = 20;
 
-/// The area of face, in cells, a Detail's count of shapes is for: a face
-/// 100 by 100 is fitted with as many as canvas101 to canvas106 gave every
+/// The width of face, in cells, a Detail's count of shapes is for: a face
+/// 100 across is fitted with as many as canvas101 to canvas106 gave every
 /// face, 291 at Detail 12.
-pub const PER_AREA: f64 = 10_000.0;
+pub const PER_WIDTH: f64 = 100.0;
 
 /// The fewest shapes a face is fitted with: under it a small face at a low
 /// Detail is a few blots that keep nothing of the picture.
 pub const FEWEST: usize = 8;
 
 /// How many shapes Detail `detail` (0 to [`MOST_DETAIL`]) asks for on a
-/// face of `cells` cells: 20 at 0 for each [`PER_AREA`] of the face and a
-/// quarter more each step, 1730 at 20, so that each step up is the same
-/// share finer, as the eye judges detail; low gives bold large patches,
-/// high fine ones. In proportion to the face's area, so that a Detail
-/// means the same size of patch, in cells, on any face: as one count for
-/// every face, the 291 shapes a face 100 across shows cleanly made a face
-/// 34 across "a busy mosaic" of patches a few cells wide, and a face 200
-/// across coarser. Held to [`FEWEST`] and the most a fit makes
-/// ([`geometrize::MOST_SHAPES`]).
+/// face of `cells` cells: 20 at 0 for each [`PER_WIDTH`] of the face's
+/// width (the root of its area) and a quarter more each step, 1730 at 20,
+/// so that each step up is the same share finer, as the eye judges detail;
+/// low gives bold large patches, high fine ones. One count for every face
+/// made a face 34 across "a busy mosaic"; a count in proportion to the
+/// area left it about 40 shapes, which lost a detailed picture (a peacock
+/// became a grey blot). In proportion to the width (the user, 2026-11-24,
+/// "Scale by width") a small face keeps enough shapes to read (about 100
+/// at 34 across) and a large one gains fewer (about 580 at 200 across).
+/// Held to [`FEWEST`] and the most a fit makes ([`geometrize::MOST_SHAPES`]).
 pub fn shapes_for(detail: i32, cells: usize) -> usize {
-    let n = 20.0 * 1.25f64.powi(detail.clamp(0, MOST_DETAIL)) * cells as f64 / PER_AREA;
+    let n = 20.0 * 1.25f64.powi(detail.clamp(0, MOST_DETAIL)) * (cells as f64).sqrt() / PER_WIDTH;
     (n.round() as usize).clamp(FEWEST, geometrize::MOST_SHAPES)
 }
 

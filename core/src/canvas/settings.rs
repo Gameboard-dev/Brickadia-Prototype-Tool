@@ -93,7 +93,7 @@ settings! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Canvas, table CanvasTable, new is "for a canvas the editor starts" {
         /// How finely Geometrize fits the picture: how many shapes it is
-        /// fitted with for each part of the face's area
+        /// fitted with for each part of the face's width
         /// ([`super::patches::shapes_for`]), a quarter more each step, so
         /// that a Detail looks as fine on a small face as on a large one
         /// (the user, 2026-11-24, after a face 34 across at about 290
@@ -104,7 +104,7 @@ settings! {
         detail: whole(0, super::patches::MOST_DETAIL) = 12 => {
             label: "Detail",
             help: "Geometrize: how many flat-colour shapes the picture is made of, for the size of the face, so that a Detail looks as fine on a small face as on a large one. A quarter more shapes each step up. More shapes follow the picture more closely, its thin lines among them, and take longer to make the first time.",
-            mcp: "read for `geometrize` only: how many flat-colour shapes the picture is fitted with, for the face's size: 20 * 1.25^detail shapes for each 100 by 100 microbricks of face (about 290 at 12), at least 8 and at most 5000, so that a detail is as fine on any face",
+            mcp: "read for `geometrize` only: how many flat-colour shapes the picture is fitted with, for the face's size: 20 * 1.25^detail shapes for each 100 microbricks of the face's width (the root of its area; about 290 at 12 on a face 100 across, about 100 at 34 across), at least 8 and at most 5000",
         }
         /// How see-through the picture is: 0 opaque, the picture's bricks
         /// plain bricks of its colours, and 1 to 10 the game's steps of glass
