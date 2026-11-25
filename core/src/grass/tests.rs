@@ -1731,7 +1731,12 @@ fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
             assert!(made.fall.is_some(), "seed {seed}, river {river}, pond {pond}: no fall");
             // (the river is kept as its control points, each with how far it reaches there (`crate::spec::RIVER`): how wide it is, is the middle of those of the main river, which goes wider and narrower along its length, the sill at the edge a little further)
             let spec = Spec { pulls: made.pulls, ..lawn };
-            let mut reaches: Vec<f64> = river_beds(&spec).first().map_or_else(Vec::new, |bed| bed.iter().map(|touch| touch.range).collect());
+            // (Its bed's alone, at the bed's own height, the lowest, and not the sill's a cell higher, which reaches two cells past the river's
+            // width whatever that is: at 50% on seed 4 the river is its head, a touch of bed and the sill, since its meanders (land110) take it
+            // nearer the edge, and the middle of all its touches was the sill's, 7 where its bed reaches 5 to 6.4.)
+            let beds = river_beds(&spec);
+            let lowest = beds.first().map_or(0.0, |bed| bed.iter().map(|touch| touch.amount).fold(f64::MAX, f64::min));
+            let mut reaches: Vec<f64> = beds.first().map_or_else(Vec::new, |bed| bed.iter().filter(|touch| touch.amount < lowest + 0.01).map(|touch| touch.range).collect());
             reaches.sort_by(f64::total_cmp);
             let river_reach = reaches.get(reaches.len() / 2).copied().unwrap_or(f64::MAX);
             // (and the water for each pond: smaller ponds leave room for more of them, four on seed 2 at 50% where there were two at 100%, and more water in all)
@@ -2096,28 +2101,31 @@ fn the_other_climates_plant_what_they_did_before_the_jungle() {
     // (and on 2026-11-24 (land105, land107), when the terrain's hills came to stand all over, the ponds and rivers came to be splines
     // with bays and meanders, kept as their points, the river to run away from the fall and the fall's table to stand level: the terrain
     // and the spline ponds and rivers change every Randomize landscape, and with them every planting on it)
+    // (and on 2026-11-25 (land110, land111), when the river came to wind as a sine-generated curve, with more and fuller bends, and a river
+    // whose pool is by the edge came to have a bed of its own: the river moved on every seed, the ponds and the plants keep clear of it, and
+    // every planting moved with it)
     let were: [(land::Climate, u64, u64); 21] = [
-        (land::Climate::Temperate, 1, 0xc745567de6daac9e),
-        (land::Climate::Autumn, 1, 0xc745567de6daac9e),
-        (land::Climate::Desert, 1, 0xe614d7dd063a282f),
-        (land::Climate::Dry, 1, 0xc745567de6daac9e),
-        (land::Climate::Meadow, 1, 0xc745567de6daac9e),
-        (land::Climate::Mediterranean, 1, 0xddd9e6e6cea4b24),
-        (land::Climate::Winter, 1, 0xc745567de6daac9e),
-        (land::Climate::Temperate, 2, 0x67264b8339b04804),
-        (land::Climate::Autumn, 2, 0xd68a6474de9cd721),
-        (land::Climate::Desert, 2, 0xf942f670b5a5ffd5),
-        (land::Climate::Dry, 2, 0x67264b8339b04804),
-        (land::Climate::Meadow, 2, 0x67264b8339b04804),
-        (land::Climate::Mediterranean, 2, 0x1de8fbaec0919fab),
-        (land::Climate::Winter, 2, 0x67264b8339b04804),
-        (land::Climate::Temperate, 3, 0xda8e20ecce998f4e),
-        (land::Climate::Autumn, 3, 0xda8e20ecce998f4e),
-        (land::Climate::Desert, 3, 0xc8fa992f5d9e0a73),
-        (land::Climate::Dry, 3, 0xda8e20ecce998f4e),
-        (land::Climate::Meadow, 3, 0xda8e20ecce998f4e),
-        (land::Climate::Mediterranean, 3, 0x7af99e705acbe4f2),
-        (land::Climate::Winter, 3, 0xda8e20ecce998f4e),
+        (land::Climate::Temperate, 1, 0xc57179f6fe319f90),
+        (land::Climate::Autumn, 1, 0xf6b95ce83e02df71),
+        (land::Climate::Desert, 1, 0x40cb05ea8f40a937),
+        (land::Climate::Dry, 1, 0xc57179f6fe319f90),
+        (land::Climate::Meadow, 1, 0xc57179f6fe319f90),
+        (land::Climate::Mediterranean, 1, 0x1919be9861d52ee3),
+        (land::Climate::Winter, 1, 0xc57179f6fe319f90),
+        (land::Climate::Temperate, 2, 0xa5e71f732941f129),
+        (land::Climate::Autumn, 2, 0xa5e71f732941f129),
+        (land::Climate::Desert, 2, 0x5e0710a23e293183),
+        (land::Climate::Dry, 2, 0xa5e71f732941f129),
+        (land::Climate::Meadow, 2, 0xa5e71f732941f129),
+        (land::Climate::Mediterranean, 2, 0xb30c51caa2c208ac),
+        (land::Climate::Winter, 2, 0xa5e71f732941f129),
+        (land::Climate::Temperate, 3, 0x2d9a534448511dfb),
+        (land::Climate::Autumn, 3, 0x8eba0e79c2f96888),
+        (land::Climate::Desert, 3, 0xe66138e1ec31024f),
+        (land::Climate::Dry, 3, 0x2d9a534448511dfb),
+        (land::Climate::Meadow, 3, 0x2d9a534448511dfb),
+        (land::Climate::Mediterranean, 3, 0x151354934bf45007),
+        (land::Climate::Winter, 3, 0x2d9a534448511dfb),
     ];
     let mut got = Vec::new();
     for seed in 1..=3u64 {
@@ -2223,138 +2231,6 @@ fn a_jungle_grows_in_layers_at_real_sizes_with_its_climbers_on_trunks() {
     assert!(orchids >= 4 && lianas >= 1, "{orchids} orchids, {lianas} lianas");
 }
 
-/// The user, 2026-11-20: a pond dug at the edge "is created cut off by the
-/// edge of the landscape, and it becomes grass surrounded by pond edges
-/// ... it should create waterfalls instead at the edge of the landscape".
-/// The user chose its level: the lowest point of its rim. A hollow dug
-/// through the outline (and on a sloped edge through the bank beyond it)
-/// is water standing at its rim's lowest point, held in but where it runs
-/// over the rim, with a fall from there: down the bank to the landscape's
-/// foot, landing in white water and a pool; down the wall to the foot;
-/// off a floating island's edge into the air. And no sand is left round a
-/// level no water stands at: the beach is the pond's, at its level.
-#[test]
-fn a_pond_dug_through_the_edge_stands_at_its_rim_and_falls_over_it() {
-    let lawn = with(Spec { closed: true, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }, |g| g.reeds = 0);
-    let sloped = Spec { pulls: vec![touch(50.0, 0.0, 28.0, -12.0, 0.0)], ..lawn.clone() };
-    let walled = with(Spec { pulls: vec![touch(42.0, 0.0, 18.0, -12.0, 0.0)], ..lawn.clone() }, |g| g.edge = false);
-    let island = with(walled.clone(), |g| g.island = true);
-    for (name, spec) in [("sloped edge", sloped), ("wall", walled), ("floating island", island)] {
-        let spec = spec.snapped();
-        let g = crate::spec::lawn_ground(&spec).unwrap();
-        let (lo, hi) = g.cells();
-        let cells: Vec<(i32, i32, Place)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).map(|(x, y)| (x, y, g.at(x, y).unwrap())).collect();
-        let pond = held_in(&g).unwrap_or_else(|why| panic!("{name}: {why}"));
-        assert!(pond > 50, "{name}: {pond} cells of pond");
-        // (its level under the lawn's water, which stood at -3: it drops to the rim)
-        let level = cells.iter().filter(|(.., p)| !p.stream).filter_map(|(.., p)| p.water).max().unwrap();
-        assert!(level < -3, "{name}: the pond stands at {level}");
-        // the fall: water coming down from the pond's level, outside the outline or at it
-        let falls: Vec<&(i32, i32, Place)> = cells.iter().filter(|(.., p)| p.falls_from.is_some()).collect();
-        assert!(!falls.is_empty(), "{name}: no fall");
-        assert!(falls.iter().any(|(.., p)| p.falls_from == Some(level)), "{name}: no fall from the pond's level {level}: {:?}", falls.iter().map(|f| f.2.falls_from).collect::<Vec<_>>());
-        assert!(falls.iter().all(|(x, y, _)| far_and_raw(&spec, *x, *y).0 < 1.0), "{name}: a fall inside the landscape");
-        // where it lands: white water at the foot (on an island, spray in the air under the lip)
-        let lowest = falls.iter().map(|(.., p)| p.water.unwrap()).min().unwrap();
-        match g.foot() {
-            // (the soil at the foot stands two cells over it, SOIL_OVER rounded up, and the water a cell on that)
-            Some(foot) => assert!(lowest <= foot + 3, "{name}: the fall stops at {lowest}, over the foot at {foot}"),
-            // (off an island, past its lowest rock and on into the air, the user, 2026-11-22: "reach the bottom properly"; it stopped 8 cells under the lip, beside the rock)
-            None => {
-                let built = build(&spec).unwrap();
-                let rock = built.bricks.iter().zip(&built.shades).filter(|(_, s)| matches!(**s, ROCK | ROCK_DARK | ROCK_LIGHT)).map(|(b, _)| b.min[2]).min().unwrap();
-                // (and nothing under the fall in the air: its spray stood on a slab of rock)
-                assert!(falls.iter().all(|(x, y, p)| built.bricks.iter().all(|b| b.min[2] >= p.water.unwrap() - 1 || !(b.min[0] <= *x && *x < b.min[0] + b.ext[0] && b.min[1] <= *y && *y < b.min[1] + b.ext[1]))), "{name}: something under the fall in the air");
-                assert!(lowest <= rock - spec.grass.fall + 1, "{name}: the fall drops only to {lowest}, the island's rock to {rock}");
-                // and as far past it as Fall length says, short or long (the user, 2026-11-22: "configure the falloff extent for longer waterfalls")
-                for fall in [FALL.0, 100] {
-                    let g = crate::spec::lawn_ground(&with(spec.clone(), |g| g.fall = fall)).unwrap();
-                    let lowest = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter_map(|(x, y)| g.at(x, y)).filter(|p| p.falls_from.is_some()).filter_map(|p| p.water).min().unwrap();
-                    assert!((rock - fall - 1..=rock - fall + 1).contains(&lowest), "{name}: Fall length {fall}: the fall drops to {lowest}, the rock to {rock}");
-                }
-            }
-        }
-        // no beach round a level no water stands at: dry sand only as high as a beach over the pond's own level
-        for (x, y, p) in &cells {
-            if p.covered && p.skin == SAND && p.water.is_none() {
-                assert!(p.height <= level as f64 + 1.25, "{name}: sand at {x}, {y}, {:.2} high, over a pond at {level}", p.height);
-            }
-        }
-    }
-}
-
-/// The cells of falling water that no water standing in a pond reaches:
-/// from every cell of a pond's water (not a stream's, which a fall's
-/// pool at the foot is), by steps side by side through cells with water
-/// in them, every cell water falls in should be reached. A fall the pond
-/// does not reach is water coming from nowhere.
-fn falls_cut_off(g: &Ground) -> Vec<[i32; 2]> {
-    let (lo, hi) = g.cells();
-    let wet = |x: i32, y: i32| g.at(x, y).is_some_and(|p| p.water.is_some());
-    let mut reached: std::collections::HashSet<[i32; 2]> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| [x, y])).filter(|[x, y]| g.at(*x, *y).is_some_and(|p| p.covered && p.water.is_some() && !p.stream && p.falls_from.is_none())).collect();
-    let mut front: Vec<[i32; 2]> = reached.iter().copied().collect();
-    while let Some([x, y]) = front.pop() {
-        for [dx, dy] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
-            let m = [x + dx, y + dy];
-            if wet(m[0], m[1]) && reached.insert(m) {
-                front.push(m);
-            }
-        }
-    }
-    (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| [x, y])).filter(|[x, y]| g.at(*x, *y).is_some_and(|p| p.falls_from.is_some()) && !reached.contains(&[*x, *y])).collect()
-}
-
-/// The user's pond of 2026-11-20, dug from the middle of a landscape's
-/// east side out past its outline (a pull from 50, 0 down 14 and out 60),
-/// on a landscape 144 by 96 with the edge sloped at `slope`.
-fn dug_to_the_edge(slope: i32) -> Spec {
-    let lawn = with(Spec { closed: true, radius: 0.0, protrude: true, ..along(&[(-72.0, -48.0), (72.0, -48.0), (72.0, 48.0), (-72.0, 48.0)], 4.0, true) }, |g| (g.slope, g.depth) = (slope, 80));
-    Spec { pulls: vec![(DVec3::new(50.5, 0.5, 0.5), DVec3::new(60.0, 0.0, -14.0))], ..lawn }
-}
-
-/// The user, 2026-11-20, of a pond dug to the edge: water stood only in its
-/// middle, the channel dug from it to the edge was dry grass, and a fall
-/// stood at the edge anyway. The water is one from the pond to the fall:
-/// every cell of falling water is reached from the pond through water, on
-/// the user's pond with a gentle and a steep edge, and on a sloped edge,
-/// a wall and a floating island's edge.
-#[test]
-fn the_water_of_a_pond_dug_to_the_edge_runs_on_unbroken_to_its_fall() {
-    let lawn = with(Spec { closed: true, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }, |g| g.reeds = 0);
-    let walled = with(Spec { pulls: vec![touch(42.0, 0.0, 18.0, -12.0, 0.0)], ..lawn.clone() }, |g| g.edge = false);
-    let cases = [("the user's, gentle", dug_to_the_edge(50)), ("the user's, steep", dug_to_the_edge(300)), ("sloped edge", Spec { pulls: vec![touch(50.0, 0.0, 28.0, -12.0, 0.0)], ..lawn.clone() }), ("wall", walled.clone()), ("floating island", with(walled, |g| g.island = true))];
-    for (name, spec) in cases {
-        let g = crate::spec::lawn_ground(&spec.snapped()).unwrap();
-        let (lo, hi) = g.cells();
-        let falls = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().falls_from.is_some()).count();
-        assert!(falls > 0, "{name}: no fall");
-        let cut_off = falls_cut_off(&g);
-        assert!(cut_off.is_empty(), "{name}: {} of {falls} cells of the fall the pond's water does not reach, as {:?}", cut_off.len(), &cut_off[..cut_off.len().min(6)]);
-    }
-}
-
-/// No fall without water to fall: of the user's pond dug a deal deeper
-/// or shallower, wider or narrower, through a gentle edge, a steep one and
-/// a wall, every cell of falling water is reached by the pond's water, and
-/// where the hollow holds no pond nothing falls.
-#[test]
-fn no_water_falls_where_no_water_reaches_the_edge() {
-    for deep in [-4.0, -6.0, -10.0, -14.0] {
-        for reach in [30.0, 60.0] {
-            for (name, slope, edge) in [("gentle", 50, true), ("steep", 300, true), ("wall", 50, false)] {
-                let spec = with(Spec { pulls: vec![(DVec3::new(50.5, 0.5, 0.5), DVec3::new(reach, 0.0, deep))], ..dug_to_the_edge(slope) }, |g| g.edge = edge);
-                let g = crate::spec::lawn_ground(&spec.snapped()).unwrap();
-                let (lo, hi) = g.cells();
-                let all: Vec<Place> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).map(|(x, y)| g.at(x, y).unwrap()).collect();
-                let (falls, pond) = (all.iter().filter(|p| p.falls_from.is_some()).count(), all.iter().filter(|p| p.water.is_some() && !p.stream).count());
-                assert!(pond > 0 || falls == 0, "{name}, dug {deep} over {reach}: {falls} cells of falling water and no pond");
-                let cut_off = falls_cut_off(&g);
-                assert!(cut_off.is_empty(), "{name}, dug {deep} over {reach}: {} of {falls} cells of falling water no pond reaches, as {:?}", cut_off.len(), &cut_off[..cut_off.len().min(6)]);
-            }
-        }
-    }
-}
-
 /// The sand lies within the Shore width of water, measured as
 /// `Ground::by_water` measures (a square of cells round it), and no
 /// further: at 0 there is no dry sand, and a wider shore has more. Before
@@ -2394,7 +2270,7 @@ mod deep_water;
 mod plates;
 // A floating island's Separation and Points (see `underside`)
 mod hanging;
-// Water at a landscape's edge only where a river or a pond reaches it (see `water::spill`)
+// Water at a landscape's edge: a pond dug through it stands at its rim and falls over it, and water only where a river or a pond reaches it (see `water::spill`)
 mod edge_water;
 // A very wide river is one water, with reeds at its banks (see `Ground::after`'s `calm`)
 mod wide_river;

@@ -299,7 +299,7 @@ pub const TILE: i32 = 32;
 /// How far over the ground's own height the top of the soil is. The
 /// blades' feet are a cell above the ground and stand a little into the
 /// soil, as they always did (soil was balls reaching 1.6 over the ground).
-const SOIL_OVER: f64 = 1.6;
+pub(crate) const SOIL_OVER: f64 = 1.6;
 
 /// How thick the skin of soil is, in cells, where the ground is level.
 const SKIN: i32 = 2;

@@ -58,10 +58,9 @@ fn river_ends(pulls: &[(DVec3, DVec3)]) -> Vec<usize> {
 /// Whether the river point `end` reaches into the water of the pond `pond`
 /// on a lawn whose water stands `water` under its level: the point brought
 /// towards the pond's middle by its reach, and [`JOIN_INTO`] further, is
-/// where the pond's hollow is dug more than a cell and a half under the
-/// water, so that water stands there (its outline is further out than its
-/// shore: the hollow falls away to nothing at it, see
-/// `crate::grass::profile::pond_distance`).
+/// where the pond's hollow is dug deep enough for water to stand there
+/// ([`WET_UNDER`]; its outline is further out than its shore: the hollow
+/// falls away to nothing at it, see `crate::grass::profile::pond_distance`).
 fn joined(pulls: &[(DVec3, DVec3)], foot: DVec3, water: f64, pond: usize, end: usize) -> bool {
     let (radii, range) = pond_outline(pulls, pond, foot);
     let middle = pulls[pond].0.truncate();
@@ -69,8 +68,19 @@ fn joined(pulls: &[(DVec3, DVec3)], foot: DVec3, water: f64, pond: usize, end: u
     let off = at - middle;
     let into = off.normalize_or_zero() * (off.length() - pulls[end].1.x.max(0.0) - JOIN_INTO).max(0.0);
     let d = profile::pond_distance(middle - foot.truncate(), range, &radii, middle + into - foot.truncate());
-    d < range && profile::bell(d, range) * (-pulls[pond].1.z).max(0.0) > water + 1.5
+    d < range && profile::bell(d, range) * (-pulls[pond].1.z).max(0.0) > water + WET_UNDER
 }
+
+/// How far under the lawn's water a pond joined to a river must be dug for
+/// water to stand in it: its water is the river's, a cell under the
+/// lawn's (`crate::grass::land` lays the river so); the soil's top is
+/// [`crate::grass::SOIL_OVER`] over the ground, rounded to a whole cell; and
+/// water stands where the soil's top is a cell under it at least. It was a
+/// cell and a half, the lawn's own water and no soil: a river's end dragged
+/// out of its pond (216 by 144, seed 3) brought the shore out to where the
+/// hollow was 4.4 to 6 cells deep, and two blocks of dry ground were left
+/// between the pond and the river.
+const WET_UNDER: f64 = 1.0 + crate::grass::SOIL_OVER + 0.5;
 
 /// Move added point `i` of a landscape to `to` over the ground (from where
 /// its points are measured), as dragging its dot does:

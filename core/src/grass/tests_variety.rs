@@ -153,7 +153,10 @@ fn randomize_sets_how_far_each_trees_ivy_has_grown() {
 #[test]
 fn a_landscapes_bananas_grow_in_clumps_of_one_to_four_stems() {
     let mut counts = [0usize; 5];
-    for seed in 1..=3u64 {
+    // (Six landscapes: how many bananas there are goes by where the trees stand, which the river and ponds move. Since the meanders of
+    // land110 seeds 1 to 3 planted two bananas, a clump of three stems and a single, and seeds 4 to 6 two more, of two stems each; a
+    // banana is one of three kinds under the jungle's trees, and some landscapes have none.)
+    for seed in 1..=6u64 {
         for (climate, plants) in climates(seed, 100) {
             for p in &plants {
                 if p.kind == Kind::Banana {
