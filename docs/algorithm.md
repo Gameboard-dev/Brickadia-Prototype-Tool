@@ -7158,37 +7158,31 @@ flat-colour shapes and then lays the shapes. The user set the order on
 2026-11-24: "Can we ensure that the Geometrize stylization is opt-in,
 that the algorithm type (e.g., circles/trapezoids) can be chosen from a
 dropdown when Geometrize is selected, and that the fallback is just
-trivial pixelation at decreasing resolutions". **Detail**, 0 to 20, means
-the block size in Pixels and the number of shapes in Geometrize, and the
-two need different starting values. Detail 20 in Pixels is every cell
-its own colour, which costs nothing to make; in Geometrize it is 1,730
-shapes, many seconds of search. Detail 12 in Geometrize is about 290
-shapes, enough for a picture's main parts; in Pixels it is blocks 9
-cells wide. Each style therefore starts at its own Detail
-([core/src/canvas/settings.rs](../core/src/canvas/settings.rs)), and the
-panel sets Detail to it when Style is changed (`Canvas::restyled`):
-
-```rust
-pub const fn detail(self) -> i32 {
-    match self {
-        Style::Pixels => super::pixels::MOST_DETAIL,
-        Style::Geometrize => 12,
-    }
-}
-```
+trivial pixelation at decreasing resolutions". Each style has its own
+slider ([core/src/canvas/settings.rs](../core/src/canvas/settings.rs)):
+**Block size** for Pixels, in cells, 1 at first, and **Detail** for
+Geometrize, 12 at first. The two once shared one Detail, which had to
+start at a different value for each style and be turned into a block
+size for Pixels; the user chose a slider of its own on 2026-11-24.
 
 **Pixels.** The face is cut into square blocks of $`b`$ cells a side,
-counted from the face's lower left corner, where Detail $`d`$ gives
+$`b`$ the Block size, 1 to 21. The blocks are centred on the face's box
+(`picture::block_start`). Across a face $`W`$ cells wide, $`n`$ blocks
+cover it, the fewest with $`n b \ge W`$, and the first starts
 
 ```math
-b = 21 - d
+s = \frac{n b - W}{2}
 ```
 
-so Detail 20 is blocks of one cell, 19 of two, and each step down adds a
-cell, up to 21 at Detail 0 (`picture::block_for`). The user chose one
-step per Detail on 2026-11-24, in place of a ladder that doubled the
-block every four steps; on that ladder neighbouring Details often gave
-the same block size, so a step of the slider changed nothing. Each block
+cells before the face, so that the blocks the face's edges cut are cut
+alike at both sides. Where $`b`$ is odd and $`n b - W`$ is odd, one block
+more makes the difference even; where $`b`$ is even and $`W`$ odd, no
+whole number of cells centres the blocks, and the two edge blocks differ
+by one cell. Counted from the face's lower left corner, as before
+canvas109, a picture that is its own mirror image was laid with a part
+block at one side only (test
+`pixels_blocks_are_centred_so_a_mirrored_picture_lays_a_mirrored_face`).
+Each block
 takes the mean of the pixels it covers, each pixel weighted by how much
 of it the block covers, and the mean is taken in linear light, the light
 the pixel stands for, not of its sRGB bytes (`pixels::area_mean`). The
@@ -7200,7 +7194,7 @@ that it is the colour it would be on a face that held all of it. Blocks
 of one colour are one tone, and the layout joins each tone's cells into
 the fewest rectangles. Nothing is cut on the slant: a Pixels face is
 cubes and rectangles only (`picture::pixelated`, and the test
-`pixels_are_square_blocks_coarser_at_lower_detail_with_no_wedge`).
+`pixels_are_square_blocks_of_the_block_size_with_no_wedge`).
 
 **Geometrize: the fit.** The picture is first redrawn as flat-colour
 shapes by a Rust translation of geometrize-lib, Sam Twidale's library
@@ -7220,14 +7214,21 @@ painted in the mean colour of the picture under it, if it brings the
 canvas nearer the picture. Nearness is the root
 mean square difference between the canvas and the picture over every
 pixel. The shapes are opaque, so every place of the redrawn picture is
-exactly one shape's colour. Detail $`d`$ asks for
+exactly one shape's colour. Detail $`d`$ on a face of $`A`$ cells asks
+for
 
 ```math
-n = 20 \cdot 1.25^{d}
+n = 20 \cdot 1.25^{d} \cdot \frac{\sqrt{A}}{100}
 ```
 
-shapes, rounded (`patches::shapes_for`): 20 at Detail 0, 291 at 12, 711
-at 16 and 1,730 at 20, each step a quarter more. The picture is fitted
+shapes, rounded and held to 8 to 5,000 (`patches::shapes_for`): on a
+face 100 by 100, 20 at Detail 0, 291 at 12, 711 at 16 and 1,730 at 20,
+each step a quarter more. The count goes with the face's width (the
+root of its area A). One count for every face made a face 34 across "a
+busy mosaic" (the user, 2026-11-24); a count in proportion to the area
+left that face about 40 shapes, too few for a detailed picture, so the
+user chose to scale by width. At Detail 12 a face 34 across has about
+100 shapes and one 200 across about 580. The picture is fitted
 at 256 pixels on its longer side (`patches::FIT_LONG`), enough for a
 face 128 across at two pixels a cell, and at the sizes the library's
 random shapes are made for (up to 32 pixels across, moved up to 16 at a
@@ -7249,8 +7250,34 @@ its picture: triangles alone 0.608, rotated rectangles with triangles
 0.601, rotated ellipses 0.589, rotated rectangles 0.572, ellipses
 0.536, circles 0.517 and rectangles along the grid 0.470. The default
 scores next to triangles alone and is the user's "rectangle/triangle
-patches". The library's lines and curves are left out, since they cover
-no area to make a patch of.
+patches". The library's lines and curves are left out: a line a pixel
+wide is narrower than a cell and has no area to make a patch of.
+
+Thin lines, such as a stained-glass picture's lead, vanished at Detail
+12 and below: a line lowers the difference from the picture less than a
+shape that blocks in an area, so the search covered lines over. The
+default mix therefore also tries thin bars (`geometrize::Shape::Bar`), a
+rotated rectangle placed by its two ends, 1 to 4 pixels wide
+(`BAR_WIDEST`, a cell or two on a face 100 to 200 across), set up and
+changed as the library's shapes are, and kept or not by the same
+search. They are tried from the 100th shape on (`BARS_FROM`): among a
+fit's first shapes a bar is a wasted try, and on five pictures 34 across
+at Detail 8 (about 15 shapes) bars from the first shape lowered the
+likeness on four by 0.003 to 0.014. From the 100th shape they raised it
+on faces 100 and 200 across by about 0.005, and the lead lines and
+stems show as lines (brickloft-notes/canvas109/bars). Nothing is
+traced: a bar is a shape the fit chose because it brings the canvas
+nearer the picture.
+
+Each shape is scored a row at a time (`geometrize::Sums`). An opaque
+shape's colour is the mean of the picture under it, and the difference
+it leaves is a sum of squares about that colour, so both come from the
+running sums of the picture's channels and squares along each row, and
+the difference it replaces from the running sum of the canvas's
+difference along each row, worked out again for the rows a painted
+shape covers. That is two lookups a scanline in place of a step a pixel,
+in whole numbers, so the scores and the shapes are exactly the library's
+(test `opaque_shapes_scored_by_rows_fit_as_scored_by_pixels`).
 
 **Geometrize: patches on the cells.** The redrawn picture is then laid
 on the face's cells by the user's method (2026-11-24): "apply a uniform
@@ -7262,9 +7289,20 @@ own colour patch so it splits when the colour changes"
 ([core/src/canvas/patches.rs](../core/src/canvas/patches.rs),
 `patches::lay`). It goes in five steps.
 
-1. A patch is a colour. Shapes of one colour are one patch, so no cut is
-   laid between two shapes of one flat colour, which would show as
-   ramps across a flat field.
+1. A patch is a colour. Each patch is laid in the mean colour, in
+   linear light, of the picture over the pixels where it shows in the
+   redrawn picture (`patches::shown`), not in the colour the library
+   gave its shapes, the mean of the picture's sRGB bytes under the
+   whole of each shape when it was painted. That colour is darker than
+   the picture mixes to from a few steps away wherever light and dark
+   are averaged, as a pane and its lead are, and later shapes cover
+   part of each shape, so what shows of it has another mean. On the
+   eight test pictures at Detail 12, areas 8 cells square mixed in
+   linear light were up to 0.036 darker in Oklab lightness in the
+   shapes' own colours (0.02 is about the least difference seen), and
+   within 0.004 either way in these. Patches shown in one colour are one
+   patch, so no cut is laid between two shapes of one flat colour, which
+   would show as ramps across a flat field.
 2. Each shape is taken as exact geometry, the area its pixels cover, and
    not as a raster (`patches::Region`): a polygon is the hull of its
    corner pixels' squares, and an ellipse is an ellipse. An edge that is
@@ -7296,7 +7334,17 @@ own colour patch so it splits when the colour changes"
    Where one patch's edge runs along a row or a column at one slope, the
    cells of the run are one stretched ramp of each patch, the two halves
    of the run's box, instead of a staircase of wedges. A cut is made
-   only where the cell's own patch is one of its two. The rest of each
+   only where the cell's own patch is one of its two. A cell where the
+   edge comes in level at one end of the diagonal and leaves upright at
+   the other is not cut: it is a patch's square corner, the corner of a
+   rectangle along the grid, and cut it was a single bevelled wedge. It
+   is left whole, of the patch on the far side of the corner where its
+   two edges, already moved to the lattice in the cells beside it, meet
+   (`Sides::square`, test `a_rectangle_along_the_axes_keeps_square_corners`).
+   An edge that crosses both lines at an end, or one line at both ends
+   (a step of a gentle or a steep slope), is cut as before; the
+   Cathedral's lead is laid by `Snapped::of` and does not use this. The
+   rest of each
    patch is joined into rectangles of its own colour, a colour at a
    time, so no rectangle crosses into another patch
    (`no_rectangle_crosses_a_patch`), and a sloped brick lies only where
@@ -7332,19 +7380,20 @@ a thread of its own, so it never holds up a build.
 On `single-rose-large.png` on a 16-thread desktop (brickloft-notes/canvas106,
 the machine otherwise idle), a window 100 across with its Pixels face is
 built in 0.06 to 0.11 s and one 200 across in 0.25 to 0.31 s, at any
-Detail; most of that is the layout joining the bricks. A Geometrize face
-spends most of its time in the fit. Each shape takes
-8 hill climbs of up to a few hundred tries each, every try scored over
-the pixels the shape covers, so the time grows with the number of
-shapes. The 8 climbs of a step run at once on separate cores, and a try
-is scored where each pixel is compared, without copying the canvas for
-it. On the same picture and machine, a window with a picture new to it
-took 1.7 s at Detail 8 (119 shapes), 2.3 s at 12 (291) and 4.7 s at 16
-(711) at 100 across, and 2.4, 2.8 and 4.7 s at 200 across. The
-converter before the two styles, measured the same way, took 0.3 to 0.4 s
-at 100 across and 0.9 to 1.1 s at 200. The fit is made once for a picture and kept with it, so a lower Detail
-afterwards is its first shapes again and costs only the laying, and the
-size check and a change of Transparency never fit again.
+Block size; most of that is the layout joining the bricks. A Geometrize
+face spends most of its time in the fit. Each shape takes 8 hill climbs
+of up to a few hundred tries each, every try scored a row at a time
+(above), so the time grows with the number of shapes. The 8 climbs of a
+step run at once on separate cores. On the same picture and machine,
+idle (brickloft-notes/canvas109/timing), a fresh fit of 291 shapes took
+1.1 to 1.4 s scored a pixel at a time and takes 0.2 s; a window 100
+across at Detail 12 (210 shapes for its round face) is built in 0.2 to
+0.3 s, where it took 1.5 s with 291, and one 200 across (877 shapes) in
+0.8 to 1.0 s. canvas106's 2.3 s at 100 across was measured with the
+machine loaded; idle, that build took 1.5 s, canvas101's figure. The fit
+is made once for a picture and kept with it, so a lower Detail afterwards
+is its first shapes again and costs only the laying, and the size check
+and a change of Transparency never fit again.
 
 #### What it costs
 

@@ -48,7 +48,11 @@
 //!
 //! Between two regions of a Canvas ([`patches`]), each edge is cut once,
 //! with both regions' halves: a wedge of each in one cell, or a ramp of
-//! each sharing one run's box, the two halves of the box.
+//! each sharing one run's box, the two halves of the box. A cell where an
+//! edge comes in level and leaves upright is a patch's square corner, and
+//! is left whole (`Sides::square`): its two edges, moved to the lattice in
+//! the cells beside it, meet at one of its corners. The Cathedral's lead
+//! ([`Snapped::of`]) is a band of curves and is laid by step 1 alone.
 
 /// A cell's shape across the plane: which of its four corners (bit
 /// `u | v << 1`) it holds; a cube holds all four, a wedge three.
@@ -206,9 +210,12 @@ pub struct Cut {
 /// region at once: a ramp of one region and the ramp of another over the
 /// same run, each the other's half, are one cut along the run; any other
 /// cell whose sides are two regions' two and two meeting at corners is cut
-/// on its diagonal. A cut only where `may` holds for each of its cells, and
-/// where the cell's own region is one of its two; no cell is in two cuts.
-pub(crate) fn patches(nu: usize, nv: usize, along_u: &[u32], along_v: &[u32], cell: &[u32], may: impl Fn(usize) -> bool) -> Vec<Cut> {
+/// on its diagonal, but for the square corner of a patch, which is left
+/// whole and given to the region its moved edges give it, in `cell` (see
+/// `Sides::square`). A cut only where `may` holds for each of its cells,
+/// and where the cell's own region is one of its two; no cell is in two
+/// cuts.
+pub(crate) fn patches(nu: usize, nv: usize, along_u: &[u32], along_v: &[u32], cell: &mut [u32], may: impl Fn(usize) -> bool) -> Vec<Cut> {
     let side = Sides { nu, nv, along_u, along_v };
     let found = side.all_ramps();
     // (a cell two ramps of one region would take is in neither, as for one region alone)
@@ -250,6 +257,10 @@ pub(crate) fn patches(nu: usize, nv: usize, along_u: &[u32], along_v: &[u32], ce
         if cell[c] != b && cell[c] != t {
             continue;
         }
+        if let Some(region) = side.square(x, y, corner, [b, t]) {
+            cell[c] = region;
+            continue;
+        }
         used[c] = true;
         cuts.push(Cut { low: [x, y], ext: [1, 1], corner, sides: [b, t] });
     }
@@ -283,6 +294,48 @@ impl Sides<'_> {
     /// The side along v on the line u = `i` from v = `k`: its region.
     fn v(&self, i: usize, k: usize) -> u32 {
         self.along_v[k + self.nv * i]
+    }
+
+    /// How an edge passes through the lattice point `(px, py)`: whether
+    /// the two sides either side of it along the line v = `py` are of two
+    /// regions (an edge crosses that line there), and the same along the
+    /// line u = `px`; `None` on the plane's border, where a side is
+    /// missing.
+    fn through(&self, px: usize, py: usize) -> Option<(bool, bool)> {
+        if px == 0 || px >= self.nu || py == 0 || py >= self.nv {
+            return None;
+        }
+        Some((self.u(px - 1, py) != self.u(px, py), self.v(px, py - 1) != self.v(px, py)))
+    }
+
+    /// Whether the cell `(x, y)`, whose sides would cut it on its diagonal
+    /// with the right angle of `sides[0]` at its corner `corner` (0 or 1;
+    /// `sides[1]` at the opposite corner), is the square corner of a patch
+    /// instead, and the region the cell then is.
+    ///
+    /// Each end of the diagonal is a lattice point the edge passes through.
+    /// A slanted edge crosses both lines there, or one line at both ends
+    /// (a step of a gentle or a steep slope). An edge that comes in level
+    /// at one end and leaves upright at the other turns a right angle in
+    /// the cell: the corner of a rectangle laid along the axes, whose two
+    /// edges the rule has already moved to the lattice in the cells beside
+    /// it. Cut on the diagonal it was a lone wedge, a bevel where the picture
+    /// has a square corner (canvas106, Shapes Rectangles). Not cut, the cell
+    /// is whole, of the region on the far side of the corner where its two
+    /// edges meet once moved: the level edge runs on from its end across
+    /// the cell to the next corner, and the cell is the region holding the
+    /// two sides at the corner opposite that one. Where either end is on
+    /// the plane's border the cut is kept, as there is no telling.
+    fn square(&self, x: usize, y: usize, corner: u8, sides: [u32; 2]) -> Option<u32> {
+        let ends = if corner == 0 { [1u8, 2] } else { [0, 3] };
+        let [a, b] = ends.map(|e| self.through(x + (e & 1) as usize, y + (e >> 1) as usize));
+        let (a, b) = (a?, b?);
+        // (crossing the upright line only, the edge runs level there; the level line only, upright)
+        let (level, upright) = (|p: (bool, bool)| !p.0 && p.1, |p: (bool, bool)| p.0 && !p.1);
+        let at = if level(a) && upright(b) { ends[0] } else if level(b) && upright(a) { ends[1] } else { return None };
+        // (the level edge runs on across the cell to the corner `at ^ 1`: where that is the right angle of `sides[0]`,
+        // the cell is beyond it, `sides[1]`'s)
+        Some(if at ^ 1 == corner { sides[1] } else { sides[0] })
     }
 
     /// The cell `(x, y)`'s corners held by `region`, from its sides (see
@@ -442,8 +495,8 @@ mod tests {
                     let region = |x: f64, y: f64| { let below = y < 24.0 + slope * (x - 24.0) + offset; if below != flip { 3 } else { 8 } };
                     let along_u: Vec<u32> = (0..=nv).flat_map(|j| (0..nu).map(move |k| (k, j))).map(|(k, j)| region(k as f64 + 0.5, j as f64)).collect();
                     let along_v: Vec<u32> = (0..=nu).flat_map(|i| (0..nv).map(move |k| (i, k))).map(|(i, k)| region(i as f64, k as f64 + 0.5)).collect();
-                    let cell: Vec<u32> = (0..nu * nv).map(|c| region((c % nu) as f64 + 0.5, (c / nu) as f64 + 0.5)).collect();
-                    let cuts = patches(nu, nv, &along_u, &along_v, &cell, |_| true);
+                    let mut cell: Vec<u32> = (0..nu * nv).map(|c| region((c % nu) as f64 + 0.5, (c / nu) as f64 + 0.5)).collect();
+                    let cuts = patches(nu, nv, &along_u, &along_v, &mut cell, |_| true);
                     let name = format!("rise {rise} in {run}, offset {offset}, flip {flip}");
                     for c in &cuts {
                         let mut s = c.sides;
@@ -460,6 +513,37 @@ mod tests {
                         let crossed = (nu as f64 * slope) as usize;
                         assert!(cuts.iter().filter(|c| c.ext[0] >= 2).count() + 2 >= crossed, "{name}: too few ramps for {crossed} rows: {cuts:?}");
                     }
+                }
+            }
+        }
+    }
+
+    /// Rectangles along the axes, their corners anywhere in a cell, over a
+    /// field and over one another: no cut at all, every corner square,
+    /// each cell of the region its edges moved to the lattice give it (a
+    /// rectangle's edge to the nearer line, as a side's middle reads it).
+    /// With every corner cut on its diagonal, as canvas106 laid it, a
+    /// rectangle whose corner fell past the middle of a cell both ways had
+    /// that corner bevelled, and this fails.
+    #[test]
+    fn a_rectangle_along_the_axes_keeps_square_corners() {
+        let (nu, nv) = (40, 40);
+        for (k, offset) in [0.1, 0.35, 0.6, 0.85].into_iter().enumerate() {
+            for other in [0.2, 0.55, 0.9] {
+                // (the region at a place: the last of the rectangles over it, or the field, 0)
+                let boxes = [(5.0 + offset, 7.0 + other, 21.0 + other, 30.0 + offset), (14.0 + other, 3.0 + offset, 33.0 + offset, 16.0 + other)];
+                let region = |x: f64, y: f64| boxes.iter().enumerate().filter(|(_, b)| b.0 <= x && x < b.2 && b.1 <= y && y < b.3).map(|(i, _)| i as u32 + 1).last().unwrap_or(0);
+                let along_u: Vec<u32> = (0..=nv).flat_map(|j| (0..nu).map(move |k| (k, j))).map(|(k, j)| region(k as f64 + 0.5, j as f64)).collect();
+                let along_v: Vec<u32> = (0..=nu).flat_map(|i| (0..nv).map(move |k| (i, k))).map(|(i, k)| region(i as f64, k as f64 + 0.5)).collect();
+                let mut cell: Vec<u32> = (0..nu * nv).map(|c| region((c % nu) as f64 + 0.5, (c / nu) as f64 + 0.5)).collect();
+                let cuts = patches(nu, nv, &along_u, &along_v, &mut cell, |_| true);
+                let name = format!("case {k}, offsets {offset} and {other}");
+                assert!(cuts.is_empty(), "{name}: cut {cuts:?}");
+                // (moved to the lattice: each edge to the nearer whole line)
+                let moved = |x: f64, y: f64| boxes.iter().enumerate().filter(|(_, b)| b.0.round() <= x && x < b.2.round() && b.1.round() <= y && y < b.3.round()).map(|(i, _)| i as u32 + 1).last().unwrap_or(0);
+                for c in 0..nu * nv {
+                    let (x, y) = ((c % nu) as f64 + 0.5, (c / nu) as f64 + 0.5);
+                    assert_eq!(cell[c], moved(x, y), "{name}: the cell {x} {y}");
                 }
             }
         }

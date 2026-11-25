@@ -954,7 +954,7 @@ fn a_canvas_is_added_given_a_picture_and_told_back() {
     assert!(refused.contains("Canvas"), "{refused}");
     let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 20.5]], "radius": 20, "depth": 3, "fill": true, "plane": 1, "canvas": [16, 0] } }), || 0.0).unwrap());
     let told = &added["forms"][0];
-    assert_eq!((told["settings"]["canvas"].as_str(), told["canvas_picture"]["transparency"].as_i64(), told["canvas_picture"]["picture"].is_null()), (Some("16,0,0,pixels,rotated_rectangles_triangles"), Some(0), true), "{told}");
+    assert_eq!((told["settings"]["canvas"].as_str(), told["canvas_picture"]["transparency"].as_i64(), told["canvas_picture"]["picture"].is_null()), (Some("16,0,0,pixels,rotated_rectangles_triangles,1"), Some(0), true), "{told}");
     let opened = apply(&mut state, "open_canvas_image", &json!({ "path": file }), || 0.0);
     let _ = std::fs::remove_file(&path);
     let opened = opened.unwrap();

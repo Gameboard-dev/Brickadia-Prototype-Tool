@@ -1314,30 +1314,39 @@ should show alone, flat and seen from in front. **Style** then chooses
 how the picture becomes bricks.
 
 - **Pixels**, the style a Canvas starts in, lays the picture in square
-  blocks of microbricks, counted from the face's lower left corner. Each
-  block is one colour, the mean of the part of the picture it covers, so
-  it is the colour that part shows from a few steps away. **Detail** sets
-  the block size: at 20 every microbrick is a block of its own, at 19 the
-  blocks are 2 microbricks wide, and each step down makes them one
-  microbrick wider, up to 21 at Detail 0. Blocks of one colour are joined
-  into larger bricks, and nothing is cut on the slant, so a Pixels face
-  is plain cubes and rectangles. The user asked for this as the
-  fallback: "trivial pixelation at decreasing resolutions".
-- **Geometrize** redraws the picture as a few hundred flat-colour shapes
-  first, the way the geometrize program does, and then lays those shapes
-  on the face. Each colour of the redrawn picture becomes a patch of
-  microbricks. Where two patches meet on a slant, the microbricks along
+  blocks of microbricks. Each block is one colour, the mean of the part
+  of the picture it covers, so it is the colour that part shows from a
+  few steps away. **Block size** sets how wide the blocks are, from 1
+  microbrick (at first: every microbrick its own colour) to 21. The
+  blocks are centred on the face, so where the face is not a whole number
+  of blocks wide, the blocks its edges cut are cut alike at both sides,
+  and a picture that is its own mirror image is laid as a face that is
+  too. (A block of an even width on a face of an odd width cannot be
+  centred in whole microbricks; its two edge blocks then differ by one.)
+  Blocks of one colour are joined into larger bricks, and nothing is cut
+  on the slant, so a Pixels face is plain cubes and rectangles. The user
+  asked for this as the fallback: "trivial pixelation at decreasing
+  resolutions".
+- **Geometrize** redraws the picture as flat-colour shapes first, the
+  way the geometrize program does, and then lays those shapes on the
+  face. Each colour of the redrawn picture becomes a patch of
+  microbricks, in the mean colour of the picture over the part of it the
+  patch shows. Where two patches meet on a slant, the microbricks along
   the edge are cut corner to corner, one colour on each side of the cut,
   as a wedge in a single microbrick or as a pair of stretched ramps along
-  a run of them; the rest of each patch is filled with rectangles of its
-  own colour, and no rectangle crosses into another patch. The user
-  asked for this on 2026-11-24, saying that "stylizing instead of simply
+  a run of them; where a patch has a square corner, the corner stays
+  square. The rest of each patch is filled with rectangles of its own
+  colour, and no rectangle crosses into another patch. The user asked
+  for this on 2026-11-24, saying that "stylizing instead of simply
   blurring the bitmap would result in a more interesting cuts of larger
   rectangle/triangle patches". **Detail** sets how many shapes the
-  picture is redrawn with: 20 at Detail 0 and a quarter more each step,
-  about 290 at 12, 710 at 16 and 1,730 at 20. More shapes follow the
-  picture more closely, take longer to find and give smaller patches.
-  **Shapes** chooses which shapes are used.
+  picture is redrawn with for the size of the face: for each 100 by 100
+  microbricks of face, 20 at Detail 0 and a quarter more each step, about
+  290 at 12 and 1,730 at 20 (at least 8 and at most 5,000 on any face).
+  So a Detail looks as fine on a face 34 across, which at 12 is a few
+  dozen bold patches, as on one 200 across, which is about 1,160 smaller
+  ones. More shapes follow the picture more closely and take longer to
+  find. **Shapes** chooses which shapes are used.
 
 How each style is made is in [algorithm.md](algorithm.md), section 7.14,
 "The Canvas: a face drawn from a picture".
@@ -1345,25 +1354,24 @@ How each style is made is in [algorithm.md](algorithm.md), section 7.14,
 | Setting | What it does |
 |---|---|
 | **Prompt**, **Preset**, **Seed**, **Generate** | what the picture shows, a list of ready prompts, which of the generator's pictures, and the button that asks for one, with a bar while it is drawn and **Cancel** to stop it |
-| **Style** | Pixels (at first) or Geometrize, as above. Changing it also sets **Detail** to where that style starts: 20 for Pixels and 12 for Geometrize. |
-| **Shapes** | shown for Geometrize only: the shapes the picture is redrawn with. Rotated rectangles and triangles (at first), triangles, rectangles, rotated rectangles, ellipses, rotated ellipses, circles, or all six. Triangles and rotated rectangles follow slanted edges; rectangles alone lose them; ellipses and circles give rounded blobs. |
-| **Detail** | 0 to 20: in Pixels the block size (20 at first, every microbrick its own colour), in Geometrize the number of shapes (12 at first, about 290). Shown once there is a picture. |
+| **Style** | Pixels (at first) or Geometrize, as above. |
+| **Shapes** | shown for Geometrize only: the shapes the picture is redrawn with. Rotated rectangles and triangles with thin bars (at first), triangles, rectangles, rotated rectangles, ellipses, rotated ellipses, circles, or all six of geometrize's. Triangles and rotated rectangles follow slanted edges; the bars, a microbrick or two wide, are tried once the first 100 shapes have blocked in the picture's areas, and draw its thin lines, such as a stained-glass picture's lead; rectangles alone lose slanted edges; ellipses and circles give rounded blobs. |
+| **Block size** | shown for Pixels only, once there is a picture: 1 to 21 microbricks, 1 at first. |
+| **Detail** | shown for Geometrize only, once there is a picture: 0 to 20, the number of shapes for the face's size (12 at first: about 290 on a face 100 microbricks across, about 100 on one 34 across). |
 | **One picture per face** | off at first. On, each face can have a picture of its own (see below). |
 | **Transparency** | 0 to 10, 0 at first: how see-through the picture is. At 0 its bricks are plain bricks in the picture's colours; from 1 to 10 they are the game's glass, from barely see-through to wholly clear. The frame stays solid. |
 
-Each style starts at its own **Detail** because one value suits only one
-of them. Detail 20 in Pixels is the picture at full resolution and costs
-nothing to make, but in Geometrize it is 1,730 shapes, which take many
-seconds to find; Detail 12 in Geometrize is about 290 shapes, enough for
-a picture's main parts in two or three seconds, but in Pixels it is blocks 9
-microbricks wide.
+Each style has its own slider (the user's choice of 2026-11-24): Block
+size gives Pixels' blocks in microbricks as they are, and Detail stays
+Geometrize's alone. The shapes for a face 100 across take about a fifth
+of a second to find, and for one 200 across at Detail 12 under a second.
 
 The user asked that "the transparency of the canvas can then be adjusted
 from opaque to fully transparent". A change of **Transparency** changes
 no brick, only the colour each brick is drawn and written in, so nothing
 is built again, and one Ctrl + Z puts it back the same way. A change of
-**Style**, **Shapes** or **Detail** changes the bricks, so the Canvas is
-built again. The shapes Geometrize finds for a picture are kept with it,
+**Style**, **Shapes**, **Block size** or **Detail** changes the bricks,
+so the Canvas is built again. The shapes Geometrize finds for a picture are kept with it,
 so going down in Detail uses the first of them again and is quick, and
 going up continues the search where it stopped.
 

@@ -163,9 +163,6 @@ impl Map {
         [self.origin[0] + x * self.scale[0], self.origin[1] - y * self.scale[1]]
     }
 }
-/// The highest Detail (see `super::patches::shapes_for`).
-pub const MOST_DETAIL: i32 = 20;
-
 /// The structural similarity of two pictures `w` by `h` of one channel, 0
 /// to 1 a value (Wang, Bovik, Sheikh and Simoncelli, 2004,
 /// <https://www.cns.nyu.edu/pub/eero/wang03-reprint.pdf>): the mean over

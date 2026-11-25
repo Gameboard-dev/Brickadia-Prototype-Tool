@@ -484,7 +484,7 @@ mosaic = {values}
                 stones: Some(crate::pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
                 mosaic: Some(crate::pattern::Mosaic { style: 1, size: 3, bevel: false, border: 2, seed: 41, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }),
                 glass: Some(crate::glass::Glass { width: 23, height: 11, post: 3, rail: 1, corners: 5, frame: crate::glass::Bars::Poles, floor: true, kind: crate::glass::Kind::Stained, subject: crate::glass::Subject::Grisaille, piece: 9, lead: 2, colours: 5, border: 4, seed: 77, pattern: crate::glass::Pattern::Striped, direction: crate::glass::Direction::Diagonal, window: crate::glass::Window::Rose, lower_arches: 25, transparency: 7 }),
-                canvas: Some(crate::canvas::Canvas { detail: 7, transparency: 3, per_face: true, style: crate::canvas::Style::Geometrize, shapes: crate::canvas::Shapes::Circles }),
+                canvas: Some(crate::canvas::Canvas { detail: 7, transparency: 3, per_face: true, style: crate::canvas::Style::Geometrize, shapes: crate::canvas::Shapes::Circles, block: 6 }),
                 picture: crate::canvas::picture::Picture { prompt: "a peacock, its tail spread".into(), seed: 41, source: Some(std::sync::Arc::new(crate::canvas::picture::Source::new(vec![137, 80, 78, 71, 1, 2, 3], Default::default(), [40, 60], [56, 84], Some(("a peacock".into(), 40))))) },
                 // (a face's picture made from a prompt, and one from a file, kept for a face the form may not have now)
                 face_pictures: vec![

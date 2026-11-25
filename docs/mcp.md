@@ -897,9 +897,9 @@ held to 3 microbricks, and a Canvas takes the place of `glass`, `mosaic`,
 `stones` and `hedge`. Its `style` is `pixels`, square blocks each the
 picture's mean colour over it, or `geometrize`, the picture redrawn as
 flat-colour shapes (of the kinds `shapes` names) and laid as patches cut
-on the slant; `detail` sets the block size or the number of shapes, and
-is best sent with the style, at 20 for `pixels` and 12 for `geometrize`
-unless a coarser or finer face is wanted. A ring (a circle
+on the slant; `block` sets the size of Pixels' blocks in microbricks,
+and `detail` the number of Geometrize's shapes for the face's size. A
+ring (a circle
 not filled) has its `fill` set to true; an unfilled arch or spline, a
 round tube or a hedge has its `canvas` set to `none`, the picture kept
 with the form; the workspace says which, and what to set, as
@@ -908,11 +908,12 @@ with the form; the workspace says which, and what to set, as
 <!-- rows of canvas -->
 | Value | Meaning |
 |---|---|
-| `detail` | 0 to 20 (20 if not given): how finely the picture is laid: for `pixels`, the blocks are 21 - detail microbricks square (1 at 20, 2 at 19, 21 at 0); for `geometrize`, the picture is fitted with 20 * 1.25^detail flat-colour shapes (about 290 at 12, 711 at 16, 1730 at 20). Each style has its own start, 20 for `pixels` and 12 for `geometrize`, which the panel sets when Style is changed; send it with the style. |
+| `detail` | 0 to 20 (12 if not given): read for `geometrize` only: how many flat-colour shapes the picture is fitted with, for the face's size: 20 * 1.25^detail shapes for each 100 microbricks of the face's width (the root of its area; about 290 at 12 on a face 100 across, about 100 at 34 across), at least 8 and at most 5000. |
 | `transparency` | 0 to 10 (0 if not given): how see-through the picture is: 0 opaque (plain bricks in the picture's colours), 1 to 10 the game's glass from barely see-through to wholly clear; the frame stays opaque, and changing Transparency builds nothing. |
 | `per_face` | 1 or 0 (0 if not given): whether each flat face has its own picture (see get_workspace's canvas_picture faces, and open_canvas_image's and generate_canvas_picture's face); a face given none shows the form's picture. |
-| `style` | `pixels` if not given: `pixels`, square blocks each the picture's mean colour over it (Detail sets their size), or `geometrize`, the picture fitted with flat-colour shapes (see shapes) laid as patches cut on the slant. |
-| `shapes` | `rotated_rectangles_triangles` if not given: read for `geometrize` only: the shapes the picture is fitted with, `rotated_rectangles_triangles`, `triangles`, `rectangles`, `rotated_rectangles`, `ellipses`, `rotated_ellipses`, `circles` or `all`. |
+| `style` | `pixels` if not given: `pixels`, square blocks each the picture's mean colour over it (block sets their size), or `geometrize`, the picture fitted with flat-colour shapes (see shapes) laid as patches cut on the slant. |
+| `shapes` | `rotated_rectangles_triangles` if not given: read for `geometrize` only: the shapes the picture is fitted with, `rotated_rectangles_triangles` (with thin bars for its lines from the 100th shape on), `triangles`, `rectangles`, `rotated_rectangles`, `ellipses`, `rotated_ellipses`, `circles` or `all` (the library's six). |
+| `block` | 1 to 21 (1 if not given): read for `pixels` only: how wide each square block of one colour is, in microbricks (1, every microbrick its own colour, to 21); the blocks are centred on the face. |
 <!-- end of rows -->
 
 The picture is given by `generate_canvas_picture`, from a prompt, or by
@@ -922,7 +923,7 @@ With none yet the face is one off-white colour. With `per_face` set to
 (`front`, `back`, `left`, `right`, `top` or `bottom`), and a face given
 none shows the form's picture. For the form being
 edited, `canvas_picture` in `get_workspace` tells its `style`, `shapes`,
-`detail`, `transparency` and `per_face`; its `faces`, each face that has
+`detail`, `block`, `transparency` and `per_face`; its `faces`, each face that has
 a canvas now with its `size`, whose picture it `shows` (`its own` or
 `the form's`) and its own `picture`; the `picked_face` a picture goes
 to; `kept_for_faces_gone`, the faces whose own pictures are kept while
@@ -941,19 +942,21 @@ on screen and in the file written for the game; changing it builds
 nothing.
 
 For example, this call adds a circle of radius 40 standing upright,
-facing Y, as a Canvas half see-through, in Pixels at Detail 20:
+facing Y, as a Canvas half see-through, in Pixels with every microbrick
+its own colour (`block` not given, so 1):
 
 ```json
 {
   "name": "add_form",
   "arguments": {
-    "settings": { "form": "circle", "points": [[0.5, 0.5, 40.5]], "radius": 40, "depth": 3, "fill": true, "plane": 1, "canvas": [20, 5] }
+    "settings": { "form": "circle", "points": [[0.5, 0.5, 40.5]], "radius": 40, "depth": 3, "fill": true, "plane": 1, "canvas": [12, 5] }
   }
 }
 ```
 
-The same circle in Geometrize at its own Detail, 12, opaque, with both
-faces given one picture, is `"canvas": "12,0,0,geometrize,rotated_rectangles_triangles"`
+The same circle in Geometrize at Detail 12, opaque, with both faces
+given one picture, is `"canvas": "12,0,0,geometrize,rotated_rectangles_triangles"`,
+and in Pixels in blocks 4 microbricks wide `"canvas": "12,0,0,pixels,rotated_rectangles_triangles,4"`
 (the values in the order of the rows above).
 
 A pattern shows its colours only in the mode `pattern`. A form added with
