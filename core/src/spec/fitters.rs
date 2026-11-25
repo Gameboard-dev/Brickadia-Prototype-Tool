@@ -288,23 +288,23 @@ pub(super) fn turned(spec: &Spec, solid: &Solid, short_sides: bool, threads: Thr
 pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -> Built {
     // (a box with stepping stones: stones round all six faces over a core, not pushed through it; see `stones_box`)
     if let Some((bricks, shades, solid, error)) = stones_box(spec, threads) {
-        return Built { seams: Vec::new(), bricks, solid, error, path, grain: 1, unmeasured: false, shades, tints: None, colours: Vec::new() };
+        return Built { seams: Vec::new(), bricks, solid, error, path, grain: 1, unmeasured: false, shades, tints: None, colours: Vec::new(), turned: Vec::new() };
     }
     match solid {
         // nothing to fit, and nothing to measure: the furniture is these bricks
-        Solid::Furniture(model) => Built { seams: Vec::new(), bricks: model.bricks.clone(), solid: model.volume, error: model.error, path, grain: 1, unmeasured: false, shades: model.shades.clone(), tints: None, colours: Vec::new() },
+        Solid::Furniture(model) => Built { seams: Vec::new(), bricks: model.bricks.clone(), solid: model.volume, error: model.error, path, grain: 1, unmeasured: false, shades: model.shades.clone(), tints: None, colours: Vec::new(), turned: Vec::new() },
         // (a pillar is laid out part by part, each part measured as it is laid: see `pillar::Slab::lay`)
-        Solid::Pillar(model) => Built { seams: Vec::new(), bricks: model.bricks.clone(), solid: model.solid, error: model.error, path, grain: 1, unmeasured: false, shades: model.shades.clone(), tints: None, colours: Vec::new() },
+        Solid::Pillar(model) => Built { seams: Vec::new(), bricks: model.bricks.clone(), solid: model.solid, error: model.error, path, grain: 1, unmeasured: false, shades: model.shades.clone(), tints: None, colours: Vec::new(), turned: Vec::new() },
         // (nor a lawn: it is these bricks)
-        Solid::Grass(lawn) => Built { seams: Vec::new(), bricks: lawn.bricks.clone(), solid: lawn.volume, error: 0.0, path, grain: 1, unmeasured: false, shades: lawn.shades.clone(), tints: None, colours: Vec::new() },
+        Solid::Grass(lawn) => Built { seams: Vec::new(), bricks: lawn.bricks.clone(), solid: lawn.volume, error: 0.0, path, grain: 1, unmeasured: false, shades: lawn.shades.clone(), tints: None, colours: Vec::new(), turned: Vec::new() },
         Solid::Maze(walls) => {
-            let (bricks, shades, solid, error) = walls.built(spec.mosaic.as_ref(), spec.max_ext, spec.reach, spec.most_cells, threads);
-            Built { seams: Vec::new(), bricks, solid, error, path, grain: 1, unmeasured: false, shades, tints: None, colours: Vec::new() }
+            let ((bricks, shades, solid, error), turned) = walls.built_turned(spec.mosaic.as_ref(), spec.max_ext, spec.reach, spec.most_cells, threads);
+            Built { seams: Vec::new(), bricks, solid, error, path, grain: 1, unmeasured: false, shades, tints: None, colours: Vec::new(), turned }
         }
         Solid::Mesh(stood) => {
             // (a brick's price is in cells of the finest lattice: `g` cubed of them to a cell of this one)
             let laid = stood.built(spec.max_ext, spec.reach, threads);
-            Built { seams: Vec::new(), bricks: laid.bricks, solid: laid.solid, error: laid.error, path, grain: 1, unmeasured: false, shades: laid.shades, tints: None, colours: Vec::new() }
+            Built { seams: Vec::new(), bricks: laid.bricks, solid: laid.solid, error: laid.error, path, grain: 1, unmeasured: false, shades: laid.shades, tints: None, colours: Vec::new(), turned: Vec::new() }
         }
         Solid::Volume { field, min, max } => {
             let opts = fit_volume::Opts {
@@ -327,6 +327,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             };
             Built {
                 colours: Vec::new(),
+                turned: Vec::new(),
                 seams: Vec::new(),
                 bricks,
                 solid: fit.solid,
@@ -349,7 +350,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
                 // (half of a progress bar's share each: see `build_at`)
                 let half = if short_sides { 0.5 } else { 0.0 };
                 let bricks = crate::progress::part(half, half + 0.1, crate::progress::Stage::Fitting, || turned(spec, solid, short_sides, threads))?;
-                let mut built = Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path: Vec::new(), grain: 1, unmeasured: true, shades: Vec::new(), tints: None, colours: Vec::new() };
+                let mut built = Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path: Vec::new(), grain: 1, unmeasured: true, shades: Vec::new(), tints: None, colours: Vec::new(), turned: Vec::new() };
                 // The two totals only: the record a report keeps of every
                 // cell took most of the time here, and was thrown away. And
                 // what the form holds of each cell is asked once for both.
@@ -365,7 +366,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             }
         }
         Solid::Pyramid { bricks, field, min, max } => match bricks.clone() {
-            Some(bricks) => Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new(), tints: None, colours: Vec::new() },
+            Some(bricks) => Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new(), tints: None, colours: Vec::new(), turned: Vec::new() },
             None => fit(spec, &Solid::Volume { field: field.clone(), min: *min, max: *max }, path, g, threads),
         },
         Solid::Round {
@@ -377,6 +378,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             Some(bricks) => Built {
                 seams: Vec::new(),
                 colours: Vec::new(),
+                turned: Vec::new(),
                 bricks,
                 solid: 0.0,
                 error: 0.0,
@@ -425,6 +427,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             let depth = *depth as f64;
             Built {
                 colours: Vec::new(),
+                turned: Vec::new(),
                 seams: Vec::new(),
                 bricks,
                 solid: fit.solid * depth,
@@ -442,7 +445,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             let fit = fit_planar_towards(&|x, y| full.eval(DVec2::new(x, y)), *min, *max, &opts, Some((&narrower, *chamfer)));
             let pipe = crate::fit_stack::Pipe { wall: &fit.pieces, top: &narrower, chamfer: *chamfer, rise: *rise, axis: *axis, first: *first, layers: *layers, max_ext: spec.max_ext };
             // measured against the round tube by the caller
-            Built { seams: Vec::new(), bricks: crate::fit_stack::pipe(&pipe), solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new(), tints: None, colours: Vec::new() }
+            Built { seams: Vec::new(), bricks: crate::fit_stack::pipe(&pipe), solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new(), tints: None, colours: Vec::new(), turned: Vec::new() }
         }
         Solid::Stack {
             layers,
@@ -458,6 +461,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             // measured against the round tube by the caller
             Built {
                 colours: Vec::new(),
+                turned: Vec::new(),
                 seams: Vec::new(),
                 bricks,
                 solid: 0.0,

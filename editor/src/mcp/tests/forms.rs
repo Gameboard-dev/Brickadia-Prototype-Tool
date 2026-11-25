@@ -248,7 +248,9 @@ fn a_maze_is_added_and_changed_and_a_hostile_one_refused() {
     apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "mosaic": ["bricks", 2, 0, 0, 1, 1, 50, 0, 0, 0] } }), || 0.0).unwrap();
     let bricks = &crate::paint::maze_palettes("bricks")[0];
     assert_eq!((&state.forms()[0].1.colours, bricks.len(), bricks[7]), (bricks, 8, way));
-    assert!(state.painted().iter().filter(|b| b.1 == Some(way)).count() > 10 && state.painted().iter().filter(|b| b.1 == Some(bricks[1])).count() > 100);
+    // (the strip on the maze's own grid; the walls, a theta maze's in bricks, on grids turned to them: see `State::turned_painted`)
+    let walls = state.turned_painted().iter().flat_map(|part| part.bricks.iter().map(|b| b.1)).filter(|c| *c == Some(bricks[1])).count();
+    assert!(state.painted().iter().filter(|b| b.1 == Some(way)).count() > 10 && walls > 100, "{walls} wall bricks of the first brick colour");
     apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "grid,4,4,0,2,0,0,0,1", "radius": 70, "thick": 6, "rise": 14 } }), || 0.0).unwrap();
     assert_eq!(state.forms()[0].1.colours, crate::paint::maze_palettes("hedge")[0]);
     assert!(state.forms()[0].0.maze.hedge && state.built.bricks.len() > 3000, "{} bricks of hedge", state.built.bricks.len());

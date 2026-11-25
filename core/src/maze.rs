@@ -638,6 +638,80 @@ impl Layout {
         all
     }
 
+    /// theta: the walls as lines to be laid in straight segments on turned
+    /// grids (see [`crate::curved`]), each with whether it comes round to
+    /// its start, where it starts along the walls unrolled (as
+    /// [`Layout::along`] has it, so that its bricks are the same pattern),
+    /// and where along it a spoke meets it, where a segment ends so that
+    /// the spoke meets a corner of the ring wall and not the middle of a
+    /// chord: every run of standing arcs of a ring wall, as [`Layout::lines`]
+    /// finds them, and every spoke. Empty for a grid maze, whose walls are
+    /// square to the grid.
+    pub fn turned_lines(&self) -> Vec<(Vec<DVec2>, bool, f64, Vec<f64>)> {
+        let mut all = Vec::new();
+        if self.kind != Kind::Theta {
+            return all;
+        }
+        let (gap, half, rings) = (self.gap, self.half, self.rings);
+        for j in 1..=rings {
+            let (m, radius) = (self.arc_count(j), j as f64 * gap);
+            let slot = TAU / m as f64;
+            let stands = |d: usize| self.standing[self.arc(j, d % m)];
+            // the angles of the spokes that meet this wall, from the ring inside it and the ring outside it
+            let spokes: Vec<f64> = [j.checked_sub(1), Some(j)]
+                .into_iter()
+                .flatten()
+                .filter(|k| *k >= 1 && *k < rings)
+                .flat_map(|k| {
+                    let n = self.counts[k];
+                    (0..n).filter(move |d| self.standing[self.spoke(k, *d)]).map(move |d| (d + 1) as f64 * TAU / n as f64)
+                })
+                .collect();
+            // (a point every half cell round: the line leaves the circle by under a hundredth of a cell)
+            let curve = |from: f64, to: f64| {
+                let steps = (((to - from) * radius / 0.5).ceil() as usize).max(2);
+                (0..=steps).map(|i| self.centre + DVec2::from_angle(from + (to - from) * i as f64 / steps as f64) * radius).collect::<Vec<_>>()
+            };
+            let met = |from: f64, to: f64| spokes.iter().map(|a| if *a < from { a + TAU } else { *a }).filter(|a| *a > from && *a < to).map(|a| (a - from) * radius).collect::<Vec<f64>>();
+            let start = |from: f64| self.strips[j - 1] as f64 + from.rem_euclid(TAU) * radius;
+            let Some(gone) = (0..m).find(|d| !stands(*d)) else {
+                let mut ring = curve(0.0, TAU);
+                ring.pop(); // (a closed line does not repeat its first point)
+                all.push((ring, true, start(0.0), met(0.0, TAU)));
+                continue;
+            };
+            let mut d = gone + 1;
+            while d < gone + m {
+                if !stands(d) {
+                    d += 1;
+                    continue;
+                }
+                let from = d;
+                while stands(d) {
+                    d += 1;
+                }
+                let (a, b) = (from as f64 * slot, d as f64 * slot);
+                all.push((curve(a, b), false, start(a), met(a, b)));
+            }
+        }
+        // A spoke runs from the middle of the ring wall inside it to the
+        // middle of the one outside it, and is then cut back to the ring
+        // walls' faces (`curved::cleared`): run on through them to their far
+        // faces, as its outline is, it laid its cells where theirs are, and
+        // the two showed through each other in stripes on the walls' tops
+        // and on the rim's outer face.
+        let spoke_long = self.spoke_long();
+        for k in 1..rings {
+            let n = self.counts[k];
+            for d in (0..n).filter(|d| self.standing[self.spoke(k, *d)]) {
+                let way = DVec2::from_angle((d + 1) as f64 * TAU / n as f64);
+                let line = vec![self.centre + way * (k as f64 * gap), self.centre + way * ((k + 1) as f64 * gap)];
+                all.push((line, false, (self.strips[rings + k - 1] + d * spoke_long) as f64 + half, Vec::new()));
+            }
+        }
+        all
+    }
+
     /// The narrowest opening anywhere: between two ring walls, and between two spokes at the inner end of a cell.
     pub fn narrowest(&self) -> f64 {
         let across = self.gap - 2.0 * self.half;

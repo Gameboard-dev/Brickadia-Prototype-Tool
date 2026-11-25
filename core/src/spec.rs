@@ -70,6 +70,8 @@ mod fitters;
 use fitters::*;
 mod grown;
 pub use grown::*;
+mod walled;
+pub use walled::walled;
 mod water_points;
 pub use water_points::*;
 
@@ -365,6 +367,12 @@ pub struct Built {
     /// its shade alone (the frame). Empty for every other form. A picture's
     /// colours are as many as it has, more than a shade's byte can number.
     pub colours: Vec<Option<[u8; 3]>>,
+    /// The parts of the build on grids of their own, turned to follow a
+    /// curved wall of bricks or cobbles (see [`crate::curved`]): a maze's
+    /// round walls, a band laid as a wall. Their bricks are in their own
+    /// grids' cells and are no part of `bricks`, which are those on the
+    /// form's grid. Empty for most builds.
+    pub turned: Vec<crate::curved::Turned>,
 }
 
 impl Built {
@@ -645,6 +653,8 @@ pub fn try_build(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
         built.seams.sort_unstable();
         built.bricks = built.bricks.iter().map(|b| turn.brick(b)).collect();
         built.path = built.path.iter().map(|p| turn.point(*p)).collect();
+        // (a part on a grid of its own turns with its grid, its bricks as they are in it)
+        built.turned = built.turned.iter().map(|part| part.turned(|p| turn.point(p))).collect();
     }
     Ok(built)
 }
@@ -709,7 +719,7 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
         Sizing::FinestAllowed => finest_that_fits(spec, GRAINS[GRAINS.len() - 1], measured, threads),
         Sizing::FinestThatFits => match finest_that_fits(spec, spec.snapped().coarsest_grain(), measured, threads)? {
             // (too small to hold even one brick)
-            built if built.bricks.is_empty() => Err("the form is too small to build".into()),
+            built if built.bricks.is_empty() && built.turned.iter().all(|part| part.bricks.is_empty()) => Err("the form is too small to build".into()),
             built => Ok(built),
         },
         Sizing::Always1 => build_at(spec, 1, measured, threads),
@@ -949,8 +959,12 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     let (glazed, tinting) = glazed.map_or((None, None), |(built, tinting)| (Some(built), tinting));
     let mut built = match (glazed, quick) {
         (Some(glazed), _) => glazed,
-        (None, Some(bricks)) => Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new(), tints: None, colours: Vec::new() },
-        (None, None) => part(0.05, fitted, Stage::Fitting, || fit(&coarse, &solid, path, g, threads)),
+        (None, Some(bricks)) => Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new(), tints: None, colours: Vec::new(), turned: Vec::new() },
+        // (a band of bricks or cobbles standing as a wall, laid on turned grids: see `walled`)
+        (None, None) => match (grain == 1).then(|| part(0.05, fitted, Stage::Fitting, || walled::band_wall(&coarse, &solid, &path, threads))).flatten() {
+            Some(walled) => walled,
+            None => part(0.05, fitted, Stage::Fitting, || fit(&coarse, &solid, path, g, threads)),
+        },
     };
     // (a mesh with nothing to show at this size says so: an empty build of it looked like a file that had not opened)
     if coarse.form == Form::Imported && built.bricks.is_empty() {
@@ -1049,6 +1063,10 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
         let Some(twice) = twice else { continue };
         for p in &mut built.path {
             p[k] = twice - p[k];
+        }
+        // (a part on a grid of its own: the grid mirrored, and its bricks within it, see `curved::Turned::mirrored`)
+        for part in &mut built.turned {
+            *part = part.mirrored(k, *twice);
         }
     }
     // Alike neighbours joined into one brick, whichever pass laid them
@@ -1151,6 +1169,9 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     }
     for p in &mut built.path {
         *p *= g;
+    }
+    if grain != 1 {
+        built.turned = built.turned.iter().map(|part| part.scaled(grain)).collect();
     }
     built.solid *= g * g * g;
     built.error *= g * g * g;

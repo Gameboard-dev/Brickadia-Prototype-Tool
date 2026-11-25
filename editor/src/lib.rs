@@ -55,6 +55,7 @@ pub mod world;
 pub mod through;
 pub mod tiles;
 pub mod timing;
+pub mod turned;
 
 
 /// Where the editor listens for Claude on `port`. Here and not in `mcp`,
@@ -235,6 +236,9 @@ pub fn run_form(launch: launch::Launch) {
     type SeenKept = (Vec<render::Seen>, Vec<(faces::Boxed, u64)>);
     let (mut rest_wet, mut rest_clear): (Vec<SeenKept>, Vec<SeenKept>) = (Vec::new(), Vec::new());
     let mut own_tiles = tiles::Tiles::default();
+    // Every form's parts on grids of their own (a curved wall's segments),
+    // each drawn as a set after the forms' own sets (see `turned`).
+    let mut turned = turned::Turned::default();
     // The form being edited as built, kept by tile, and coloured a tile
     // at a time where its colours go by each brick alone (see
     // `tiles::Parts`): what it was last coloured by, and the bricks of
@@ -438,7 +442,7 @@ pub fn run_form(launch: launch::Launch) {
                 Event::MousePress { button: MouseButton::Left, position, handled, .. } if !*handled && eyedropper::waiting(gui.context()) => {
                     let dir = camera.view_direction_at_pixel(*position);
                     let colour = match renderer.pick(&camera, *position, render::Among::Bricks { ghosts: false }) {
-                        Some(render::Hit::Brick { form, at }) => state.colour_at(form, d(at), d(dir)),
+                        Some(render::Hit::Brick { form, at }) => state.colour_at(turned.owner_of(form, state.others.len()), d(at), d(dir)),
                         _ => None,
                     };
                     match colour {
@@ -489,6 +493,8 @@ pub fn run_form(launch: launch::Launch) {
                     if dragging.is_none() && !*handled {
                         // (a form that is taken away is taken hold of by its glass, whichever of it or the bricks round its hole is nearer)
                         if let Some(render::Hit::Brick { form, at }) = renderer.pick(&camera, *position, render::Among::Bricks { ghosts: true }) {
+                            // (a part on a grid of its own is its form's: see `turned`)
+                            let form = turned.owner_of(form, state.others.len());
                             // With Alt, on the form being edited: on grass,
                             // a touch of the brush is made there, and dragged
                             // from there. On any other form nothing happens,
@@ -824,8 +830,9 @@ pub fn run_form(launch: launch::Launch) {
         // would land, and placed there when let go (see `palette::carry`):
         // where the ray through the pointer's pixel meets a brick, or else
         // the floor. (Not the brick carried, which is in none of these.)
+        let others_now = state.others.len();
         let hit_at = |pixel: PhysicalPoint| match renderer.pick(&camera, pixel, render::Among::Bricks { ghosts: false }) {
-            Some(render::Hit::Brick { form, at }) => Some((d(at), form)),
+            Some(render::Hit::Brick { form, at }) => Some((d(at), turned.owner_of(form, others_now))),
             _ => None,
         };
         if let Some(said) = palette::carry(&mut state, &camera, frame.device_pixel_ratio, asked.place, asked.carrying, &mut carried_at, hit_at) {
@@ -944,6 +951,9 @@ pub fn run_form(launch: launch::Launch) {
                 renderer.set_seen(render::Layer::Ghosts, &sorted);
                 ghosts_shown = !sorted.is_empty();
             }
+            // Each form's parts on grids of their own, made again where their
+            // forms changed, before the forms' own sets change below (see `turned`).
+            let turned_fresh = turned.refresh(&state, &mut visible);
             // The form being edited is drawn from where it stands: its
             // bricks are placed as if it stood at the origin of a level
             // grid, and its whole set is then moved there and turned.
@@ -1109,8 +1119,9 @@ pub fn run_form(launch: launch::Launch) {
                         // Each other form's set: the tiles whose bricks changed (see `tiles`), and where the form stands and how its grid is turned.
                         rest_tiles.truncate(rest_drawn.len());
                         rest_tiles.resize_with(rest_drawn.len(), tiles::Tiles::default);
-                        renderer.sets(rest_drawn.len());
-                        visible.sets(rest_drawn.len());
+                        // (and the parts on grids of their own after them: see `turned`)
+                        renderer.sets(rest_drawn.len() + turned.len());
+                        visible.sets(rest_drawn.len() + turned.len());
                         for (n, (tiles, drawn)) in rest_tiles.iter_mut().zip(rest_drawn).enumerate() {
                             // (a form whose bricks are as they were keeps its tiles: none of its bricks were asked for)
                             if stale_rest[n] {
@@ -1158,6 +1169,8 @@ pub fn run_form(launch: launch::Launch) {
             // (the edited form's water and its bricks seen through by their alpha with it)
             renderer.set_grid(0, own_way);
             visible.grid(0, own_way);
+            // the parts on grids of their own, each where its form stands (see `turned`)
+            turned.give(turned_fresh, &state, &grids, &mut *renderer, &mut visible);
             shadow_due = true;
         }
         // The tiles handed over above, or in a frame before, that have come
@@ -1278,17 +1291,19 @@ pub fn run_form(launch: launch::Launch) {
             // (every brick, those of plants still waiting to be built among them)
             state.build_owed_now();
             let (bricks, forms) = state.copied();
+            let turned = state.turned_copied();
             // (written behind the window, with a bar, if it is large: see `State::chore`)
-            let name = format!("Copying {} bricks", bricks.len());
-            finished.extend(state.chore(name, jobs::Cancel::Copy, move || brz::copy(&bricks, &forms)).map(|said| (jobs::Cancel::Copy, said)));
+            let name = format!("Copying {} bricks", bricks.len() + turned.iter().map(|part| part.bricks.len()).sum::<usize>());
+            finished.extend(state.chore(name, jobs::Cancel::Copy, move || brz::copy(&bricks, &forms, &turned)).map(|said| (jobs::Cancel::Copy, said)));
         }
         // (the same bricks as a copy, saved as a world in the game's worlds folder: see `world`)
         #[cfg(not(target_arch = "wasm32"))]
         if let Some((name, replace, raise)) = asked.world.take() {
             state.build_owed_now();
             let (bricks, forms) = state.copied();
-            let job = format!("Saving {} bricks as a world", bricks.len());
-            finished.extend(state.chore(job, jobs::Cancel::World, move || world::save_named(&bricks, &forms, &name, replace, raise)).map(|said| (jobs::Cancel::World, said)));
+            let turned = state.turned_copied();
+            let job = format!("Saving {} bricks as a world", bricks.len() + turned.iter().map(|part| part.bricks.len()).sum::<usize>());
+            finished.extend(state.chore(job, jobs::Cancel::World, move || world::save_named(&bricks, &forms, &turned, &name, replace, raise)).map(|said| (jobs::Cancel::World, said)));
         }
         if asked.clear_reports {
             state.report_note = send::clear_reports();
@@ -1467,22 +1482,9 @@ pub fn run_form(launch: launch::Launch) {
     }
 }
 
-/// The renderer `chosen` on the window, and the choice as it came out:
-/// Vulkan, if it was chosen and opens, or else OpenGL, with the line in
-/// the panel saying why Vulkan could not be had.
 #[cfg(not(target_arch = "wasm32"))]
 fn open_renderer(window: &window::Desk, chosen: render::Chosen) -> (Box<dyn render::Renderer>, render::Chosen) {
-    let mut chosen = chosen;
-    if chosen.kind == render::Kind::Vulkan {
-        match render::vulkan::Vulkan::on_window(window.window(), window.hidden_size()) {
-            Ok(vulkan) => return (Box::new(vulkan), chosen),
-            Err(why) => chosen = render::Chosen { kind: render::Kind::Gl, why: format!("Vulkan would not open ({why})") },
-        }
-    }
-    match render::gl::Gl::on_window(window.window(), window.hidden_size()) {
-        Ok(gl) => (Box::new(gl), chosen),
-        Err(e) => panic!("brickloft editor: could not open OpenGL on the window: {e}. A desktop with OpenGL 3.3 is needed."),
-    }
+    window.renderer(chosen)
 }
 
 #[cfg(target_arch = "wasm32")]

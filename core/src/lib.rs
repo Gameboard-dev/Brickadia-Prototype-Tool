@@ -11,6 +11,7 @@
 //! - [`fit_lathe`] and [`fit_pyramid`] lay out a turned profile and a
 //!   pyramid; [`shapes`] is the microbrick shapes themselves
 //! - [`pattern`] lays a flat region as stepping stones or as a mosaic of coloured tiles
+//! - [`curved`] lays a curved wall of bricks or cobbles in straight segments, each on a grid turned to the wall
 //! - [`glass`] glazes a sphere, an arch, a box, a circle or a flat spline: panes of the game's glass in a frame, plain or stained
 //! - [`canvas`] lays a picture on a form's flat faces, cell by cell: the image to bricks converter
 //! - [`tree`] grows a tree, a bush or a flower as one solid of many parts
@@ -33,6 +34,7 @@
 pub mod blend;
 pub mod bricks;
 pub mod canvas;
+pub mod curved;
 pub mod curves;
 pub mod fit_lathe;
 pub mod fit_planar;
@@ -65,4 +67,4 @@ pub mod surface;
 pub mod tree;
 pub mod volume;
 
-pub use glam::{DVec2, DVec3};
+pub use glam::{DMat3, DQuat, DVec2, DVec3};

@@ -866,6 +866,52 @@ Bricks are laid in courses on flat faces, so they are not offered for a
 with **Round tube** ticked. A form of those that comes by bricks (from
 the form it was changed from, from MCP or from a save) is built without
 them: **Texture** is set to none, and a note says why and what to set.
+These are curved two ways at once, like a dome, and straight bricks
+cannot follow them. A band curved one way, along its line, is a curved
+wall, and takes them (see [Curved walls](#curved-walls)).
+
+### Curved walls
+
+A band in **bricks** or **cobblestone** that stands as a wall is built of
+straight pieces only, as a builder lays a curved wall: an **Arch**'s band,
+a **Circle**'s ring, an **Arc**, or a **Spline**, lying on the ground and
+at least as tall (its depth) as it is thick, or standing upright and at
+least as thick as one brick or stone is long (8 microbricks for bricks of
+Size 2, 7 for cobblestone). Lower than that, a band on the ground is a
+path, and its top is paved as a floor; thinner than that, an upright
+band such as an arch keeps its fit on its own grid, its front showing the
+pattern in courses, where segments would be flat slabs.
+The same goes for a theta maze's walls (see [Mazes](#mazes)).
+
+The wall is cut along its line into straight segments, each on a grid of
+its own turned to the wall there, and laid in cubes, with no ramp on the
+curve:
+
+- **Lengths follow the curve.** A segment runs as far as its chord stays
+  within half a microbrick of the curve, so it is long where the wall is
+  nearly straight and short where it bends tightly, then is cut back to
+  whole bricks (or stones) where it is a brick or more long. On a circle
+  every segment is the same length but the last two, which share what is
+  left.
+- **Corners meet.** The rows of each segment end on the line that halves
+  the turn between it and the next. Bricks are whole microbricks, and two
+  grids at an angle cannot share an edge, so one segment's rows reach that
+  line and the next segment's start at the first microbrick clear of them:
+  no microbrick is laid twice (two in one place flicker in stripes), and
+  the wedge left at a joint is under a microbrick. On the outside of a
+  bend each row's last brick or joint is drawn out to reach the line.
+- **Courses run on.** The pattern is drawn once along the whole wall and
+  every segment reads it where it lies, so the courses are at the same
+  heights all round and the staggers hold across every joint.
+- **Whole pieces.** A brick or stone that a joint falls through is laid
+  whole on the side that holds most of it, as long as it then leaves the
+  next segment's face by half a microbrick or less; past that it is cut
+  at the joint. Cobblestones are always whole; a long brick at a tight
+  bend may be cut.
+
+Each segment is a grid of its own in a copied prefab or a saved world,
+frozen at its turn, and all move with the form. An arch on legs keeps
+its sloped fit, since its band runs on into its piers.
 
 Medallions and the rug are their own mirror images and are set out from
 the middle of the floor.
@@ -2576,16 +2622,23 @@ middle drags the walls' height. Ctrl + scroll resizes it too.
 |---|---|
 | **none** | plain fitted walls: long sloped bricks round every ring, a few hundred to a few thousand bricks |
 | **hedge** | the Plant form's hedge grown along every wall, with its **Density**, **Looseness**, **Berries** and seed. At least 6 thick and 12 tall; walls under 10 thick are made 10 when hedge is chosen. |
-| **bricks** | courses of bricks that run level along each wall and bend round the rings with it |
-| **cobblestone**, **planks**, **medallions** | the same patterns as on a floor, wrapped along each wall |
+| **bricks** | courses of straight bricks that run level along each wall and round the rings with it |
+| **cobblestone** | straight-sided stones, laid round the rings as the bricks are |
+| **planks**, **medallions** | the same patterns as on a floor, wrapped along each wall |
 
 <img src="images/maze-bricks.png" width="340" alt="A theta maze with brick walls: level courses of red brick round every ring wall"> <img src="images/maze-grid.png" width="340" alt="A grid maze seen from above with its way through marked">
 
-A texture colours the walls and never moves them. On the curved face of
-a ring wall each long sloped brick is one colour to a course, so upright
-joints show there only where one sloped brick ends. The straight walls
-along the axes, the wall tops and a grid maze carry the pattern exactly.
-Rug and stepping stones are not offered for a maze.
+In bricks or cobblestone, a theta maze's walls are built as a builder
+builds a curved wall, of straight pieces only: each ring wall is cut into
+straight segments, each on a grid of its own turned to the wall there,
+and laid in cubes, with no ramp on the curve (see
+[Curved walls](#curved-walls)). Each spoke is one segment on a grid
+turned to its own angle. A ring wall's segments end where spokes meet it,
+so a spoke meets a corner of the ring wall. Planks and medallions colour
+the walls and never move them: on the curved face of a ring wall each
+long sloped brick is one colour to a course. A grid maze's walls are
+square to its grid and carry any pattern exactly. Rug and stepping stones
+are not offered for a maze.
 
 Choosing a texture brings its colours, as it does on every form. With
 plain walls there are three colours: the floor, the walls, and the strip

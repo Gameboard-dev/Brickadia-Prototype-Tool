@@ -8,7 +8,7 @@
 //! The file is written with the `brdb` crate, which is the game community's
 //! own reader and writer of the format.
 
-use crate::state::{Painted, Placed};
+use crate::state::{Painted, Placed, TurnedPainted};
 use crate::store::{describe, forms_in};
 use brickloft_core::orient::{Models, Solver};
 use brickloft_core::shapes::Kind;
@@ -43,7 +43,36 @@ pub(crate) const MAX_FILE: u64 = 64 << 20;
 /// A chunk of more bricks than the game reads has those over it put on
 /// grids of their own (see [`pieces`]).
 pub fn prefab(bricks: &[Painted], forms: &[Placed]) -> Result<World, String> {
-    prefab_within(bricks, forms, MOST_IN_A_CHUNK, 0)
+    prefab_with(bricks, forms, &[])
+}
+
+/// [`prefab`], with the forms' parts on grids of their own (a curved
+/// wall's segments: see `State::turned_painted`), each on a grid of its own
+/// in the prefab too.
+pub fn prefab_with(bricks: &[Painted], forms: &[Placed], turned: &[TurnedPainted]) -> Result<World, String> {
+    prefab_within(bricks, forms, turned, MOST_IN_A_CHUNK, 0)
+}
+
+/// Where a form's part on a grid of its own stands in the game: its grid's
+/// turn, and where the grid's origin is, in game units, such that a brick
+/// written on it as [`brick_for`] writes one at `[1, 1, 1]` stands where
+/// the part's cell is. A point `p` of the form's cells is at `2 p - 1 +
+/// place` units on its form's grid (cell 0 spans -1 to 1: see `lowest`),
+/// and a cell `l` of the part is at `at + turn l` of the form's: so the
+/// part's grid is the form's grid turned by `turn`, its origin at
+/// `2 at - 1 + place` on the form's grid. The form's grid is the world's,
+/// raised by `raise`, or its own at an angle (see `prefab_within`).
+pub(crate) fn turned_grid(part: &TurnedPainted, spec: &brickloft_core::spec::Spec, place: [i32; 3], raise: i32) -> (brickloft_core::DQuat, brickloft_core::DVec3) {
+    use brickloft_core::{DMat3, DQuat, DVec3};
+    let turn = DQuat::from_mat3(&DMat3::from_cols(DVec3::from_array(part.turn[0]), DVec3::from_array(part.turn[1]), DVec3::from_array(part.turn[2])));
+    let on_form = DVec3::from_array(part.at) * 2.0 - DVec3::ONE + DVec3::from_array(place.map(f64::from));
+    if crate::state::on_own_grid(spec) {
+        let [x, y, z, w] = if spec.grid == crate::state::APART { crate::state::LEVEL } else { spec.grid };
+        let form = DQuat::from_xyzw(x, y, z, w).normalize();
+        (form * turn, DVec3::from_array(spec.grid_at) * 2.0 + DVec3::new(0.0, 0.0, f64::from(raise)) + form * on_form)
+    } else {
+        (turn, on_form + DVec3::new(0.0, 0.0, f64::from(raise)))
+    }
 }
 
 /// [`prefab`], with no chunk of more than `most` bricks (the game's
@@ -55,7 +84,7 @@ pub fn prefab(bricks: &[Painted], forms: &[Placed]) -> Result<World, String> {
 /// Raised here, before the chunks are counted, and not by moving the
 /// bricks of the world made: bricks moved after [`pieces`] would fall
 /// into other chunks, which could then hold more than `most`.
-pub(crate) fn prefab_within(bricks: &[Painted], forms: &[Placed], most: usize, raise: i32) -> Result<World, String> {
+pub(crate) fn prefab_within(bricks: &[Painted], forms: &[Placed], turned: &[TurnedPainted], most: usize, raise: i32) -> Result<World, String> {
     let solver = Solver::new(&Models::default());
     let mut world = World::new();
     world.meta.bundle.description = describe(forms);
@@ -101,6 +130,18 @@ pub(crate) fn prefab_within(bricks: &[Painted], forms: &[Placed], most: usize, r
             world.add_brick_grid(grid.clone(), piece);
         }
     }
+    // Each form's part on a grid of its own (a curved wall's segment) on a
+    // grid of its own, frozen where it stands (see `turned_grid`), and cut
+    // into pieces as any grid is where a chunk of it would hold too many.
+    for part in turned {
+        let Some((spec, _, place)) = forms.get(part.form) else { continue };
+        let (turn, at) = turned_grid(part, spec, *place, raise);
+        let laid = part.bricks.iter().map(|(cell, colour)| brick_for(&solver, cell, *colour, [1, 1, 1], stuff(part.form, cell))).collect::<Result<Vec<Brick>, String>>()?;
+        let grid = brdb::Entity { frozen: true, location: (at.x as f32, at.y as f32, at.z as f32).into(), rotation: brdb::Quat4f { x: turn.x as f32, y: turn.y as f32, z: turn.z as f32, w: turn.w as f32 }, ..Default::default() };
+        for piece in pieces(laid, brdb::CHUNK_HALF, most) {
+            world.add_brick_grid(grid.clone(), piece);
+        }
+    }
     // (the prefab's pivot and bounds are those of the world's grid as built, before any of it goes on grids of its own)
     world.make_prefab();
     let mut main = pieces(std::mem::take(&mut world.bricks), 0, most).into_iter();
@@ -132,8 +173,15 @@ pub(crate) fn prefab_within(bricks: &[Painted], forms: &[Placed], most: usize, r
 /// along the world's axes, as [`brick_for`] and `placed_brick` place
 /// them; not from the bricks written, whose boxes are their assets' sizes
 /// still to be turned by their orientations.
-pub fn lowest(bricks: &[Painted], forms: &[Placed]) -> Option<f64> {
+pub fn lowest(bricks: &[Painted], forms: &[Placed], turned: &[TurnedPainted]) -> Option<f64> {
     use brickloft_core::{spec::Form, DVec3};
+    // (a part on a grid of its own: the lowest corner of each of its bricks, its grid turned and placed as `prefab_within` writes it,
+    // where a cell's corner `l` is at `2 l` units on its grid; see `turned_grid`)
+    let parts = turned.iter().filter_map(|part| {
+        let (spec, _, place) = forms.get(part.form)?;
+        let (turn, at) = turned_grid(part, spec, *place, 0);
+        part.bricks.iter().flat_map(|(b, _)| (0..8).map(move |c| DVec3::new(f64::from(b.min[0] + if c & 1 == 1 { b.ext[0] } else { 0 }), f64::from(b.min[1] + if c & 2 == 2 { b.ext[1] } else { 0 }), f64::from(b.min[2] + if c & 4 == 4 { b.ext[2] } else { 0 })))).map(|l| (at + turn * (l * 2.0)).z).reduce(f64::min)
+    });
     // of each form on a grid of its own, how far up the world each of the grid's axes goes
     let ups: Vec<Option<[f64; 3]>> = forms
         .iter()
@@ -165,7 +213,7 @@ pub fn lowest(bricks: &[Painted], forms: &[Placed]) -> Option<f64> {
             low(form, [0, 1, 2].map(|k| b.low[k] - 1 + place[k]), [0, 1, 2].map(|k| high[k] - 1 + place[k]))
         })
     });
-    cells.chain(placed).reduce(f64::min)
+    cells.chain(placed).chain(parts).reduce(f64::min)
 }
 
 /// The most bricks the game reads in one chunk of a grid. A chunk is a
@@ -582,11 +630,11 @@ fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: 
 /// Write the workspace to `brickloft-build.brz` in the program's temporary
 /// folder (see `places`), and put that file on the clipboard. Returns what to tell the
 /// player.
-pub fn copy(bricks: &[Painted], forms: &[Placed]) -> String {
-    if bricks.is_empty() {
+pub fn copy(bricks: &[Painted], forms: &[Placed], turned: &[TurnedPainted]) -> String {
+    if bricks.is_empty() && turned.iter().all(|part| part.bricks.is_empty()) {
         return "There are no bricks to copy.".into();
     }
-    let bytes = match prefab(bricks, forms).and_then(|world| world.to_brz_vec().map_err(|e| e.to_string())) {
+    let bytes = match prefab_with(bricks, forms, turned).and_then(|world| world.to_brz_vec().map_err(|e| e.to_string())) {
         Ok(bytes) => bytes,
         Err(e) => return format!("Could not make the file: {e}"),
     };
@@ -967,6 +1015,52 @@ mod tests {
         assert_eq!(back.len(), 3);
         assert_eq!((back[2].0.on_grid, back[2].0.grid_at), (1, [3.0, 0.0, 10.5]));
         assert_eq!(back[1].0.grid, [0.0, 0.6, 0.0, 0.8]);
+    }
+
+    /// A curved wall's segments (a theta maze's, in bricks) are written each
+    /// on a frozen grid of its own at its turn, and come back from the file
+    /// with every grid and every brick; a chunk of more bricks than the game
+    /// reads is cut into pieces on a grid apiece there too; and the lowest
+    /// corner of a turned brick is what Save as World lifts onto the ground.
+    #[test]
+    fn a_curved_walls_segments_are_written_each_on_a_grid() {
+        use brickloft_core::spec::{build, Form};
+        use brickloft_core::DVec3;
+        let bricks_style = brickloft_core::pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap();
+        let spec = Spec { form: Form::Maze, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: 72.0, thick: 4.0, rise: Some(12.0), mosaic: Some(brickloft_core::pattern::Mosaic { style: bricks_style, ..Default::default() }), maze: brickloft_core::maze::Maze { rings: 3, ..Default::default() }, ..Spec::default() };
+        let built = build(&spec).unwrap();
+        assert!(built.bricks.is_empty() && built.turned.len() > 10, "{} grids", built.turned.len());
+        let place = [3, -5, 8];
+        let turned: Vec<TurnedPainted> = built
+            .turned
+            .iter()
+            .map(|p| TurnedPainted { form: 0, turn: [p.turn.x_axis.to_array(), p.turn.y_axis.to_array(), p.turn.z_axis.to_array()], at: p.at.to_array(), bricks: p.bricks.iter().map(|b| (*b, Some([200, 80, 60, 255]))).collect() })
+            .collect();
+        let forms = vec![(spec, Paint::default(), place)];
+        let world = prefab_with(&[], &forms, &turned).unwrap();
+        assert_eq!(world.grids.len(), turned.len(), "a grid to each segment");
+        for ((grid, on_it), part) in world.grids.iter().zip(&turned) {
+            assert!(grid.frozen);
+            assert_eq!(on_it.len(), part.bricks.len());
+        }
+        // and back from the file: every grid, at its own place and turn, with all its bricks
+        let back = bricks_by_grid(&world.to_brz_vec().unwrap());
+        let counts: Vec<usize> = back.values().map(|of| of.len()).collect();
+        let mut wanted: Vec<usize> = turned.iter().map(|p| p.bricks.len()).collect();
+        let mut got = counts.clone();
+        (wanted.sort(), got.sort());
+        assert_eq!(got, wanted);
+        // a chunk of more than the most is cut, a piece to a grid, on each segment's grid as on any other
+        let most = turned.iter().map(|p| p.bricks.len()).max().unwrap() / 2;
+        let cut = prefab_within(&[], &forms, &turned, most, 0).unwrap();
+        assert!(cut.grids.len() > turned.len());
+        assert!(cut.grids.iter().all(|(_, on_it)| on_it.len() <= most));
+        assert_eq!(cut.grids.iter().map(|g| g.1.len()).sum::<usize>(), turned.iter().map(|p| p.bricks.len()).sum::<usize>());
+        // The lowest corner: the walls stand on the form's floor, at the
+        // cell its point is in, which is `place` units up: cell 0 spans -1
+        // to 1 (see `lowest`), so the walls' foot is at 8 - 1 units.
+        let low = lowest(&[], &forms, &turned).unwrap();
+        assert!((low - 7.0).abs() < 1e-6, "the lowest corner is at {low}");
     }
 
     #[test]

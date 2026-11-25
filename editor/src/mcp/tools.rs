@@ -312,7 +312,9 @@ pub(super) fn workspace(state: &State) -> Value {
             "glass_subject_used": brickloft_core::glass::subject_used(spec).and_then(|used| brickloft_core::glass::SUBJECTS.iter().find(|s| s.0 == used)).map(|s| s.1),
             // (and how its coloured pieces are laid out, random or striped: a band's own stripes where Any is asked)
             "glass_pattern_used": (brickloft_core::glass::subject_used(spec) == Some(brickloft_core::glass::Subject::Geometric)).then(|| brickloft_core::glass::pattern_used(spec)).and_then(|used| brickloft_core::glass::PATTERNS.iter().find(|p| p.0 == used)).map(|p| p.1),
-            "bricks": built.bricks.len(),
+            "bricks": built.bricks.len() + built.turned.iter().map(|part| part.bricks.len()).sum::<usize>(),
+            // (of them, those on grids of their own, turned to follow a curved wall: see `brickloft_core::curved`)
+            "turned_grids": built.turned.len(),
             // (of them, the game's poles, round and octagonal bricks and rounded microbricks: furniture lays them where a part is round)
             "round_bricks": built.bricks.iter().filter(|b| b.is_special()).count(),
             "discrepancy_percent": if built.solid > 0.0 { Value::from((10000.0 * built.error / built.solid).round() / 100.0) } else { Value::Null },
@@ -762,8 +764,9 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             // (every brick, those of plants still waiting to be built among them, as a copy has)
             state.build_owed_now();
             let (bricks, forms) = state.copied();
+            let turned = state.turned_copied();
             let folder = crate::world::folder()?;
-            let saved = crate::world::save(&bricks, &forms, &folder.path, name, replace, offset).map_err(|e| match e {
+            let saved = crate::world::save_with(&bricks, &forms, &turned, &folder.path, name, replace, offset).map_err(|e| match e {
                 crate::world::NotSaved::Taken(path) => format!("a world is already saved as {}. Call save_world again with replace: true to replace it, or give another name", path.display()),
                 crate::world::NotSaved::Failed(why) => format!("Not saved as a world: {why}"),
             })?;

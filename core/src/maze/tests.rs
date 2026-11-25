@@ -294,6 +294,13 @@ fn a_texture_colours_the_walls_and_never_moves_them() {
     for (n, style) in crate::pattern::STYLES.iter().enumerate() {
         let mosaic = Mosaic { style: n, size: 2, bevel: true, border: 3, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [40; 2] };
         let built = build(&Spec { mosaic: Some(mosaic), ..plain.clone() }).unwrap();
+        // (bricks and cobbles are laid as a builder lays a curved wall, straight pieces on turned grids: see `crate::curved`, and its tests for where they stand)
+        if crate::curved::laid_turned(&mosaic) {
+            assert!(built.bricks.is_empty() && !built.turned.is_empty(), "{}: the walls are not on turned grids", style.name);
+            let shades: HashSet<u8> = built.turned.iter().flat_map(|p| p.shades.iter().copied()).collect();
+            assert!(shades.len() > 1 && !shades.contains(&SOLUTION), "{}: {shades:?}", style.name);
+            continue;
+        }
         assert!(solid(&built) == shape, "{}: the walls are not where they were", style.name);
         assert_eq!((built.solid, built.error), (bare.solid, bare.error), "{}", style.name);
         let shades: HashSet<u8> = built.shades.iter().copied().collect();
@@ -314,7 +321,10 @@ fn courses_of_bricks_run_level_round_every_ring() {
     // the three between hold bricks. Pushed straight through the maze
     // from above, as a floor's pattern is, every layer would be alike.
     let mut layers: Vec<(usize, usize)> = vec![(0, 0); 16];
-    for (brick, shade) in built.bricks.iter().zip(&built.shades) {
+    // (the walls on their turned grids, each level, so a brick's height in its grid is its height in the maze's: see `crate::curved`)
+    let walls = built.turned.iter().flat_map(|p| p.bricks.iter().zip(&p.shades));
+    assert!(built.turned.iter().all(|p| p.at.z == 0.0 && p.turn.z_axis == glam::DVec3::Z));
+    for (brick, shade) in built.bricks.iter().zip(&built.shades).chain(walls) {
         for z in brick.min[2]..brick.min[2] + brick.ext[2] {
             let layer = &mut layers[z as usize];
             if *shade == FLOOR { layer.0 += 1 } else { layer.1 += 1 }
