@@ -1002,6 +1002,23 @@ fn arrived_only(was: &[JoinKey], now: &[JoinKey]) -> bool {
 /// the user's report of bricks placed and not seen).
 pub type DrawnFrom = (Spec, Paint, [i32; 3], bool, usize, bool, Option<u64>, Option<Spec>);
 
+/// Whether a form drawn from `now` has the bricks it had drawn from `was`,
+/// in the same place, and is only coloured otherwise (a Transparency or a
+/// colour changed): the same build, as the panel's count of bricks tells
+/// one (`TallyKey`), the same number of bricks and the same join. The view
+/// gives the layers seen through at once for such a change (see
+/// `shown::Shown::seen`). The form being edited's build is the spec it was
+/// built from; another form's, built before it is put in the workspace,
+/// is its spec as built ([`as_fitted`]).
+pub fn same_bricks(was: &DrawnFrom, now: &DrawnFrom) -> bool {
+    let built = match (&was.7, &now.7) {
+        (Some(was), Some(now)) => was == now,
+        (None, None) => as_fitted(&was.0) == as_fitted(&now.0),
+        _ => false,
+    };
+    was.2 == now.2 && was.4 == now.4 && was.5 == now.5 && was.6 == now.6 && built
+}
+
 /// How far along the line through `from` in direction `a` the ray from
 /// `origin` along `dir` comes nearest it; `None` if the ray runs along the
 /// line or meets it implausibly far off. Both directions are of length one.

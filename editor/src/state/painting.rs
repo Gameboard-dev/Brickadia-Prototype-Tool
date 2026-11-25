@@ -130,9 +130,9 @@ pub(super) type Shown<'a> = (&'a Built, &'a Paint, Option<Bounds>, [i32; 3], &'a
 pub(crate) type Look = (Option<u8>, Option<(crate::paint::Rgba, u8)>);
 
 /// What is left of a form's bricks that a join cut, joined up again and
-/// coloured (see [`loose_joined`]), with the paint, the box and the glass
-/// it was coloured by (see `drawing::DrawnBy`).
-pub(super) type Loose = ((Paint, Option<Bounds>, Option<brickloft_core::glass::Glass>), Vec<(CellBrick, Option<crate::paint::Rgba>)>);
+/// coloured (see [`loose_joined`]), with the paint, the box, the glass and
+/// the panes' alpha it was coloured by (see `drawing::DrawnBy`).
+pub(super) type Loose = ((Paint, Option<Bounds>, Option<brickloft_core::glass::Glass>, Option<u8>), Vec<(CellBrick, Option<crate::paint::Rgba>)>);
 
 /// One form's share of a join: its pieces; what is left of its cut bricks,
 /// joined up and coloured on the join's own thread (none where it was put
@@ -170,7 +170,7 @@ impl Part {
     /// which nothing reads of a form's own share).
     pub(super) fn drawn_apart(form: Shown, dim: Option<bool>) -> Part {
         let mut part = Part::own(&form, 0);
-        let by = super::drawing::DrawnBy { paint: form.1.clone(), bounds: form.2, water: water_of(form.1, form.4), dim, glass: form.4.glass };
+        let by = super::drawing::DrawnBy { paint: form.1.clone(), bounds: form.2, water: water_of(form.1, form.4), dim, glass: form.4.glass, panes: pane_alpha(form.4) };
         part.drawing = Some(Arc::new(super::drawing::draw(form, &part, by, None)));
         part
     }

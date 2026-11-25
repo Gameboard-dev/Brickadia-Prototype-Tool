@@ -2901,6 +2901,19 @@ after the solid bricks. "sets" in that frame: 41 ms to 2.9. Tests:
 `a_layer_seen_through_comes_with_its_bits` (shown), and
 `two_bricks_of_one_glass_show_as_one_block` (hidden, OpenGL and Vulkan).
 
+A Canvas's Transparency moved from 0 left its picture unseen for 1.5 to
+1.9 s (fix115; a circle of radius 60 with a picture of many colours, in
+a hidden editor): the solid tiles let the picture go in that frame, and
+the layer it went to waited for its bits. Those were slow because
+`seen_bits` makes an index a colour, and each index shared its 48 sorts
+among threads started for it: a picture of 3,000 colours, 14,400 bricks,
+took 2.9 s, where sorted in place below `faces::SHARED_FACES` faces it
+takes 18 ms. And a recolour that moves bricks between the solid tiles and
+a layer (`state::same_bricks`) now gives the layer at once, every face
+drawn, and again with its bits (`Shown::seen`), so in no frame is a brick
+in neither or in both. Tests: `a_transparency_changed_is_drawn_whole_in_the_next_frame`
+(state) and `a_layer_of_many_colours_is_worked_out_in_a_frame_or_two` (faces).
+
 #### Measured quiet (measure44)
 
 The same fill, 2026-11-22, the machine to itself, the renderer the card

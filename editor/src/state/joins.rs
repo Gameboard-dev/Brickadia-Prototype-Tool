@@ -363,7 +363,7 @@ impl State {
                 // (and what is left of the cut bricks coloured and joined up, here and not in the frame the join comes in: see `loose_joined`)
                 let mut parts = super::painting::parts(pieces, members.len());
                 for (part, (m, (by, _))) in parts.iter_mut().zip(members.iter().zip(&colouring)) {
-                    part.loose = Some(((by.paint.clone(), by.bounds, by.glass), loose_joined((m.built, &by.paint, by.bounds, m.place, m.spec), part.pieces.iter())));
+                    part.loose = Some(((by.paint.clone(), by.bounds, by.glass, by.panes), loose_joined((m.built, &by.paint, by.bounds, m.place, m.spec), part.pieces.iter())));
                 }
                 // (and each form's bricks coloured and sorted into tiles, but where its share is as it was in the last join: see `drawing`)
                 let drawings = brickloft_core::par::Threads::available().map(parts.len(), 4, |n| super::drawing::drawn(&parts[n], &members[n], &colouring[n]));
