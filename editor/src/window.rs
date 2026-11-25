@@ -56,6 +56,24 @@ impl Desk {
         Desk { window, event_loop, dropped: Rc::default(), hidden: None }
     }
 
+    /// The renderer `chosen` on the window, and the choice as it came out:
+    /// Vulkan, if it was chosen and opens, or else OpenGL, with the line in
+    /// the panel saying why Vulkan could not be had.
+    pub fn renderer(&self, chosen: crate::render::Chosen) -> (Box<dyn Renderer>, crate::render::Chosen) {
+        use crate::render::{gl::Gl, vulkan::Vulkan, Chosen, Kind};
+        let mut chosen = chosen;
+        if chosen.kind == Kind::Vulkan {
+            match Vulkan::on_window(self.window(), self.hidden_size()) {
+                Ok(vulkan) => return (Box::new(vulkan), chosen),
+                Err(why) => chosen = Chosen { kind: Kind::Gl, why: format!("Vulkan would not open ({why})") },
+            }
+        }
+        match Gl::on_window(self.window(), self.hidden_size()) {
+            Ok(gl) => (Box::new(gl), chosen),
+            Err(e) => panic!("brickloft editor: could not open OpenGL on the window: {e}. A desktop with OpenGL 3.3 is needed."),
+        }
+    }
+
     /// The same, for a window that is never shown: each frame is drawn at
     /// `width` by `height` pixels off the screen, and laid out at one
     /// pixel to a point whatever the screen's scale, so that the picture is

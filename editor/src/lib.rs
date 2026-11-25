@@ -1482,22 +1482,9 @@ pub fn run_form(launch: launch::Launch) {
     }
 }
 
-/// The renderer `chosen` on the window, and the choice as it came out:
-/// Vulkan, if it was chosen and opens, or else OpenGL, with the line in
-/// the panel saying why Vulkan could not be had.
 #[cfg(not(target_arch = "wasm32"))]
 fn open_renderer(window: &window::Desk, chosen: render::Chosen) -> (Box<dyn render::Renderer>, render::Chosen) {
-    let mut chosen = chosen;
-    if chosen.kind == render::Kind::Vulkan {
-        match render::vulkan::Vulkan::on_window(window.window(), window.hidden_size()) {
-            Ok(vulkan) => return (Box::new(vulkan), chosen),
-            Err(why) => chosen = render::Chosen { kind: render::Kind::Gl, why: format!("Vulkan would not open ({why})") },
-        }
-    }
-    match render::gl::Gl::on_window(window.window(), window.hidden_size()) {
-        Ok(gl) => (Box::new(gl), chosen),
-        Err(e) => panic!("brickloft editor: could not open OpenGL on the window: {e}. A desktop with OpenGL 3.3 is needed."),
-    }
+    window.renderer(chosen)
 }
 
 #[cfg(target_arch = "wasm32")]
