@@ -592,12 +592,15 @@ impl State {
     /// when I set the OakTree to 350 to 400 height").
     pub fn brick_tally(&mut self) -> &str {
         use brickloft_core::shapes::{shape_info, Kind};
-        let key = (self.built_from.clone(), self.built.bricks.len(), self.built.unmeasured);
+        // (the bricks on the form's grid and on grids of its own, a curved wall's segments: see `brickloft_core::curved`)
+        let turned = self.built.turned.iter().map(|part| part.bricks.len()).sum::<usize>();
+        let all = self.built.bricks.len() + turned;
+        let key = (self.built_from.clone(), all, self.built.unmeasured);
         if self.tally.as_ref().is_none_or(|(was, _)| *was != key) {
             // (one pass, each brick counted under its shape)
             let shapes = [Kind::Cube, Kind::Ramp, Kind::Tet, Kind::Cut, Kind::Hip, Kind::Inner, Kind::HalfOuter, Kind::HalfInner, Kind::HalfInnerInv];
             let (mut count, mut special) = ([0usize; 9], 0);
-            for b in &self.built.bricks {
+            for b in self.built.bricks.iter().chain(self.built.turned.iter().flat_map(|part| &part.bricks)) {
                 if b.is_special() {
                     special += 1;
                 } else if let Some(at) = shape_info(b.mask).and_then(|s| shapes.iter().position(|k| *k == s.kind)) {
@@ -606,7 +609,8 @@ impl State {
             }
             // (the pole, round and octagonal bricks named only where a form has some: most have none, and a line of noughts says nothing)
             let round = if special > 0 { format!(", {special} poles, round and octagonal bricks") } else { String::new() };
-            let line = format!("{} bricks: {} cubes, {} ramps, {} tetrahedra, {} cut cubes, {} hips, {} inner corners, {} half corners{round}", self.built.bricks.len(), count[0], count[1], count[2], count[3], count[4], count[5], count[6] + count[7] + count[8]);
+            let grids = if turned > 0 { format!(", on {} grids turned to its curve", self.built.turned.len()) } else { String::new() };
+            let line = format!("{all} bricks: {} cubes, {} ramps, {} tetrahedra, {} cut cubes, {} hips, {} inner corners, {} half corners{round}{grids}", count[0], count[1], count[2], count[3], count[4], count[5], count[6] + count[7] + count[8]);
             self.tally = Some((key, line));
         }
         self.tally.as_ref().map_or("", |(_, line)| line.as_str())

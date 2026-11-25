@@ -27,7 +27,7 @@
 //! and moved into it only when whole, so a save that fails or is
 //! cancelled leaves neither a half-written world nor the old one harmed.
 
-use crate::state::{Painted, Placed};
+use crate::state::{Painted, Placed, TurnedPainted};
 use std::path::{Path, PathBuf};
 
 /// The variable that names a folder to write worlds to in place of
@@ -147,7 +147,12 @@ pub fn usual_name(save_name: &str, form: &str) -> String {
 /// Every brick is `raise` game units higher than the editor has it (two
 /// to a microbrick: see [`on_ground`]), grids at an angle with them.
 pub fn world_of(bricks: &[Painted], forms: &[Placed], name: &str, raise: i32) -> Result<brdb::World, String> {
-    let mut world = crate::brz::prefab_within(bricks, forms, crate::brz::MOST_IN_A_CHUNK, raise)?;
+    world_with(bricks, forms, &[], name, raise)
+}
+
+/// [`world_of`], with the forms' parts on grids of their own (see [`save_with`]).
+pub fn world_with(bricks: &[Painted], forms: &[Placed], turned: &[TurnedPainted], name: &str, raise: i32) -> Result<brdb::World, String> {
+    let mut world = crate::brz::prefab_within(bricks, forms, turned, crate::brz::MOST_IN_A_CHUNK, raise)?;
     // (all `make_prefab` changed: the type, and Prefab.json in place of World.json)
     world.meta.prefab = None;
     world.meta.world = brdb::WorldJson::default();
@@ -181,8 +186,13 @@ pub fn world_of(bricks: &[Painted], forms: &[Placed], name: &str, raise: i32) ->
 /// angle may leave its lowest corner between units: it is raised to the
 /// unit above, so that nothing is below the ground.
 pub fn on_ground(bricks: &[Painted], forms: &[Placed]) -> Option<i32> {
+    on_ground_with(bricks, forms, &[])
+}
+
+/// [`on_ground`], with the forms' parts on grids of their own (see [`save_with`]).
+pub fn on_ground_with(bricks: &[Painted], forms: &[Placed], turned: &[TurnedPainted]) -> Option<i32> {
     // (less a hair, so that a corner a rounding error above a whole unit is not raised a unit more)
-    crate::brz::lowest(bricks, forms).map(|low| (-low - 1e-6).ceil() as i32)
+    crate::brz::lowest(bricks, forms, turned).map(|low| (-low - 1e-6).ceil() as i32)
 }
 
 /// A time as the game writes it in a bundle, `2026.11.17-22.35.53`, in
@@ -259,8 +269,15 @@ impl Drop for Part {
 /// file would have SQLite add a revision to the world that is there
 /// rather than replace it (`Brdb::new` opens a file that exists).
 pub fn save(bricks: &[Painted], forms: &[Placed], folder: &Path, name: &str, replace: bool, offset: i32) -> Result<Saved, NotSaved> {
+    save_with(bricks, forms, &[], folder, name, replace, offset)
+}
+
+/// [`save`], with the forms' parts on grids of their own (a curved wall's
+/// segments, see `State::turned_painted`), each a grid of the world at its
+/// place and turn, lifted with the rest onto the ground.
+pub fn save_with(bricks: &[Painted], forms: &[Placed], turned: &[TurnedPainted], folder: &Path, name: &str, replace: bool, offset: i32) -> Result<Saved, NotSaved> {
     use NotSaved::{Failed, Taken};
-    if bricks.is_empty() {
+    if bricks.is_empty() && turned.iter().all(|part| part.bricks.is_empty()) {
         return Err(Failed("there are no bricks to save".into()));
     }
     let stem = file_stem(name);
@@ -269,8 +286,8 @@ pub fn save(bricks: &[Painted], forms: &[Placed], folder: &Path, name: &str, rep
         return Err(Taken(path));
     }
     // (one pass over the bricks, cheap beside writing them)
-    let raise = on_ground(bricks, forms).unwrap_or(0).saturating_add(offset);
-    let world = world_of(bricks, forms, &stem, raise).map_err(|e| Failed(format!("could not make the world: {e}")))?;
+    let raise = on_ground_with(bricks, forms, turned).unwrap_or(0).saturating_add(offset);
+    let world = world_with(bricks, forms, turned, &stem, raise).map_err(|e| Failed(format!("could not make the world: {e}")))?;
     std::fs::create_dir_all(folder).map_err(|e| Failed(format!("could not make the folder {}: {e}", folder.display())))?;
     let part = Part(folder.join(format!("{stem}.brdb.part")), false);
     // (one left by a save the computer stopped in the middle of: SQLite would open it as a world and add to it)
@@ -306,12 +323,12 @@ pub fn told(saved: &Saved, folder: &Folder) -> String {
 /// Save the bricks as a world in the worlds folder ([`folder`]): what
 /// the panel's Save as World does, behind the window. Returns what to
 /// tell the player, which begins "Saved" if it was.
-pub fn save_named(bricks: &[Painted], forms: &[Placed], name: &str, replace: bool, offset: i32) -> String {
+pub fn save_named(bricks: &[Painted], forms: &[Placed], turned: &[TurnedPainted], name: &str, replace: bool, offset: i32) -> String {
     let folder = match folder() {
         Ok(folder) => folder,
         Err(e) => return format!("Not saved as a world: {e}"),
     };
-    match save(bricks, forms, &folder.path, name, replace, offset) {
+    match save_with(bricks, forms, turned, &folder.path, name, replace, offset) {
         Ok(saved) => told(&saved, &folder),
         Err(e) => format!("Not saved as a world: {}", e.told()),
     }

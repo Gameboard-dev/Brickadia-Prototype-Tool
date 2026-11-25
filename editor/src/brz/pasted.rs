@@ -579,7 +579,7 @@ mod tests {
         };
         // (the grid at an angle well up and out from the world's bricks, so that the whole needs no shift to stand at the origin)
         let forms = vec![form(block(12, 1), crate::state::LEVEL, [0.0; 3], 0), form(block(10, 2), [0.0, 0.0, 0.38268343236508984, 0.9238795325112867], [300.0, 300.0, 300.0], 1)];
-        let cut = super::super::prefab_within(&[], &forms, 300, 0).unwrap();
+        let cut = super::super::prefab_within(&[], &forms, &[], 300, 0).unwrap();
         assert!(cut.grids.len() > 4, "nothing was cut: {} grids", cut.grids.len());
         let mut cut = cut;
         cut.meta.bundle.description = String::new();
@@ -588,7 +588,7 @@ mod tests {
         assert_eq!(said.forms, 2, "the pieces were not put back together: {said:?}");
         assert!(said.grids > 4);
         assert_eq!(pasted.iter().map(|f| f.0.bricks.len()).collect::<Vec<_>>(), vec![1728, 1000]);
-        let again = super::super::prefab_within(&[], &pasted, 300, 0).unwrap().to_brz_vec().unwrap();
+        let again = super::super::prefab_within(&[], &pasted, &[], 300, 0).unwrap().to_brz_vec().unwrap();
         assert_eq!(bricks_by_grid(&again), bricks_by_grid(&bytes));
     }
 

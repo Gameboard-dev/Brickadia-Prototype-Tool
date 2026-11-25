@@ -1217,7 +1217,7 @@ impl Laid {
             }
         }
         let per_cell = (K * K * K) as f64;
-        (Built { seams: Vec::new(), bricks, solid: self.inside as f64 / per_cell, error: wrong.max(0) as f64 / per_cell, path: Vec::new(), grain: 1, unmeasured: false, shades, tints: None, colours: tints }, tinting)
+        (Built { seams: Vec::new(), bricks, solid: self.inside as f64 / per_cell, error: wrong.max(0) as f64 / per_cell, path: Vec::new(), grain: 1, unmeasured: false, shades, tints: None, colours: tints, turned: Vec::new() }, tinting)
     }
 
     /// The cells of a picture's glass (`toned`) and its slants' ramps

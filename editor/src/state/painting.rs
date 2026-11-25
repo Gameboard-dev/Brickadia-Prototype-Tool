@@ -505,6 +505,55 @@ impl State {
         (all, drawings)
     }
 
+    /// Every form's parts on grids of their own, turned to follow a curved
+    /// wall (see `brickloft_core::curved`), each with its bricks coloured
+    /// as the form's others are, by their shades. Apart from
+    /// [`State::painted`]'s bricks, which are all on their forms' grids:
+    /// they are drawn as sets of their own (`lib.rs`) and written as grids
+    /// of their own (`brz::prefab_with`). A join of forms takes no notice
+    /// of them, as it takes none of a form on another grid.
+    pub fn turned_painted(&self) -> Vec<TurnedPainted> {
+        let spec = self.full_spec();
+        let forms = std::iter::once((&*self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&*i.built, &i.paint, i.bounds, i.place, &i.spec)));
+        let mut all = Vec::new();
+        for (form, (built, paint, bounds, place, spec)) in forms.enumerate().filter(|(_, f)| !f.0.turned.is_empty()) {
+            let painter = Painter::of(built, paint, bounds, place, spec, None);
+            for part in &built.turned {
+                let mut bricks = Vec::with_capacity(part.bricks.len());
+                for (b, shade) in part.bricks.iter().zip(&part.shades) {
+                    painter.paint(b, *shade, |piece, colour| bricks.push((piece, colour)));
+                }
+                all.push(TurnedPainted { form, turn: [part.turn.x_axis.to_array(), part.turn.y_axis.to_array(), part.turn.z_axis.to_array()], at: part.at.to_array(), bricks });
+            }
+        }
+        all
+    }
+
+    /// The parts on grids of their own of the forms Ctrl + C copies (see
+    /// [`State::copied`]), each with its form numbered among them as there.
+    pub fn turned_copied(&self) -> Vec<TurnedPainted> {
+        let picked = self.picked();
+        let numbers: Vec<Option<usize>> = picked.iter().scan(0, |next, p| Some(p.then(|| std::mem::replace(next, *next + 1)))).collect();
+        self.turned_painted()
+            .into_iter()
+            .filter_map(|mut part| {
+                part.form = numbers.get(part.form).copied().flatten()?;
+                Some(part)
+            })
+            .collect()
+    }
+}
+
+/// A form's part on a grid of its own, coloured (see
+/// [`State::turned_painted`]): which form it is of, its grid's axes (x, y
+/// and z, in the form's cells) and where its origin is in the form's
+/// cells, and its bricks in its grid's cells with their colours.
+#[derive(Clone, Debug)]
+pub struct TurnedPainted {
+    pub form: usize,
+    pub turn: [[f64; 3]; 3],
+    pub at: [f64; 3],
+    pub bricks: Vec<(CellBrick, Option<crate::paint::Rgba>)>,
 }
 
 /// A brick's colour by its shade (`colour`), in its own colour `tint`

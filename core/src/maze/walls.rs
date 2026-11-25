@@ -483,7 +483,16 @@ impl Walls {
     /// pattern to draw, and each of those gives its results in the order
     /// one thread would (see [`crate::par`]).
     pub fn built(&self, mosaic: Option<&Mosaic>, max_ext: i32, reach: i32, most_cells: i64, threads: Threads) -> (Vec<CellBrick>, Vec<u8>, f64, f64) {
+        self.built_turned(mosaic, max_ext, reach, most_cells, threads).0
+    }
+
+    /// [`Walls::built`], with the walls of a theta maze in bricks or cobbles
+    /// laid apart, in straight segments on grids turned to them (see
+    /// [`crate::curved`] and [`Walls::turned`]), and not among the bricks on
+    /// the maze's own grid.
+    pub fn built_turned(&self, mosaic: Option<&Mosaic>, max_ext: i32, reach: i32, most_cells: i64, threads: Threads) -> ((Vec<CellBrick>, Vec<u8>, f64, f64), Vec<crate::curved::Turned>) {
         let opts = Opts { max_ext, reach, threads };
+        let mut turned = Vec::new();
         // (the bricks, their colour numbers, and the volumes of the maze and of where they disagree)
         let mut out: (Vec<CellBrick>, Vec<u8>, f64, f64) = (Vec::new(), Vec::new(), 0.0, 0.0);
         let top = self.low + self.floor;
@@ -535,6 +544,12 @@ impl Walls {
                 out.2 += solid;
                 out.3 += error;
             }
+            None if mosaic.is_some_and(crate::curved::laid_turned) && self.layout.kind == super::Kind::Theta => {
+                let (parts, solid, error) = self.turned(mosaic.unwrap(), &opts);
+                turned = parts;
+                out.2 += solid;
+                out.3 += error;
+            }
             None => {
                 let fit = self.fitted(&opts);
                 match mosaic {
@@ -550,7 +565,39 @@ impl Walls {
                 }
             }
         }
-        out
+        (out, turned)
+    }
+
+    /// A theta maze's walls in bricks or cobbles, each wall a line laid in
+    /// straight segments on grids of their own (see [`crate::curved`]): a
+    /// run of ring wall cut where it bends by more than the tolerance and
+    /// where spokes meet it, a spoke one segment turned to its own angle. The
+    /// pattern is the sheet [`Walls::patterned`] draws, read along each
+    /// wall where [`Layout::along`] reads it, so the bricks are the pattern
+    /// the walls had, in straight bricks. With the volume of the walls and
+    /// of where the segments leave them (see `curved::measure`).
+    ///
+    /// Where a spoke meets a ring wall the two overlap, each on its grid:
+    /// the spoke runs on half a wall's thickness into the ring wall, as its
+    /// outline does, and ends at a corner of the ring wall's segments, never
+    /// at the middle of a chord, where it would show past the chord's face.
+    fn turned(&self, mosaic: &Mosaic, opts: &Opts) -> (Vec<crate::curved::Turned>, f64, f64) {
+        use crate::curved::{lay, measure, period, Laying, Plane, Sheet, Wall};
+        let (long, tall) = (self.layout.long().max(1), self.height.max(1) as usize);
+        let sheet = Sheet::new(sheet(mosaic, long, tall, opts), long, tall);
+        let how = Laying { plane: Plane::across(2), period: period(mosaic), max_ext: opts.max_ext, whole: true };
+        let top = self.low + self.floor;
+        let thick = (2.0 * self.layout.half).round() as i32;
+        let walls: Vec<Wall> = self.layout.turned_lines().into_iter().map(|(path, closed, start, joints)| Wall { path, closed, thick, low: top, high: top + self.height, start, joints }).collect();
+        // (each wall on a thread of its own; their order is the walls', whatever the threads)
+        let laid = opts.threads.map(walls.len(), 1, |n| lay(&walls[n], &sheet, &how));
+        let (mut solid, mut error) = (0.0, 0.0);
+        for wall in &walls {
+            let (s, e) = measure(wall, how.period);
+            solid += s;
+            error += e;
+        }
+        (laid.into_iter().flatten().collect(), solid, error)
     }
 
     /// The walls' fit, cut into courses and coloured by a pattern wrapped
@@ -701,7 +748,7 @@ fn solid_middle(piece: &Piece) -> DVec2 {
 /// A tile the pattern cuts along a diagonal (the slanting edge of a
 /// cobblestone) is two sloped bricks of two colours in one cell. A cell
 /// of a wall's face is one colour, so it takes the first of the two.
-fn sheet(mosaic: &Mosaic, long: usize, tall: usize, opts: &Opts) -> Vec<u8> {
+pub(crate) fn sheet(mosaic: &Mosaic, long: usize, tall: usize, opts: &Opts) -> Vec<u8> {
     const UNSET: u8 = u8::MAX;
     // (rows in order, as the pattern's own callers give them)
     let cells: Vec<(i32, i32)> = (0..tall as i32).flat_map(|z| (0..long as i32).map(move |s| (s, z))).collect();
