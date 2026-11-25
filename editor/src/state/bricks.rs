@@ -119,6 +119,13 @@ const PICK_SLACK: f64 = 3.0;
 /// the brick; a brick dropped on another finds it the same way. Slab
 /// test: https://en.wikipedia.org/wiki/Slab_method
 fn met(boxes: impl Iterator<Item = (usize, Units)>, at: DVec3, dir: DVec3) -> Option<usize> {
+    met_along(boxes, at, dir).map(|(n, _)| n)
+}
+
+/// [`met`], with how far along the ray the box is entered, in units from a
+/// little in front of `at`: the same for any grid the ray is carried into,
+/// a turn keeping lengths.
+fn met_along(boxes: impl Iterator<Item = (usize, Units)>, at: DVec3, dir: DVec3) -> Option<(usize, f64)> {
     let dir = dir.normalize_or_zero();
     let from = at - dir * PICK_SLACK;
     boxes
@@ -137,7 +144,6 @@ fn met(boxes: impl Iterator<Item = (usize, Units)>, at: DVec3, dir: DVec3) -> Op
             (near < far && far > 0.0 && near <= 2.0 * PICK_SLACK).then_some((n, near.max(0.0)))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(n, _)| n)
 }
 
 /// Where along one axis across the face it lands on a dropped brick's low
@@ -356,8 +362,30 @@ impl State {
             let n = met(spec.bricks.iter().map(|b| placed(b, place)).enumerate(), p, way)?;
             return Some(spec.bricks[n].colour);
         }
-        let n = met(built.bricks.iter().map(|b| units(b.min, b.ext, place)).enumerate(), p, way)?;
-        super::painting::colour_of((built, paint, bounds, place, spec), Some(n), &built.bricks[n])
+        let own = met_along(built.bricks.iter().map(|b| units(b.min, b.ext, place)).enumerate(), p, way);
+        // A brick of a part on a grid of its own (a curved wall's segment,
+        // see `brickloft_core::curved`), which a pick of it gives as its
+        // form's: the ray carried into each part's grid, and the nearest
+        // brick it meets there, if nearer than any of the form's own.
+        let theirs = (!built.turned.is_empty()).then(|| {
+            let offset = DVec3::from_array(place.map(f64::from));
+            self.turned_painted()
+                .into_iter()
+                .filter(|part| part.form == form)
+                .filter_map(|part| {
+                    let back = brickloft_core::DMat3::from_cols_array_2d(&part.turn).transpose();
+                    let local = back * ((p - offset) / 2.0 - DVec3::from_array(part.at)) * 2.0;
+                    let (n, near) = met_along(part.bricks.iter().map(|(b, _)| units(b.min, b.ext, [0; 3])).enumerate(), local, back * way)?;
+                    Some((near, part.bricks[n].1))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+        });
+        match (own, theirs.flatten()) {
+            (Some((_, near)), Some((there, colour))) if there < near => colour,
+            (Some((n, _)), _) => super::painting::colour_of((built, paint, bounds, place, spec), Some(n), &built.bricks[n]),
+            (None, Some((_, colour))) => colour,
+            (None, None) => None,
+        }
     }
 
     /// A click on the form being edited, a Bricks form, at `at` along a ray

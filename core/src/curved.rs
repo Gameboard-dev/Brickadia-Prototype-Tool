@@ -28,13 +28,19 @@
 //!   length but the last two of each run, which share what is left evenly.
 //! - **Corners.** Each segment's end corners, in its own grid, are carried
 //!   into the form's grid (`Turned::point`) and set on the neighbour's: the
-//!   two rows of cells at a face of the wall each end on the mitre, the line
-//!   that halves the turn between the two chords, so the outer face's rows
-//!   run on past the chord's end and the inner face's stop short of it. A
-//!   cell the mitre falls in is laid by both (`Segment::holds`), so the
-//!   faces close with no gap, the two overlapping inside the wall by under
-//!   a cell each, and the corners stand within the tolerance of each other
-//!   across the mitre (see `tests`).
+//!   rows of cells end on the mitre, the line that halves the turn between
+//!   the two chords, so the outer face's rows run on past the chord's end
+//!   and the inner face's stop short of it. Cells are whole, and two grids
+//!   at an angle share no edge, so at a joint the cells of the two either
+//!   overlap or leave a wedge between them. Overlapping cells showed their
+//!   faces through each other in flickering stripes, so no cell is laid
+//!   where the other segment has one (`joint`): one side's rows reach the
+//!   first column at or past the mitre, and the other's start at the first
+//!   column clear of them, leaving a wedge of under a cell along the wall
+//!   and the turn's sine (see `tests`). Columns laid past the end of a
+//!   segment's own stretch of the sheet, on the outside of a bend, take the
+//!   colour of its last column (`Segment::colour`): the outer face is longer
+//!   than the line, and its bricks and joints are drawn out over the bend.
 //! - **The pattern.** Bricks or cobbles are drawn once, flat, on a sheet
 //!   (the maze's `walls::sheet`): a cell of the sheet to each cell along
 //!   the wall's middle line, and a course to each cell across the plane.
@@ -47,7 +53,8 @@
 //! - **Whole pieces.** A brick or a stone the joint falls through is laid
 //!   whole on the side that holds its middle, run straight on past the joint
 //!   in that segment's grid, as far as the run leaves the neighbour's face
-//!   by no more than [`TOLERANCE`]; past that it is split by the joint.
+//!   by no more than [`TOLERANCE`]; past that it is split by the joint. That
+//!   side has the joint, and the other side's rows clear it.
 //!
 //! ## Why not ramps
 //!
@@ -430,31 +437,191 @@ struct Segment {
     turns: [f64; 2],
     /// how far a piece may run on past each end ([`TOLERANCE`] over the turn), 0 where none may
     run_on: [f64; 2],
-    /// whether each end is an end of the wall (and not a joint)
-    open: [bool; 2],
+    /// how long its chord is: a little less than `to - from`, the line's length between its ends
+    chord: f64,
 }
 
 impl Segment {
     /// Where row `yc` (its middle's offset from the line, to the left)
     /// starts and ends along the sheet: on the mitre at each end.
     fn bounds(&self, yc: f64) -> (f64, f64) {
-        (self.from + yc * self.turns[0], self.to - yc * self.turns[1])
+        (self.from + yc * self.turns[0], self.from + self.chord - yc * self.turns[1])
     }
 
-    /// Whether column `a` of row `yc` lies within the segment. At a joint
-    /// a column the mitre falls in is taken by both segments: the cells
-    /// of a grid are whole, and the row on each side reaches the mitre, so
-    /// that the faces close with no gap, the two overlapping by under a
-    /// cell each inside the wall. At an end of the wall a column is the
-    /// segment's where its middle is, so the end is where the line's end
-    /// is to half a cell, as a fitted outline's is.
-    fn holds(&self, a: i64, yc: f64) -> bool {
-        let (lo, hi) = self.bounds(yc);
-        let a = a as f64;
-        let from = if self.open[0] { lo <= a + 0.5 } else { a + 1.0 > lo };
-        let to = if self.open[1] { a + 0.5 < hi } else { a < hi };
-        from && to
+    /// The colour of column `a` in course `z`. A column of its own (its
+    /// middle between the segment's ends along the sheet) is the sheet's;
+    /// so is one of a piece it lays whole past a joint. Any other column
+    /// past an end, which a row on the outside of a bend lays to reach the
+    /// mitre, is the colour of the segment's last column there: the outer
+    /// face is longer than the line the sheet is read along, and its bricks
+    /// and joints are drawn out over the bend as a builder's are, where the
+    /// sheet's next columns would show a sliver of the next brick and then
+    /// show it again in the next segment.
+    fn colour(&self, sheet: &Sheet, a: i64, z: usize) -> u8 {
+        let (first, end) = ((self.from - 0.5).ceil() as i64, (self.to - 0.5).ceil() as i64);
+        let middle = sheet.middle_of(a, z as i64);
+        if a < first && !middle.is_some_and(|g| g >= self.from) {
+            sheet.shade(first, z)
+        } else if a >= end && !middle.is_some_and(|g| g < self.to) {
+            sheet.shade(end - 1, z)
+        } else {
+            sheet.shade(a, z)
+        }
     }
+}
+
+/// A convex polygon cut to where `keep` is not negative (one step of
+/// Sutherland and Hodgman's clipping).
+fn clip(poly: &[DVec2], keep: impl Fn(DVec2) -> f64) -> Vec<DVec2> {
+    let mut out = Vec::with_capacity(poly.len() + 2);
+    for (i, p) in poly.iter().enumerate() {
+        let q = poly[(i + 1) % poly.len()];
+        let (kp, kq) = (keep(*p), keep(q));
+        if kp >= 0.0 {
+            out.push(*p);
+        }
+        if (kp >= 0.0) != (kq >= 0.0) {
+            out.push(*p + (q - *p) * (kp / (kp - kq)));
+        }
+    }
+    out
+}
+
+/// A polygon's area, by the shoelace formula.
+fn area(poly: &[DVec2]) -> f64 {
+    (0..poly.len()).map(|i| poly[i].perp_dot(poly[(i + 1) % poly.len()])).sum::<f64>().abs() / 2.0
+}
+
+/// Less than this much area in common, in cells squared, is two cells
+/// touching, not overlapping: the rounding of the clipping.
+const TOUCH: f64 = 1e-6;
+
+/// How far short of the mitre a row may stop, in cells: a row whose mitre
+/// falls a hair past a column's edge would otherwise take the whole next
+/// column, a cell of the next brick or stone, for a sliver no one sees.
+const SLACK: f64 = 0.05;
+
+/// How far a row of one segment must start or end so that its cells clear
+/// a row of its neighbour at a joint, in the frame of the segment before
+/// (`x` along its way from the joint, `y` to the left), with the segment
+/// after turned `turn` from it. `ahead` true: the row before, `[y0, y1]`
+/// across, runs to `x = end`, and this is the furthest along the after's
+/// way that it reaches within the after's row `[b0, b1]` (where that row may
+/// start). `ahead` false: the row after, `[b0, b1]`, starts at `end` along
+/// its own way, and this is the least `x` it reaches within the before's row
+/// `[y0, y1]` (where that row may end). `None` where the two never share
+/// any area. Rows of a grid are strips; two strips at an angle cross in a
+/// parallelogram, which is cut by the row's end and measured.
+fn clearance(turn: f64, ahead: bool, (y0, y1): (f64, f64), (b0, b1): (f64, f64), end: f64) -> Option<f64> {
+    // (far enough back that a row's start never matters near the joint: rows are strips here)
+    const FAR: f64 = 1.0e4;
+    let (d, n) = (DVec2::from_angle(turn), DVec2::from_angle(turn).perp());
+    let poly = if ahead {
+        let rect = [DVec2::new(end - FAR, y0), DVec2::new(end, y0), DVec2::new(end, y1), DVec2::new(end - FAR, y1)];
+        clip(&clip(&rect, |p| p.dot(n) - b0), |p| b1 - p.dot(n))
+    } else {
+        let rect = [d * end + n * b0, d * (end + FAR) + n * b0, d * (end + FAR) + n * b1, d * end + n * b1];
+        clip(&clip(&rect, |p| p.y - y0), |p| y1 - p.y)
+    };
+    if poly.len() < 3 || area(&poly) < TOUCH {
+        return None;
+    }
+    Some(if ahead { poly.iter().map(|p| p.dot(d)).fold(f64::NEG_INFINITY, f64::max) } else { poly.iter().map(|p| p.x).fold(f64::INFINITY, f64::min) })
+}
+
+/// The columns each row of two neighbouring segments lays at the joint
+/// between them, course by course: where the one before ends and the one
+/// after starts, along the sheet, `ends[z * rows + r]` and `starts[..]`.
+///
+/// A grid's cells are whole, and two grids at an angle can share no line
+/// but the joint's corner: whatever columns the rows end on, the cells
+/// either leave a wedge between them or overlap. Overlapping cells show
+/// their faces through each other in stripes (the top of every course is
+/// level in both), so here no cell is laid where the other segment has one,
+/// and the wedge left is as small as whole cells allow. One side has the
+/// joint, course by course: the side holding the middle of the brick or
+/// stone the joint falls through (the one before, at a closed line's seam
+/// or where no piece is kept whole). Its rows each run to the first column
+/// at or past the mitre, so that they cover their side of it, and on
+/// across the joint to the end of that piece where it may be laid whole.
+/// The other side's rows each start (or end) at the first column clear of
+/// every cell of the first side's rows (`clearance`).
+fn joint(before: &Segment, after: &Segment, run_on: f64, rows: &[f64], tall: usize, sheet: &Sheet) -> (Vec<i64>, Vec<i64>) {
+    let turn = angle(before.way, after.way);
+    let t = (turn / 2.0).tan();
+    // Where the joint is along the sheet (`j0`, the one before's end, which
+    // at a closed line's seam is not the one after's start), and where its
+    // corner is in each side's columns: the one before's columns are laid
+    // along its chord, shorter than the line, so its chord ends at `g0`.
+    let (j0, j1) = (before.to, after.from);
+    let g0 = before.from + before.chord;
+    // where each row's mitre falls, from the joint along each side's way: the least and most over the row's width
+    let mitre = |yc: f64, sign: f64| -> (f64, f64) {
+        let (p, q) = (sign * (yc - 0.5) * t, sign * (yc + 0.5) * t);
+        (p.min(q), p.max(q))
+    };
+    let span = |yc: f64| (yc - 0.5, yc + 0.5);
+    let deep = rows.len();
+    let (mut ends, mut starts) = (vec![0; deep * tall], vec![0; deep * tall]);
+    for z in 0..tall {
+        // Which side has the joint: the one after where a brick or stone
+        // crosses the joint on the line with its middle on that side, and it
+        // may run back so far, and the one before everywhere else. (Were the
+        // side chosen course by course on any other ground, the joint's face
+        // would step back and forth through the wall a cell at a time.)
+        let c = (j0 - 1e-9).floor() as i64;
+        let (pa, pb) = (sheet.piece_at(c, z as i64), sheet.piece_at(c + 1, z as i64));
+        let crossing = if run_on <= 0.0 { NONE } else if j0 - (c as f64) < 1.0 - 1e-9 || pa == pb { pa } else { NONE };
+        let first = crossing == NONE || sheet.middle[crossing as usize] < j0 || {
+            let mut s = c;
+            while sheet.piece_at(s - 1, z as i64) == crossing {
+                s -= 1;
+            }
+            j1 - s as f64 > run_on
+        };
+        let (ends, starts) = (&mut ends[z * deep..(z + 1) * deep], &mut starts[z * deep..(z + 1) * deep]);
+        if first {
+            for (r, yc) in rows.iter().enumerate() {
+                let reach = (g0 + mitre(*yc, -1.0).1 - SLACK).ceil() as i64;
+                // run on along the piece the joint falls through, if it ends within the run on allowed
+                let mut e = reach;
+                if crossing != NONE {
+                    while sheet.piece_at(e, z as i64) == crossing {
+                        e += 1;
+                    }
+                    if e as f64 - (g0 - yc * t) > run_on {
+                        e = reach;
+                    }
+                }
+                ends[r] = e.max(reach);
+            }
+            for (r, yc) in rows.iter().enumerate() {
+                let own = (j1 + mitre(*yc, 1.0).0 + 1e-9).floor() as i64;
+                let clear = rows.iter().enumerate().filter_map(|(q, yq)| clearance(turn, true, span(*yq), span(*yc), ends[q] as f64 - g0)).fold(f64::NEG_INFINITY, f64::max);
+                starts[r] = own.max((j1 + clear - 1e-6).ceil() as i64);
+            }
+        } else {
+            for (r, yc) in rows.iter().enumerate() {
+                let reach = (j1 + mitre(*yc, 1.0).0 + SLACK).floor() as i64;
+                let mut s = reach;
+                if crossing != NONE {
+                    while sheet.piece_at(s - 1, z as i64) == crossing {
+                        s -= 1;
+                    }
+                    if (j1 + yc * t) - s as f64 > run_on {
+                        s = reach;
+                    }
+                }
+                starts[r] = s.min(reach);
+            }
+            for (r, yc) in rows.iter().enumerate() {
+                let own = (g0 + mitre(*yc, -1.0).1 - 1e-9).ceil() as i64;
+                let clear = rows.iter().enumerate().filter_map(|(q, yq)| clearance(turn, false, span(*yc), span(*yq), starts[q] as f64 - j1)).fold(f64::INFINITY, f64::min);
+                ends[r] = own.min((g0 + clear + 1e-6).floor() as i64);
+            }
+        }
+    }
+    (ends, starts)
 }
 
 /// The wall laid: a [`Turned`] for each segment, in order along it.
@@ -501,68 +668,41 @@ pub fn lay(wall: &Wall, sheet: &Sheet, how: &Laying) -> Vec<Turned> {
             way: ways[i],
             turns: [turns[i], turns[i + 1]],
             run_on: [run_on[i], run_on[i + 1]],
-            open: [!wall.closed && i == 0, !wall.closed && i + 1 == n],
+            chord: points[i].distance(points[i + 1]),
         })
         .collect();
     let rows: Vec<f64> = (0..wall.thick).map(|r| r as f64 + 0.5 - wall.thick as f64 / 2.0).collect();
-    let tall = (wall.high - wall.low) as usize;
+    let (tall, deep) = ((wall.high - wall.low) as usize, wall.thick as usize);
+    // The columns each row of each segment lays, course by course, `[z * deep + r]`: from the first to before the end, along the sheet.
+    // At an end of the wall a column is the segment's where its middle is, so the end is where the line's end is to half a cell, as a fitted outline's is.
+    let mut spans: Vec<Vec<(i64, i64)>> = segments
+        .iter()
+        .map(|s| (0..tall).flat_map(|_| rows.iter().map(|yc| s.bounds(*yc))).map(|(lo, hi)| ((lo - 0.5).ceil() as i64, (hi - 0.5).ceil() as i64)).collect())
+        .collect();
+    // (each joint, a closed line's seam among them, between the segment before and the one after)
+    for k in (if wall.closed { 0 } else { 1 })..n {
+        let (b, a) = (if k == 0 { n - 1 } else { k - 1 }, k);
+        let (ends, starts) = joint(&segments[b], &segments[a], segments[a].run_on[0], &rows, tall, sheet);
+        for (c, (e, s)) in ends.into_iter().zip(starts).enumerate() {
+            spans[b][c].1 = e;
+            spans[a][c].0 = s;
+        }
+    }
     (0..n)
         .map(|i| {
             let s = &segments[i];
-            let (before, after) = (i.checked_sub(1).map(|j| &segments[j]), segments.get(i + 1));
-            // Whether column `a` of row `yc` and course `z` is this segment's.
-            // Whether column `a` of row `yc` and course `z` is this segment's:
-            // where it lies, but at a joint, whichever side holds the middle
-            // of its brick or stone, as far as that side may run on.
-            let ours = |a: i64, yc: f64, z: usize| -> bool {
-                let here = s.holds(a, yc);
-                let (left, right) = (a as f64, a as f64 + 1.0);
-                if let (Some(b), true) = (before, s.run_on[0] > 0.0) {
-                    let there = b.holds(a, yc);
-                    if here || there {
-                        match sheet.middle_of(a, z as i64) {
-                            // (the piece is the segment before's: a cell both hold is left to it, and one this alone holds goes to it if it may run on so far)
-                            Some(g) if g < s.from => {
-                                if here && (there || right - b.bounds(yc).1 <= s.run_on[0]) {
-                                    return false;
-                                }
-                            }
-                            Some(_) if !here && s.bounds(yc).0 - left <= s.run_on[0] => return true,
-                            _ => {}
-                        }
-                    }
-                }
-                if let (Some(f), true) = (after, s.run_on[1] > 0.0) {
-                    let there = f.holds(a, yc);
-                    if here || there {
-                        match sheet.middle_of(a, z as i64) {
-                            Some(g) if g >= s.to => {
-                                if here && (there || f.bounds(yc).0 - left <= s.run_on[1]) {
-                                    return false;
-                                }
-                            }
-                            Some(_) if !here && right - s.bounds(yc).1 <= s.run_on[1] => return true,
-                            _ => {}
-                        }
-                    }
-                }
-                here
-            };
-            // the columns it may have: its rows' bounds, and as far again as a piece may run on
-            let reach = rows.iter().map(|yc| s.bounds(*yc)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), (a, b)| (lo.min(a), hi.max(b)));
-            let first = (reach.0 - s.run_on[0]).floor() as i64 - 1;
-            let last = (reach.1 + s.run_on[1]).ceil() as i64 + 1;
+            let spans = &spans[i];
+            let first = spans.iter().map(|c| c.0).min().unwrap_or(0);
+            let last = spans.iter().map(|c| c.1).max().unwrap_or(0).max(first + 1) - 1;
             // (the grid's x is the sheet's column less this, its cell 0 the column its start is in)
             let origin = s.from.floor();
             let wide = (last - first + 1) as usize;
-            let deep = wall.thick as usize;
             let mut cells = vec![u8::MAX; wide * deep * tall];
             for z in 0..tall {
-                for (r, yc) in rows.iter().enumerate() {
-                    for a in first..=last {
-                        if ours(a, *yc, z) {
-                            cells[(z * deep + r) * wide + (a - first) as usize] = sheet.shade(a, z);
-                        }
+                for r in 0..deep {
+                    let (lo, hi) = spans[z * deep + r];
+                    for a in lo..hi {
+                        cells[(z * deep + r) * wide + (a - first) as usize] = s.colour(sheet, a, z);
                     }
                 }
             }

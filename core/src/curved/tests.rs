@@ -80,39 +80,84 @@ fn segment_lengths_follow_the_curvature() {
     assert!((lengths[0] / 9.0 - (lengths[0] / 9.0).round()).abs() < 1e-6, "{}", lengths[0]);
 }
 
-/// Two neighbouring segments meet at their corners: on each face of the
-/// wall, the last cell of one and the first of the next, carried from
-/// their grids into the form's (`Turned::point`), leave no gap across the
-/// mitre between them, overlap by under two cells along it, and stand
-/// within the tolerance of each other across it.
+/// A brick of a part as its outline in the plane `z = 0` of the form's
+/// grid (the parts here are turned about the upright alone), and the
+/// courses it spans.
+fn outline(part: &Turned, b: &CellBrick) -> (Vec<DVec2>, (i32, i32)) {
+    let (x0, x1, y0, y1) = (b.min[0] as f64, (b.min[0] + b.ext[0]) as f64, b.min[1] as f64, (b.min[1] + b.ext[1]) as f64);
+    let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| part.point(DVec3::new(x, y, 0.0)).truncate());
+    (corners.to_vec(), (b.min[2], b.min[2] + b.ext[2]))
+}
+
+/// The area two convex outlines share.
+fn shared(a: &[DVec2], b: &[DVec2]) -> f64 {
+    let mut poly = a.to_vec();
+    for i in 0..b.len() {
+        let (p, q) = (b[i], b[(i + 1) % b.len()]);
+        // (b's corners go anticlockwise: what is inside is to the left of each edge)
+        poly = clip(&poly, |r| (q - p).perp_dot(r - p));
+        if poly.len() < 3 {
+            return 0.0;
+        }
+    }
+    area(&poly)
+}
+
+/// Two neighbouring segments meet at their corners: no cell of one is laid
+/// where a cell of the other is (they share no area in any course), and on
+/// each face of the wall the last cell of one and the first of the next,
+/// carried from their grids into the form's (`Turned::point`), leave a
+/// wedge between them of under a cell along the wall (the step of a grid's
+/// cells) and the turn's sine, and stand within the tolerance of each
+/// other across it.
 #[test]
 fn neighbouring_segments_meet_at_their_corners() {
     for radius in [16.0, 40.0, 120.0] {
-        let wall = Wall { path: circle(DVec2::new(3.0, -2.0), radius), closed: true, thick: 5, low: 0, high: 6, start: 0.0, joints: Vec::new() };
-        let long = (TAU * radius) as usize + 4;
-        let sheet = Sheet::new(vec![1; long * 6], long, 6);
-        let parts = lay(&wall, &sheet, &laying("bricks", false));
-        assert!(parts.len() > 4);
-        let mut joints = 0;
-        for i in 0..parts.len() {
-            let (a, b) = (&parts[i], &parts[(i + 1) % parts.len()]);
-            for (row, face) in [(0, 0.0), (4, 5.0)] {
-                for z in 0..6 {
-                    let cells = |p: &Turned| p.bricks.iter().filter(move |c| c.min[1] <= row && row < c.min[1] + c.ext[1] && c.min[2] <= z && z < c.min[2] + c.ext[2]).map(|c| (c.min[0], c.min[0] + c.ext[0])).collect::<Vec<_>>();
-                    let end = cells(a).iter().map(|c| c.1).max().unwrap();
-                    let start = cells(b).iter().map(|c| c.0).min().unwrap();
-                    let (p, q) = (a.point(DVec3::new(end as f64, face, z as f64 + 0.5)), b.point(DVec3::new(start as f64, face, z as f64 + 0.5)));
-                    let mitre = (a.turn.x_axis + b.turn.x_axis).normalize();
-                    let past = (p - q).dot(mitre);
-                    assert!(past >= -0.05, "radius {radius}: a gap of {:.3} between segments {i} and the next on face {face}", -past);
-                    assert!(past <= 2.0, "radius {radius}: an overlap of {past:.3} between segments {i} and the next on face {face}");
-                    let aside = (p - q).cross(mitre).length();
-                    assert!(aside <= TOLERANCE, "radius {radius}: the corners of segments {i} and the next are {aside:.3} apart across the mitre");
-                    joints += 1;
+        for (style, sheet) in [("plain", None), ("bricks", Some(sheet_of("bricks", (TAU * radius) as usize + 4, 6))), ("cobblestone", Some(sheet_of("cobblestone", (TAU * radius) as usize + 4, 6)))] {
+            let wall = Wall { path: circle(DVec2::new(3.0, -2.0), radius), closed: true, thick: 5, low: 0, high: 6, start: 0.0, joints: Vec::new() };
+            let long = (TAU * radius) as usize + 4;
+            let (sheet, whole) = match sheet {
+                Some(sheet) => (sheet, true),
+                None => (Sheet::new(vec![1; long * 6], long, 6), false),
+            };
+            let parts = lay(&wall, &sheet, &laying(if whole { style } else { "bricks" }, whole));
+            assert!(parts.len() > 4);
+            let mut joints = 0;
+            let (mut widest, mut apart): (f64, f64) = (0.0, f64::NEG_INFINITY);
+            for i in 0..parts.len() {
+                let (a, b) = (&parts[i], &parts[(i + 1) % parts.len()]);
+                // no area shared, course by course
+                for ab in &a.bricks {
+                    let (pa, za) = outline(a, ab);
+                    for bb in &b.bricks {
+                        let (pb, zb) = outline(b, bb);
+                        if za.0 < zb.1 && zb.0 < za.1 {
+                            let common = shared(&pa, &pb);
+                            assert!(common < 1e-4, "radius {radius}, {style}: segments {i} and the next share {common:.4} cells of area");
+                        }
+                    }
+                }
+                let turn = a.turn.x_axis.truncate().angle_to(b.turn.x_axis.truncate()).abs();
+                for (row, face) in [(0, 0.0), (4, 5.0)] {
+                    for z in 0..6 {
+                        let cells = |p: &Turned| p.bricks.iter().filter(move |c| c.min[1] <= row && row < c.min[1] + c.ext[1] && c.min[2] <= z && z < c.min[2] + c.ext[2]).map(|c| (c.min[0], c.min[0] + c.ext[0])).collect::<Vec<_>>();
+                        let end = cells(a).iter().map(|c| c.1).max().unwrap();
+                        let start = cells(b).iter().map(|c| c.0).min().unwrap();
+                        let (p, q) = (a.point(DVec3::new(end as f64, face, z as f64 + 0.5)), b.point(DVec3::new(start as f64, face, z as f64 + 0.5)));
+                        let mitre = (a.turn.x_axis + b.turn.x_axis).normalize();
+                        let past = (p - q).dot(mitre);
+                        widest = widest.max(-past);
+                        assert!(past >= -(1.0 + turn.sin() + SLACK) - 1e-6, "radius {radius}, {style}: a gap of {:.3} between segments {i} and the next on face {face}", -past);
+                        let aside = (p - q).cross(mitre).length();
+                        apart = apart.max(aside - turn.sin());
+                        assert!(aside <= TOLERANCE + turn.sin(), "radius {radius}, {style}: the corners of segments {i} and the next are {aside:.3} apart across the mitre");
+                        joints += 1;
+                    }
                 }
             }
+            assert_eq!(joints, parts.len() * 12);
+            eprintln!("radius {radius}, {style}: {} segments, widest wedge on a face {widest:.3}, apart less the sine {apart:.3}", parts.len());
         }
-        assert_eq!(joints, parts.len() * 12);
     }
 }
 
@@ -284,7 +329,7 @@ fn a_band_standing_as_a_wall_is_laid_on_turned_grids() {
     use crate::curves::ArchType;
     use crate::spec::{Form, Spec};
     let spline = Spec { form: Form::Spline, points: vec![DVec3::new(-30.5, 0.5, 0.0), DVec3::new(-10.5, 20.5, 0.0), DVec3::new(10.5, -5.5, 0.0), DVec3::new(40.5, 10.5, 0.0)], thick: 4.0, depth: 16, ..Spec::default() };
-    let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-20.5, 0.5, 0.5), DVec3::new(20.5, 0.5, 0.5)], thick: 4.0, depth: 6, ..Spec::default() };
+    let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-20.5, 0.5, 0.5), DVec3::new(20.5, 0.5, 0.5)], thick: 8.0, depth: 6, ..Spec::default() };
     let ring = Spec { form: Form::Circle, points: vec![DVec3::splat(0.5)], radius: 30.0, thick: 3.0, depth: 12, ..Spec::default() };
     for spec in [spline, arch, ring] {
         for style in ["bricks", "cobblestone"] {
@@ -309,6 +354,26 @@ fn a_band_standing_as_a_wall_is_laid_on_turned_grids() {
             }
         }
     }
+}
+
+/// An upright band is laid on turned grids only where it is at least as
+/// thick as one brick or stone is long (`walled::piece_length`): an arch
+/// of bricks of size 2 (8 long) 7 thick keeps its fit on its own grid, and
+/// 8 thick is laid on turned grids; in cobbles of size 2 (stones 7 long),
+/// 6 and 7 thick. A ring on the ground is a wall whatever its thickness,
+/// where it stands taller than it is thick.
+#[test]
+fn an_upright_band_is_laid_on_turned_grids_only_when_thick() {
+    use crate::curves::ArchType;
+    use crate::spec::{Form, Spec};
+    let arch = |thick: f64, style: &str| Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-30.5, 0.5, 0.5), DVec3::new(30.5, 0.5, 0.5)], thick, depth: 8, mosaic: Some(mosaic(style)), ..Spec::default() };
+    for (style, thin, thick) in [("bricks", 7.0, 8.0), ("cobblestone", 6.0, 7.0)] {
+        let (thin, thick) = (built(&arch(thin, style)), built(&arch(thick, style)));
+        assert!(thin.turned.is_empty() && !thin.bricks.is_empty(), "{style}: a thin arch is on {} turned grids", thin.turned.len());
+        assert!(thick.turned.len() > 4 && thick.bricks.is_empty(), "{style}: a thick arch is on {} turned grids, {} bricks on its own", thick.turned.len(), thick.bricks.len());
+    }
+    let ring = Spec { form: Form::Circle, points: vec![DVec3::splat(0.5)], radius: 30.0, thick: 2.0, depth: 12, mosaic: Some(mosaic("bricks")), ..Spec::default() };
+    assert!(built(&ring).turned.len() > 4, "a thin ring wall is laid on turned grids");
 }
 
 fn built_plain(spec: &crate::spec::Spec) -> crate::spec::Built {

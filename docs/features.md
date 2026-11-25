@@ -874,9 +874,13 @@ wall, and takes them (see [Curved walls](#curved-walls)).
 
 A band in **bricks** or **cobblestone** that stands as a wall is built of
 straight pieces only, as a builder lays a curved wall: an **Arch**'s band,
-a **Circle**'s ring, an **Arc**, or a **Spline** drawn upright, or lying on
-the ground and at least as tall (its depth) as it is thick. Lower than
-that, a band on the ground is a path, and its top is paved as a floor.
+a **Circle**'s ring, an **Arc**, or a **Spline**, lying on the ground and
+at least as tall (its depth) as it is thick, or standing upright and at
+least as thick as one brick or stone is long (8 microbricks for bricks of
+Size 2, 7 for cobblestone). Lower than that, a band on the ground is a
+path, and its top is paved as a floor; thinner than that, an upright
+band such as an arch keeps its fit on its own grid, its front showing the
+pattern in courses, where segments would be flat slabs.
 The same goes for a theta maze's walls (see [Mazes](#mazes)).
 
 The wall is cut along its line into straight segments, each on a grid of
@@ -890,7 +894,12 @@ curve:
   every segment is the same length but the last two, which share what is
   left.
 - **Corners meet.** The rows of each segment end on the line that halves
-  the turn between it and the next, so the wall's faces close with no gap.
+  the turn between it and the next. Bricks are whole microbricks, and two
+  grids at an angle cannot share an edge, so one segment's rows reach that
+  line and the next segment's start at the first microbrick clear of them:
+  no microbrick is laid twice (two in one place flicker in stripes), and
+  the wedge left at a joint is under a microbrick. On the outside of a
+  bend each row's last brick or joint is drawn out to reach the line.
 - **Courses run on.** The pattern is drawn once along the whole wall and
   every segment reads it where it lies, so the courses are at the same
   heights all round and the staggers hold across every joint.

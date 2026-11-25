@@ -12,9 +12,17 @@
 //! Canvas. A band lying on the ground is a wall only where it stands at
 //! least as tall as it is thick; lower, it is a path, and keeps the floor's
 //! pattern on its top (`pattern_flat_faces`). A band standing upright (an
-//! arch, a spline drawn in an upright plane, a circle facing sideways) is
-//! always a wall: its curved faces are what show, and from the front its
-//! bricks run through it like an arch's voussoirs.
+//! arch, a spline drawn in an upright plane, a circle facing sideways) is a
+//! wall where it is at least as thick as one brick or stone is long
+//! (`piece_length`): from the front each segment's bricks then run through
+//! it like an arch's voussoirs, each at least as deep as it is wide. A
+//! thinner one keeps the fit on its own grid, its front showing the
+//! pattern in courses: there a segment would be a flat slab a brick long,
+//! which the user found worse (2026-11-25, on a 6 thick arch in bricks of
+//! size 2, 8 long: "For thinner arches the 'before' picture is actually
+//! better and I see no reason to use separate grids for that"; "the issue
+//! still stands for thicker arches"; judged on pictures of arches 2 to 12
+//! thick, both ways).
 //!
 //! An arch on legs keeps its fit: its band runs on down into its piers and
 //! round its plinths as one outline (`legs`), which this does not lay.
@@ -41,6 +49,12 @@ pub fn walled(spec: &Spec) -> bool {
         && legs::asked(spec).is_none()
 }
 
+/// How long one brick or stone of `mosaic` is along a wall, without its
+/// mortar: an upright band at least this thick is laid on turned grids.
+pub fn piece_length(mosaic: &crate::pattern::Mosaic) -> f64 {
+    period(mosaic) - if mosaic.mortar { 1.0 } else { 0.0 }
+}
+
 /// Whether the curve of `spec` comes round to its start.
 fn closed(spec: &Spec) -> bool {
     match spec.form {
@@ -59,6 +73,10 @@ pub(super) fn band_wall(spec: &Spec, solid: &Solid, path: &[DVec3], threads: Thr
     if !walled(spec) || path.len() < 2 || (*axis == 2 && (*depth < 2 || *depth < thick)) {
         return None;
     }
+    let mosaic = spec.mosaic?;
+    if *axis != 2 && (thick as f64) < piece_length(&mosaic) {
+        return None;
+    }
     let closed = closed(spec);
     let plane = Plane::across(*axis);
     // The band's line as `planar` lays it: moved half a cell where its
@@ -75,7 +93,6 @@ pub(super) fn band_wall(spec: &Spec, solid: &Solid, path: &[DVec3], threads: Thr
         line[0] += out0 * extend;
         line[n - 1] += out1 * extend;
     }
-    let mosaic = spec.mosaic?;
     let wall = Wall { path: line, closed, thick, low: *w0, high: w0 + depth, start: 0.0, joints: Vec::new() };
     // the pattern on a sheet as long as the line and as tall as the band is deep, drawn as a maze's walls' is
     let long: f64 = wall.path.windows(2).map(|p| p[0].distance(p[1])).sum::<f64>() + if closed { wall.path[0].distance(wall.path[wall.path.len() - 1]) } else { 0.0 };

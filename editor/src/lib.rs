@@ -55,6 +55,7 @@ pub mod world;
 pub mod through;
 pub mod tiles;
 pub mod timing;
+pub mod turned;
 
 
 /// Where the editor listens for Claude on `port`. Here and not in `mcp`,
@@ -235,17 +236,9 @@ pub fn run_form(launch: launch::Launch) {
     type SeenKept = (Vec<render::Seen>, Vec<(faces::Boxed, u64)>);
     let (mut rest_wet, mut rest_clear): (Vec<SeenKept>, Vec<SeenKept>) = (Vec::new(), Vec::new());
     let mut own_tiles = tiles::Tiles::default();
-    // Every form's parts on grids of their own (a curved wall's segments,
-    // see `brickloft_core::curved`), each drawn as a set after the forms'
-    // own sets: what they were drawn from (each form's number, its build,
-    // its paint and whether it is picked), how many forms' sets came
-    // before them, each part's form and grid, and its tiles.
-    type TurnedFrom = Vec<(usize, usize, paint::Paint, bool)>;
-    let mut turned_from: Option<(TurnedFrom, usize)> = None;
-    let mut turned_sets: Vec<(usize, Mat4, tiles::Tiles)> = Vec::new();
-    // The form of each set a click may land on: a form's own set is its
-    // number, and a part on a grid of its own is its form's (see `turned_sets`).
-    let owner_of = |set: usize, others: usize, turned: &[(usize, Mat4, tiles::Tiles)]| if set <= others { set } else { turned.get(set - others - 1).map_or(0, |t| t.0) };
+    // Every form's parts on grids of their own (a curved wall's segments),
+    // each drawn as a set after the forms' own sets (see `turned`).
+    let mut turned = turned::Turned::default();
     // The form being edited as built, kept by tile, and coloured a tile
     // at a time where its colours go by each brick alone (see
     // `tiles::Parts`): what it was last coloured by, and the bricks of
@@ -445,7 +438,7 @@ pub fn run_form(launch: launch::Launch) {
                 Event::MousePress { button: MouseButton::Left, position, handled, .. } if !*handled && eyedropper::waiting(gui.context()) => {
                     let dir = camera.view_direction_at_pixel(*position);
                     let colour = match renderer.pick(&camera, *position, render::Among::Bricks { ghosts: false }) {
-                        Some(render::Hit::Brick { form, at }) => state.colour_at(owner_of(form, state.others.len(), &turned_sets), d(at), d(dir)),
+                        Some(render::Hit::Brick { form, at }) => state.colour_at(turned.owner_of(form, state.others.len()), d(at), d(dir)),
                         _ => None,
                     };
                     match colour {
@@ -496,8 +489,8 @@ pub fn run_form(launch: launch::Launch) {
                     if dragging.is_none() && !*handled {
                         // (a form that is taken away is taken hold of by its glass, whichever of it or the bricks round its hole is nearer)
                         if let Some(render::Hit::Brick { form, at }) = renderer.pick(&camera, *position, render::Among::Bricks { ghosts: true }) {
-                            // (a part on a grid of its own is its form's: see `turned_sets`)
-                            let form = owner_of(form, state.others.len(), &turned_sets);
+                            // (a part on a grid of its own is its form's: see `turned`)
+                            let form = turned.owner_of(form, state.others.len());
                             // With Alt, on the form being edited: on grass,
                             // a touch of the brush is made there, and dragged
                             // from there. On any other form nothing happens,
@@ -835,7 +828,7 @@ pub fn run_form(launch: launch::Launch) {
         // the floor. (Not the brick carried, which is in none of these.)
         let others_now = state.others.len();
         let hit_at = |pixel: PhysicalPoint| match renderer.pick(&camera, pixel, render::Among::Bricks { ghosts: false }) {
-            Some(render::Hit::Brick { form, at }) => Some((d(at), owner_of(form, others_now, &turned_sets))),
+            Some(render::Hit::Brick { form, at }) => Some((d(at), turned.owner_of(form, others_now))),
             _ => None,
         };
         if let Some(said) = palette::carry(&mut state, &camera, frame.device_pixel_ratio, asked.place, asked.carrying, &mut carried_at, hit_at) {
@@ -954,44 +947,9 @@ pub fn run_form(launch: launch::Launch) {
                 renderer.set_seen(render::Layer::Ghosts, &sorted);
                 ghosts_shown = !sorted.is_empty();
             }
-            // Each form's parts on grids of their own (see `turned_sets`):
-            // made again only when a form with any was built again, painted
-            // or picked, or the forms became more or fewer, which moves the
-            // sets after theirs. What the last made gave is taken back here,
-            // before the forms' own sets change below, by the numbers its
-            // sets had.
-            let turned_now: TurnedFrom = std::iter::once((&state.built, &state.paint, true))
-                .chain(state.others.iter().map(|o| (&o.built, &o.paint, o.picked)))
-                .enumerate()
-                .filter(|(_, f)| !f.0.turned.is_empty())
-                .map(|(n, (built, paint, picked))| (n, std::sync::Arc::as_ptr(built) as usize, paint.clone(), picked))
-                .collect();
-            let turned_fresh = turned_from.as_ref().is_none_or(|(from, before)| *from != turned_now || *before != state.others.len());
-            if turned_fresh {
-                if let Some((_, before)) = &turned_from {
-                    for (k, (_, _, tiles)) in turned_sets.iter().enumerate() {
-                        for key in tiles.keys() {
-                            visible.tile(before + 1 + k, *key, Vec::new());
-                        }
-                    }
-                }
-                let picked = state.picked();
-                turned_sets = state
-                    .turned_painted()
-                    .into_iter()
-                    .map(|part| {
-                        // (coloured as the form's own bricks are: see `state::drawn_colour`)
-                        let dim = (part.form != 0).then(|| picked.get(part.form).copied().unwrap_or(false));
-                        let drawn: Vec<tiles::Drawn> = part.bricks.iter().map(|(b, colour)| (*b, state::drawn_colour(*colour, dim), [false; 3])).collect();
-                        let mut tiles = tiles::Tiles::default();
-                        tiles.take(drawn.into_iter());
-                        let [x, y, z] = part.turn.map(|c| vec3(c[0] as f32, c[1] as f32, c[2] as f32));
-                        let at = vec3(part.at[0] as f32, part.at[1] as f32, part.at[2] as f32);
-                        (part.form, Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), at.extend(1.0)), tiles)
-                    })
-                    .collect();
-                turned_from = Some((turned_now, state.others.len()));
-            }
+            // Each form's parts on grids of their own, made again where their
+            // forms changed, before the forms' own sets change below (see `turned`).
+            let turned_fresh = turned.refresh(&state, &mut visible);
             // The form being edited is drawn from where it stands: its
             // bricks are placed as if it stood at the origin of a level
             // grid, and its whole set is then moved there and turned.
@@ -1153,9 +1111,9 @@ pub fn run_form(launch: launch::Launch) {
                         // Each other form's set: the tiles whose bricks changed (see `tiles`), and where the form stands and how its grid is turned.
                         rest_tiles.truncate(rest_drawn.len());
                         rest_tiles.resize_with(rest_drawn.len(), tiles::Tiles::default);
-                        // (and the parts on grids of their own after them: see `turned_sets`)
-                        renderer.sets(rest_drawn.len() + turned_sets.len());
-                        visible.sets(rest_drawn.len() + turned_sets.len());
+                        // (and the parts on grids of their own after them: see `turned`)
+                        renderer.sets(rest_drawn.len() + turned.len());
+                        visible.sets(rest_drawn.len() + turned.len());
                         for (n, (tiles, drawn)) in rest_tiles.iter_mut().zip(rest_drawn).enumerate() {
                             // (a form whose bricks are as they were keeps its tiles: none of its bricks were asked for)
                             if stale_rest[n] {
@@ -1203,26 +1161,8 @@ pub fn run_form(launch: launch::Launch) {
             // (the edited form's water and its bricks seen through by their alpha with it)
             renderer.set_grid(0, own_way);
             visible.grid(0, own_way);
-            // The parts on grids of their own: given to the card when made
-            // again, and each moved where its form stands and turned with
-            // its form's grid, then by its own (see `turned_sets`).
-            let others = state.others.len();
-            if turned_fresh {
-                renderer.sets(others + turned_sets.len());
-                visible.sets(others + turned_sets.len());
-                for (k, (_, _, tiles)) in turned_sets.iter().enumerate() {
-                    for key in tiles.keys() {
-                        visible.tile(others + 1 + k, *key, tiles.shared(key));
-                    }
-                }
-            }
-            for (k, (form, part, _)) in turned_sets.iter().enumerate() {
-                let place = if *form == 0 { state.place } else { state.others[*form - 1].place };
-                let stands = vec3(place[0] as f32 / 2.0, place[1] as f32 / 2.0, place[2] as f32 / 2.0);
-                let grid = grids.get(*form).copied().flatten().unwrap_or(Mat4::identity()) * Mat4::from_translation(stands) * *part;
-                renderer.set_grid(others + 1 + k, grid);
-                visible.grid(others + 1 + k, grid);
-            }
+            // the parts on grids of their own, each where its form stands (see `turned`)
+            turned.give(turned_fresh, &state, &grids, &mut *renderer, &mut visible);
             shadow_due = true;
         }
         // The tiles handed over above, or in a frame before, that have come
