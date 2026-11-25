@@ -38,7 +38,7 @@ const SIDES: std::ops::RangeInclusive<u32> = 64..=8192;
 
 /// What the program takes, said when it is given something else.
 pub const USAGE: &str = "\
-usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH] [--renderer gl|vulkan] [--most-plant-bricks N] [--rest-in-background]
+usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH] [--renderer gl|vulkan] [--most-plant-bricks N] [--rest-in-background] [--generator-port N]
 
   form        which form to open on, by its place in the menu counted from 0
   --claude    listen for Claude (MCP) from the start
@@ -59,7 +59,11 @@ usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH] [--rendere
   --rest-in-background
               draw nothing while the window is not the one in use, for
               this run, as the panel's Rest in the background does; a
-              hidden editor then draws only the pictures asked of it";
+              hidden editor then draws only the pictures asked of it
+  --generator-port N
+              the loopback port of the picture generator, 7879 unless
+              given; the editor starts the generator on it, so a test's
+              editor and generator never meet the user's";
 
 /// How the editor is started.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,13 +85,15 @@ pub struct Launch {
     /// whether to rest in the background for this run, in place of the
     /// setting kept (see `rest`); the one way a hidden editor rests
     pub rest_in_background: bool,
+    /// the picture generator's port, in place of `generator::PORT`
+    pub generator_port: Option<u16>,
 }
 
 impl Default for Launch {
     /// As the program starts with nothing after its name, and as the
     /// browser page starts.
     fn default() -> Launch {
-        Launch { form: Menu::Cube, claude: false, port: PORT, hidden: false, size: None, renderer: None, most_plant_bricks: None, rest_in_background: false }
+        Launch { form: Menu::Cube, claude: false, port: PORT, hidden: false, size: None, renderer: None, most_plant_bricks: None, rest_in_background: false, generator_port: None }
     }
 }
 
@@ -111,6 +117,7 @@ pub fn parse(args: &[String], port_from_env: Option<&str>) -> Result<Launch, Str
             "--hidden" => launch.hidden = true,
             "--rest-in-background" => launch.rest_in_background = true,
             "--port" => port = Some(port_of(&value()?).map_err(|why| format!("--port {why}"))?),
+            "--generator-port" => launch.generator_port = Some(port_of(&value()?).ok().filter(|p| *p > 0).ok_or("--generator-port is a port number from 1 to 65535")?),
             "--size" => launch.size = Some(size_of(&value()?)?),
             "--renderer" => {
                 let word = value()?;
@@ -214,6 +221,9 @@ mod tests {
         assert_eq!(launch("--most-plant-bricks 30000000").most_plant_bricks, Some(3e7));
         assert!(parse(&words("--most-plant-bricks 0"), None).is_err() && parse(&words("--most-plant-bricks many"), None).is_err());
         assert!(launch("--hidden --rest-in-background").rest_in_background && !launch("--hidden").rest_in_background);
+        assert_eq!(launch("--hidden --generator-port 7979").generator_port, Some(7979));
+        assert_eq!(launch("--hidden").generator_port, None);
+        assert!(parse(&words("--generator-port 0"), None).is_err());
         assert!(parse(&words("--rest-in-background=yes"), None).is_err());
         // a size without --hidden is the window's
         assert_eq!(launch("--size=800X600"), Launch { size: Some([800, 600]), ..Launch::default() });

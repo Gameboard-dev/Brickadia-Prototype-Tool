@@ -32,7 +32,10 @@ use crate::tiles::{Drawn, Sorted};
 /// glass. A change of the glass's colours alone colours the same bricks
 /// otherwise (`State::recolour`), and the join, which goes by the bricks,
 /// is kept (see `State::pieces`): without the glass here, its drawing was
-/// kept with it, in the old colours.
+/// kept with it, in the old colours. So with its panes' alpha
+/// ([`super::painting::pane_alpha`]): a Canvas joined to another form and
+/// made see-through kept its drawing in the old alpha until it was next
+/// joined.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct DrawnBy {
     pub(crate) paint: Paint,
@@ -40,6 +43,7 @@ pub(crate) struct DrawnBy {
     pub(crate) water: Option<(Rgba, u8)>,
     pub(crate) dim: Option<bool>,
     pub(crate) glass: Option<brickloft_core::glass::Glass>,
+    pub(crate) panes: Option<u8>,
 }
 
 /// One form's share of a join as the view draws it: its solid bricks by
@@ -104,7 +108,7 @@ pub(super) fn each_coloured(form: Shown, part: &Part, mut put: impl FnMut(CellBr
     for piece in part.pieces.iter().filter(|piece| !piece.loose) {
         cut(form, &piece.brick, piece.from, colour_of(form, piece.from, &piece.brick), |brick, colour| put(brick, colour, piece.from));
     }
-    match part.loose.as_ref().filter(|((paint, bounds, glass), _)| paint == form.1 && *bounds == form.2 && *glass == form.4.glass) {
+    match part.loose.as_ref().filter(|((paint, bounds, glass, panes), _)| paint == form.1 && *bounds == form.2 && *glass == form.4.glass && *panes == super::painting::pane_alpha(form.4)) {
         Some((_, done)) => done.iter().for_each(|(cell, colour)| put(*cell, *colour, None)),
         None => loose_joined(form, part.pieces.iter()).into_iter().for_each(|(cell, colour)| put(cell, colour, None)),
     }
@@ -132,7 +136,7 @@ impl State {
     /// by now, besides its pieces (see [`DrawnBy`]): `waters` and `picked`
     /// are [`State::waters`] and [`State::picked`].
     pub(super) fn drawn_by(form: Shown, n: usize, waters: &[Option<(Rgba, u8)>], picked: &[bool]) -> DrawnBy {
-        DrawnBy { paint: form.1.clone(), bounds: form.2, water: waters.get(n).copied().flatten(), dim: (n > 0).then(|| picked.get(n).copied().unwrap_or(false)), glass: form.4.glass }
+        DrawnBy { paint: form.1.clone(), bounds: form.2, water: waters.get(n).copied().flatten(), dim: (n > 0).then(|| picked.get(n).copied().unwrap_or(false)), glass: form.4.glass, panes: super::painting::pane_alpha(form.4) }
     }
 }
 

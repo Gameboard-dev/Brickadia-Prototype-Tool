@@ -30,6 +30,11 @@ pub struct Generation {
     /// the face the job running draws for, in per-face mode; `None` for
     /// the form's own picture
     pub for_face: Option<Face>,
+    /// the Install running, if any
+    pub install: Option<crate::generator::Job>,
+    /// whether the Install offer is open, and its CUDA box
+    pub offer_open: bool,
+    pub install_cuda: bool,
 }
 
 /// The colours a Canvas with a picture takes: the frame's, and one colour
@@ -304,6 +309,13 @@ impl State {
         if self.generation.job.is_some() {
             return Err("A picture is being made already: wait for it, or press Cancel.".into());
         }
+        if self.generation.install.is_some() {
+            return Err("The generator is being installed: wait for the Install to finish, then press Generate.".into());
+        }
+        // (a generator known not to draw here says why at once, rather than being started to say it)
+        if let Some(note) = self.generation.link.as_ref().filter(|l| !l.usable() && !matches!(l, crate::generator::Link::Unchecked)).and_then(|l| l.note()) {
+            return Err(note);
+        }
         let full = self.full_spec();
         let size = match to {
             Some(f) => faces::size_of(&full, f),
@@ -344,13 +356,38 @@ impl State {
     /// Stop the picture being made, if one is.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn cancel_generation(&mut self) -> bool {
-        match &self.generation.job {
+        match self.generation.job.as_ref().or(self.generation.install.as_ref()) {
             Some(job) => {
                 job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
                 true
             }
             None => false,
         }
+    }
+
+    /// Install the generator's packs offered, with CUDA only if ticked:
+    /// the offer's Install button. Refused while a picture or an Install runs.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn install_generator(&mut self) -> Result<(), String> {
+        if self.generation.job.is_some() || self.generation.install.is_some() {
+            return Err("The generator is busy: wait for it to finish, then press Install.".into());
+        }
+        let Some(status) = self.generation.link.as_ref().and_then(|l| l.status()) else { return Err("The generator has not answered yet: press Generate first, which starts it.".into()) };
+        let packs: Vec<String> = status.offer.iter().filter(|p| **p != "cuda" || self.generation.install_cuda).map(|p| p.to_string()).collect();
+        if packs.is_empty() {
+            return Err(status.note().unwrap_or_else(|| "There is nothing to install.".into()));
+        }
+        self.generation.said = None;
+        self.generation.offer_open = false;
+        self.generation.install = Some(crate::generator::Job::install(packs));
+        Ok(())
+    }
+
+    /// Open the Install offer, its CUDA box ticked where it is offered.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn offer_install(&mut self) {
+        self.generation.install_cuda = self.generation.link.as_ref().and_then(|l| l.status()).is_some_and(|s| s.offer.contains(&"cuda"));
+        self.generation.offer_open = true;
     }
 
     /// Ask the service whether it is there, now (the panel's Check again,
@@ -367,35 +404,47 @@ impl State {
     /// generator is ready, ask for it. Whether the form changed.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn poll_generation(&mut self) -> bool {
-        use crate::generator::{Link, Purpose, Update};
+        use crate::generator::{Job, Purpose, Update};
         let mut changed = false;
-        if let Some(job) = self.generation.job.as_mut() {
+        // (the picture's job and the Install's alike: progress kept on the job, what the service said kept as the link,
+        // and the end taken once)
+        let take = |slot: &mut Option<Job>, link: &mut Option<crate::generator::Link>| -> Option<(Job, Update)> {
+            let job = slot.as_mut()?;
             let mut end = None;
             while let Ok(update) = job.updates.try_recv() {
                 match update {
-                    Update::Progress(stage, share) => (job.stage, job.share) = (stage, share),
+                    Update::Progress(stage, share, eta) => (job.stage, job.share, job.eta) = (stage, share, eta),
+                    Update::Link(l) => *link = Some(l),
                     other => end = Some(other),
                 }
             }
-            if let Some(end) = end {
-                let job = self.generation.job.take().expect("a job");
-                match end {
-                    Update::Done(png) => changed = self.finish_generation(&job.ask, &png),
-                    Update::Failed(why) => {
-                        if job.ask.purpose != Purpose::New {
-                            self.generation.tried.push(job.ask.design);
-                        }
-                        self.generation.said = Some(why);
+            end.map(|e| (slot.take().expect("a job"), e))
+        };
+        if let Some((job, end)) = take(&mut self.generation.job, &mut self.generation.link) {
+            let ask = job.ask.expect("a picture's job has its request");
+            match end {
+                Update::Done(png) => changed = self.finish_generation(&ask, &png),
+                Update::Failed(why) => {
+                    if ask.purpose != Purpose::New {
+                        self.generation.tried.push(ask.design);
                     }
-                    Update::Cancelled => self.generation.said = Some("Cancelled: the Canvas keeps the picture it had.".into()),
-                    Update::Progress(..) => {}
+                    self.generation.said = Some(why);
                 }
+                Update::Cancelled => self.generation.said = Some("Cancelled: the Canvas keeps the picture it had.".into()),
+                _ => {}
             }
+        }
+        if let Some((_, end)) = take(&mut self.generation.install, &mut self.generation.link) {
+            self.generation.said = Some(match end {
+                Update::Installed => "The generator is installed and its files checked: press Generate for a picture.".into(),
+                Update::Failed(why) => why,
+                _ => "Install cancelled: the files already downloaded and checked are kept, and Install goes on from them.".into(),
+            });
         }
         // (a Canvas stretched past its picture's margin, or shrunk well below it: asked for once it has kept its size a moment)
         let need = self.picture_need();
         match need {
-            Some((face, Need::Extend | Need::Simpler)) if self.generation.job.is_none() && !self.generation.tried.contains(&face) => {
+            Some((face, Need::Extend | Need::Simpler)) if self.generation.job.is_none() && self.generation.install.is_none() && !self.generation.tried.contains(&face) => {
                 let since = match self.generation.need {
                     Some((f, t)) if f == face => t,
                     _ => {
@@ -403,7 +452,8 @@ impl State {
                         return changed;
                     }
                 };
-                if since.elapsed() >= SETTLE && matches!(self.generation.link, Some(Link::Ready(_))) {
+                // (only where the generator is running and ready: a Canvas resized never starts it, or its 10 GB model)
+                if since.elapsed() >= SETTLE && self.generation.link.as_ref().and_then(|l| l.status()).is_some_and(|s| s.ready()) {
                     let purpose = if need.is_some_and(|n| n.1 == Need::Simpler) { Purpose::Simpler } else { Purpose::Extend };
                     // (the form's own picture: what it needs is measured on it, see `picture_need`)
                     if let Err(why) = self.generate_for(purpose, None) {
@@ -470,8 +520,8 @@ impl State {
             Need::Simpler => "simpler",
         });
         #[cfg(not(target_arch = "wasm32"))]
-        let generation = match &self.generation.job {
-            Some(job) => serde_json::json!({ "state": "running", "stage": job.stage, "share": (job.share * 100.0).round() / 100.0 }),
+        let generation = match self.generation.job.as_ref().or(self.generation.install.as_ref()) {
+            Some(job) => serde_json::json!({ "state": if job.ask.is_some() { "running" } else { "installing" }, "stage": job.stage, "share": (job.share * 100.0).round() / 100.0, "eta_seconds": job.eta.map(|e| e.round()) }),
             None => serde_json::json!({ "state": "idle", "said": self.generation.said, "generator": self.generation.link.as_ref().map(|l| l.sentence()) }),
         };
         #[cfg(target_arch = "wasm32")]

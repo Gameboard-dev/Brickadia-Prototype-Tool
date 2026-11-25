@@ -140,6 +140,12 @@ fn class_of(b: [i32; 2], c: [i32; 2]) -> usize {
     CLASSES.iter().position(|&limit| most <= limit).unwrap_or(CLASSES.len() - 1)
 }
 
+/// The fewest covering faces whose sorts [`Index::of_boxes`] shares among
+/// the threads: some half a millisecond of sorting, past which starting
+/// the threads pays (see `brickloft_core::par`). A tile of ground, 16,000
+/// bricks, is many times this; one colour of a picture's glass is less.
+const SHARED_FACES: usize = 10_000;
+
 /// The covering faces of one tile's bricks, by side, and the box round all
 /// its bricks: what the bricks of this tile and of the tiles beside it are
 /// tested against.
@@ -175,8 +181,11 @@ impl Index {
                 raw[side].push((plane, [lo[b], hi[b]], [lo[c], hi[c]]));
             }
         }
-        // (the 48 sorts shared among the threads: they are most of the time it takes)
-        let threads = brickloft_core::par::Threads::available();
+        // (the 48 sorts shared among the threads: they are most of the time it takes; done in place where they are few,
+        // since starting the threads costs more than sorting them: a Canvas's picture made see-through is one index
+        // a colour (`seen_bits`), 3,000 colours of a few bricks each, and it was 2.9 s, a thread pool started for each)
+        let faces: usize = raw.iter().map(Vec::len).sum();
+        let threads = if faces < SHARED_FACES { brickloft_core::par::Threads::ONE } else { brickloft_core::par::Threads::available() };
         let mut ways = threads.map(48, 1, |n| {
             let (g, class, turned) = (n / 8, n / 2 % 4, n % 2 == 1);
             let mut faces: Vec<Face> = raw[g].iter().filter(|(_, b, c)| class_of(*b, *c) == class).map(|&(plane, b, c)| if turned { Face { plane, u: c, v: b } } else { Face { plane, u: b, v: c } }).collect();
@@ -553,5 +562,19 @@ mod tests {
         let bits = bits_all(&bricks);
         // the plate above keeps its underside; the studded plate's top is hidden by the plate (a stud is a mark, not raised)
         assert!(bits[1] & 0b010000 != 0 && bits[0] & 0b100000 == 0, "{bits:?}");
+    }
+
+    /// A Canvas's picture made see-through is a layer of many colours of a
+    /// few bricks each, an index a colour: here 14,400 bricks of 3,000
+    /// colours, a picture 120 cells across and 3 deep. Each index's sorts
+    /// were shared among threads started for it, and the layer took 2.9 s
+    /// to work out (the user, 2026-11-25: "Why is it so slow"); sorted in
+    /// place where they are few, 18 ms on the clock.
+    #[test]
+    fn a_layer_of_many_colours_is_worked_out_in_a_frame_or_two() {
+        let boxes: Vec<(Boxed, u64)> = (0..120 * 120).map(|n| (n / 120, n % 120)).map(|(x, z)| (([2 * x, 0, 2 * z], [2 * x + 2, 6, 2 * z + 2], ALL), ((x / 2) * 60 + z / 2) as u64 % 3000)).collect();
+        let (bits, took) = brickloft_core::par::meter::processor_time(|| seen_bits(&boxes));
+        assert_eq!(bits.len(), boxes.len());
+        assert!(took.as_millis() < 250, "{} ms of processor time", took.as_millis());
     }
 }

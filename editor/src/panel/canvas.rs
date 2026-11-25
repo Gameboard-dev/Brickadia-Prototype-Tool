@@ -182,12 +182,14 @@ fn generated(ui: &mut Ui, state: &mut State) {
         if seed_row(ui, &mut seed, help("canvas_prompt_seed")) || seed != picture.seed as u64 {
             picture.seed = seed.min(u32::MAX as u64) as u32;
         }
-        if let Some(job) = &state.generation.job {
-            ui.add(egui::ProgressBar::new(job.share).text(job.stage).show_percentage());
+        // (a picture's job or an Install: one bar, its stage and the time left, and Cancel)
+        if let Some(job) = state.generation.job.as_ref().or(state.generation.install.as_ref()) {
+            ui.add(egui::ProgressBar::new(job.share).text(job.text()));
             if helped(ui, help("canvas_generate"), |ui| ui.button("Cancel")).clicked() {
                 state.cancel_generation();
             }
         } else {
+            let installable = state.generation.link.as_ref().and_then(|l| l.status()).is_some_and(|s| s.installable());
             ui.horizontal(|ui| {
                 if helped(ui, help("canvas_generate"), |ui| ui.button("Generate")).clicked() {
                     state.check_generator();
@@ -195,23 +197,30 @@ fn generated(ui: &mut Ui, state: &mut State) {
                         state.generation.said = Some(why);
                     }
                 }
-                if !matches!(state.generation.link, Some(Link::Ready(_))) && helped(ui, help("canvas_generator_check"), |ui| ui.button("Check again")).clicked() {
+                if installable && helped(ui, help("canvas_generate"), |ui| ui.button("Install…")).clicked() {
+                    state.offer_install();
+                }
+                if !state.generation.link.as_ref().is_some_and(|l| l.usable()) && helped(ui, help("canvas_generator_check"), |ui| ui.button("Check again")).clicked() {
                     state.check_generator();
                     state.generation.tried.clear();
                 }
             });
         }
-        if let Some(link) = state.generation.link.as_ref().filter(|l| !matches!(l, Link::Ready(_))) {
-            // (no link to an install guide: there is no generator to install yet, and the sentence says what to do meanwhile)
-            note_line(ui, link.sentence(), help("canvas_generator_check"));
+        if let Some(link) = state.generation.link.as_ref() {
+            match link.note() {
+                Some(note) => drop(note_line(ui, note, help("canvas_generator_check"))),
+                None if !matches!(link, Link::Unchecked) => drop(ui.label(link.sentence())),
+                None => {}
+            }
         }
+        install_offer(ui, state);
         if let Some(said) = &state.generation.said {
             note_line(ui, said.as_str(), help("canvas_generate"));
         }
         // What the Canvas needs of its generated picture at its size, and
         // what is done: asked of the generator when it is there, said
         // either way.
-        let ready = matches!(state.generation.link, Some(Link::Ready(_)));
+        let ready = state.generation.link.as_ref().and_then(|l| l.status()).is_some_and(|s| s.ready());
         match state.picture_need() {
             Some((face, Need::Extend)) => {
                 let doing = if ready { "The generator is asked to extend it in its own style once the Canvas keeps its size a moment." } else { "Start the generator to extend it in its own style; until then the picture's edge is drawn on outwards." };
@@ -230,5 +239,54 @@ fn generated(ui: &mut Ui, state: &mut State) {
         if !pictured && !running {
             ui.label("No picture yet: the Canvas is blank until one is generated or a file is dropped on it.");
         }
+    }
+}
+
+/// The Install offer: what is downloaded, from where, its size, and the
+/// CUDA runtime ticked where an NVIDIA card has the memory; nothing is
+/// downloaded until Install is pressed in it.
+#[cfg(not(target_arch = "wasm32"))]
+fn install_offer(ui: &mut Ui, state: &mut State) {
+    use crate::generator::{seconds, size, Device};
+    if !state.generation.offer_open {
+        return;
+    }
+    let Some(status) = state.generation.link.as_ref().and_then(|l| l.status()).cloned() else {
+        state.generation.offer_open = false;
+        return;
+    };
+    let mut open = true;
+    let (mut install, mut later) = (false, false);
+    egui::Window::new("Install the picture generator").collapsible(false).resizable(false).open(&mut open).show(ui.ctx(), |ui| {
+        ui.label(format!("The generator draws the Canvas's pictures on this computer with the model ERNIE-Image-Turbo (Apache-2.0), run by stable-diffusion.cpp (MIT). Install downloads them from their pinned releases on GitHub and Hugging Face, checks every file's SHA-256 against the list built into the generator, and keeps them in {}.", crate::generator::folder()));
+        let card = status.gpu.clone().unwrap_or_else(|| "graphics card".into());
+        if let Some(cuda) = status.pack("cuda").filter(|_| status.offer.contains(&"cuda")) {
+            ui.checkbox(&mut state.generation.install_cuda, format!("CUDA runtime for the {card} ({}): pictures about twice as quick as through Vulkan", size(cuda.download)));
+        }
+        let names: Vec<&str> = status.offer.iter().copied().filter(|p| *p != "cuda" || state.generation.install_cuda).collect();
+        ui.label(match (status.device, names.contains(&"cuda")) {
+            (_, true) => format!("Pictures will be drawn on the {card} through CUDA."),
+            (Device::Vulkan, false) => format!("Pictures will be drawn on the {card} through Vulkan."),
+            (Device::Cpu, _) => format!("No graphics card here can hold the model, so pictures will be drawn on the processor: about {} each, at most {} pixels across.", seconds(status.seconds), status.most_side),
+            _ => "Pictures will be drawn on the processor if no graphics card can hold the model.".into(),
+        });
+        let (download, disk) = status.sizes(&names);
+        let free = status.disk_free.map_or_else(String::new, |f| format!("; {} free there", size(f)));
+        ui.label(format!("In all: {} to download, {} on disk{free}.", size(download), size(disk)));
+        if status.disk_free.is_some_and(|f| f < disk) {
+            note_line(ui, format!("The disk has too little free space for the files, so Install would stop part of the way. Free {} on it, then press Install.", size(disk)), help("canvas_generate"));
+        }
+        ui.horizontal(|ui| {
+            install = ui.button("Install").clicked();
+            later = ui.button("Not now").clicked();
+        });
+    });
+    if install {
+        if let Err(why) = state.install_generator() {
+            state.generation.said = Some(why);
+        }
+    }
+    if !open || later {
+        state.generation.offer_open = false;
     }
 }

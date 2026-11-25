@@ -396,7 +396,9 @@ opaque brick's face. Among themselves, a see-through brick's face is hidden
 where bricks of exactly its colour and alpha cover it wholly, by the same
 test (`faces::seen_bits`, worked out for each layer on `shown`'s thread
 when the frame loop makes it, the card keeping the layer it has until
-the bits come), so a block of one glass shows its outer faces only; faces
+the bits come, but for a recolour that moves bricks between the solid
+tiles and the layer, which gives the layer at once with every face, as
+the tiles are), so a block of one glass shows its outer faces only; faces
 between two colours or two alphas stay (the user, 2026-11-21). Special pieces never hide a face: rounds, poles,
 octagons, composed plates and studded pieces. Their own faces can be hidden
 by a covering neighbour, since a stud is a mark on the face and not raised
