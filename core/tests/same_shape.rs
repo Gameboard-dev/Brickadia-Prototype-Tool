@@ -79,13 +79,31 @@ const WERE: [(&str, usize, usize, u64); 21] = [
     ("arch span 240", 166, 27136, 3159173389442004261),
     ("revolve bell", 1778, 35908, 3658290117218525125),
     ("spline band", 97, 2220, 17955497838716974551),
-    ("cube with a texture", 519, 14920, 7946111306454582181),
+    // Taken anew on 2026-11-24 (fixes102): its bricks are bevelled, and the
+    // bevel is now cut into all six faces of a box, not the top alone (the
+    // user: "the 'bevelled' setting only applies to the top face of a
+    // cube"), each brick's slopes and corners its own bricks. Another
+    // shape and more bricks on purpose. It was 519 bricks, 14920 cells,
+    // 7946111306454582181.
+    // Taken anew on 2026-11-24 (fixes108), for fixes104's bricks laid
+    // course by course (`pattern/laid.rs`, the user's pillars with Vertical
+    // Stagger): the cube's bricks are upright with the staggers, so not
+    // wrapped round it (`wrap_box` leaves upright courses), but laid out
+    // anew, and each brick's bevel follows its outline. The same cells,
+    // another bevel; 1931 bricks then, 13801855976516840036. (Seen to be
+    // so with fixes104's own wrapped.rs: not this round's cobblestone.)
+    ("cube with a texture", 1207, 14704, 7704114651683927013),
     ("oak six times", 325266, 10936626, 1452968049520532701),
     // A landscape of blades until 2026-11-22, when the ground became plates
     // under tufts of grass, one style (the user): the blades' microbrick soil
     // is gone, so this is another shape on purpose, taken then.
-    ("landscape tufts", 659, 16705, 4399199039920271980),
-    ("landscape plates", 248, 16141, 16771107444131335773),
+    // Taken anew on 2026-11-24 (terrain95), for terrain88's "no roughness
+    // under the lawn's water" (`calm` in `Ground::after`), which smooths the
+    // pond's bed: with it taken out these are the shapes they were (16705
+    // and 16141 cells). The pond's bed is another shape on purpose; the rest
+    // is as it was.
+    ("landscape tufts", 591, 14105, 3910226537625407884),
+    ("landscape plates", 269, 13663, 14839737536014148544),
     ("maze", 1361, 229620, 5267922475844494373),
     ("pyramid 240", 29, 1793370, 16807877322513774436),
     // Re-pinned when the reach of a sloped piece was lifted from 80 to the

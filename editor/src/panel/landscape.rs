@@ -165,8 +165,10 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
         // (the user, 2026-11-22: a grass intensity one can see, among Randomize's options: each press sets Grass coverage about it, see `land::cover`)
         slider(ui, &mut g.cover, &T.cover);
         slider(ui, &mut g.pond, &T.pond);
-        // (the user, 2026-11-22: hills up to twice as large, each different, the larger with cliffs; see `brickloft_core::grass::land::compose`)
-        slider(ui, &mut g.hills, &T.hills);
+        // (the user, 2026-11-23: a real terrain of hills, ridges and valleys in place of Hill size, as broad as the landscape and as high as this; see `brickloft_core::grass::terrain`)
+        slider(ui, &mut g.relief, &T.relief);
+        // (the user, 2026-11-23: the least and the most of what Randomize varies from plant to plant, a row each with a Min and a Max column; see `brickloft_core::grass::land::Ranges`)
+        ranges(ui, "randomize_ranges", &mut [(&mut g.tree_height, &T.tree_height), (&mut g.trunk, &T.trunk), (&mut g.lean, &T.lean), (&mut g.ivy, &T.ivy), (&mut g.vines, &T.vines)]);
     });
     let (mut pressed, mut clear) = (false, false);
     // (the user, 2026-11-21: a button to take away the plants Randomize set, greyed where there are none)
@@ -289,13 +291,17 @@ fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usiz
         ui.horizontal(|ui| {
             ui.label(format!("Changing touch {} of {}.", i + 1, s.pulls.len()));
             if ui.button("Next").clicked() {
-                *touched = Some((i + 1) % s.pulls.len());
+                // (the terrain Randomize laid is no touch of the brush to change here: see `brickloft_core::spec::TERRAIN`)
+                let n = s.pulls.len();
+                *touched = (1..=n).map(|k| (i + k) % n).find(|k| !brickloft_core::spec::is_terrain(s.pulls[*k].1));
             }
             if ui.button("Done").clicked() {
                 *touched = None;
             }
         });
-    } else if !s.pulls.is_empty() && ui.button("Change a touch already made").clicked() {
-        *touched = Some(s.pulls.len() - 1);
+    } else if let Some(last) = s.pulls.iter().rposition(|(_, by)| !brickloft_core::spec::is_terrain(*by)) {
+        if ui.button("Change a touch already made").clicked() {
+            *touched = Some(last);
+        }
     }
 }

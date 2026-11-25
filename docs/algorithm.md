@@ -793,7 +793,8 @@ cell of form, so $`E = 0.5`$. A cube adds half a cell too much, so
 $`E = 0.5`$. The ramp that matches the cut has $`E = 0`$.
 
 Each brick has its box to itself, because the game refuses bricks whose
-boxes overlap (section 7.6 has the one exception). $`E`$
+boxes overlap (a crease of section 7.6 and a Canvas's cut cells, 7.14, are
+the exceptions: two halves of one box). $`E`$
 is then a sum over boxes, and each box can be judged on its own. That makes
 the simplest case exactly solvable. If every brick is one cell, each cell
 can hold nothing or one shape, the choices in different cells do not affect
@@ -1727,6 +1728,59 @@ stones out afterwards from the finished bricks alone (`pieces` in
 lie side by side. That function remains, and the tests use it to check
 that a path's bricks fall into separate stones.
 
+#### Stones round a box
+
+A region's stones are pushed through the form, so on a **Cube** they
+showed on its top and bottom and, on its sides, as their ends from top to
+bottom (the user, 2026-11-24). A box with room for it is laid instead as
+a core in the ground colour and stones over all six faces, each face's
+stones $`d`$ cells deep, where $`d`$ is a fifth of the **Stone size**
+rounded, and 1 at the least (`stones_box` in
+[core/src/spec/faces.rs](../core/src/spec/faces.rs) and `lay_box_stones`
+in [core/src/pattern/stones.rs](../core/src/pattern/stones.rs)). The box
+needs more than $`2d + 1`$ cells each way, and a hollow one walls thicker
+than $`d`$; a thinner box is a floor, and keeps its stones pushed through.
+
+The points are scattered over the box's surface by throwing darts, as
+over a region, and kept apart by their distance through the air. A point
+is not kept apart from the points of the face opposite its own, which a
+thin box has a few cells away: those are apart already round the edge,
+and kept apart through the box too they thinned out both faces.
+
+Each place on the box belongs to the stone whose point is nearest it
+through the air. On one face those are the stones of its own points and
+of the points on the four faces round it. A point $`b`$ on a face next to
+it stands a height $`h_b`$ off the face's plane, and seen on the plane it
+is at $`b'`$. A place $`p`$ on the face is as far from $`a`$ as from $`b`$
+where
+
+```math
+\lvert p - a' \rvert^2 + h_a^2 = \lvert p - b' \rvert^2 + h_b^2
+```
+
+which is a straight line across the face at right angles to $`a'b'`$,
+
+```math
+\text{far} = \frac{\lvert b' \rvert^2 - \lvert a' \rvert^2 + h_b^2 - h_a^2}{2\,\lvert b' - a' \rvert}
+```
+
+along the direction from $`a'`$ to $`b'`$. With both heights 0 this is the
+line half way between two points of one face, as before. The division is
+a [power diagram](https://en.wikipedia.org/wiki/Power_diagram), and each
+line is kept as a stone's other lines are, so the stones of a face are
+shaped and fitted by the machinery above. A place on an edge is on both
+faces, and as far from each point whichever face it is seen from, so the
+line between two stones crosses the edge at the same place on both: a
+stone that reaches an edge goes on round it as the same stone, with the
+same number.
+
+The faces are laid in the order of a patterned box (top and bottom, then
+the two across x, then the two across y). Each takes its own cells less
+the strips $`d`$ wide along its edges that the faces before it took, and
+its region runs a stone past those cells, so that a stone is not drawn
+in where it runs on over an edge: the cells cut it square there. The
+stones are numbered 1 to 7, and the core, 0, shows in the gaps.
+
 #### Why not wave function collapse
 
 The patterns were asked for under the name of
@@ -2137,34 +2191,80 @@ L = 4s + m, \qquad D = \text{round}(1.5\,s) + m
 At the usual size of 2 a brick is 8 tiles long and 3 deep before its
 mortar.
 
-Course $`r`$ begins at the line $`y_r`$, and brick $`k`$ of that course at
-the joint $`x_{r,k}`$:
+With both staggers unticked the bricks are all alike. Course $`r`$
+begins at the line $`y_r = rD`$, and brick $`k`$ of that course at the
+joint $`x_{r,k} = kL - o_r`$, where $`o_r`$ is how far the course is moved
+along (see the stagger below). A place belongs to the course whose two
+lines it lies between, and in it to the brick whose two joints it lies
+between.
 
-```math
-y_r = rD + \text{round}\big(0.9\,u_2\,(n_r - \tfrac{1}{2})\,(D - m - 1)\big)
-```
+##### Bricks: the two staggers
 
-```math
-x_{r,k} = kL - o_r + \text{round}\big(0.9\,u_1\,(n_{r,k} - \tfrac{1}{2})\,(L - m - 1)\big)
-```
+The user asked for two rules (2026-11-24). **Horizontal Stagger**: no
+brick's top or bottom edge may start and end where the edge of the brick
+over or under it does, so that no two of its corners meet both corners of
+that brick. **Vertical Stagger**: the same for the left and right sides of
+bricks side by side. Two sliders, **Uneven along** and **Uneven across**,
+moved each joint and each line between courses by an amount of its own,
+and kept the rules only by chance: a joint moved one way in one course
+and the other way in the next could land on the same tile, and every brick
+of a course still had the course's top and bottom.
 
-$`u_1`$ and $`u_2`$ are **Uneven along** and **Uneven across** as numbers
-from 0 to 1. $`n_r`$ and $`n_{r,k}`$ are numbers from 0 to 1 that belong
-to the course and to the brick, worked out from the seed. $`o_r`$ is how
-far the course is moved along (see the stagger below). A place belongs to
-the course whose two lines it lies between, and in it to the brick whose
-two joints it lies between.
+So with either stagger ticked the bricks are laid out course by course
+(`Laid` in [core/src/pattern/laid.rs](../core/src/pattern/laid.rs)). A
+course's upright joints come from a search that takes a length at random
+among those that keep the rules, the usual lengths first, and backs up a
+brick when the rest of the course cannot be laid.
 
-With both settings at 0 the lines are evenly spaced and the bricks are all
-alike. As a setting rises, each line moves by an amount of its own.
-$`L - m - 1`$ is what a brick has to spare over one tile of brick, and a
-line moves by less than half of that, so no brick is squeezed to nothing.
-Every line is rounded to a whole tile, so every brick stays a rectangle of
-whole tiles whatever the settings. For example, at size 2 with mortar,
-$`L = 9`$ and $`D = 4`$. A joint has 7 tiles to spare and moves by up to 3
-at $`u_1 = 1`$. A course line has 2 to spare and moves by 1 at most, and
-by nothing while $`u_2`$ is under about 0.56, because the product rounds
-to 0.
+- With Horizontal alone every brick is a course deep, so the courses are
+  level. No brick is a brick under it end to end, and no upright joint
+  stands on one in the course under it; where the bricks are long enough
+  the joints keep two tiles off the joints under them.
+- With Vertical, every upright joint is shared by two courses, the one it
+  is laid in and the next, and the line between them steps a tile up or
+  down there. Two bricks side by side meet at a joint shared with the
+  course under them, where their bottoms differ, or with the course over
+  them, where their tops differ. A brick is a course high, a tile less or
+  a tile more. Each course leaves the next room to keep the rules: two
+  joints the next will share are no further apart than the longest brick,
+  and a brick between two of them is long enough to be split in two.
+
+Bricks are between three fifths and seven fifths of the usual length where
+they can be. The bricks were first laid one at a time on the lowest
+stretch of what was laid, as a skyline packs rectangles; with both
+staggers a stretch that was one brick's top had to be split in two, the
+two could not share a top, and the stretches narrowed until a narrow brick
+was grown, again and again, into a pillar several courses tall. Laid in
+courses, none is. The floor is laid with a margin round it, so a brick the
+edge cuts keeps the rules too. Tests lay every size, with and without
+mortar, on three floors and twelve seeds, and check every pair of bricks
+that touch, and that no brick is taller than its course and a tile.
+
+##### Bricks and cobblestone round a box
+
+A box's four sides are laid as one strip round it (`wrap_box` in
+[core/src/pattern/wrapped.rs](../core/src/pattern/wrapped.rs)), so
+courses and joints run on round each corner at the same heights. With
+level courses each course has a brick at each corner, one block reaching
+round onto both faces, its long side on one face and its end (half a
+brick) on the next, the other way round in the next course, as a wall's
+corners are bonded. With Vertical no joint is laid within two tiles of a
+corner, so the brick there runs a few tiles round it. The courses are
+counted from the top, so the top course is whole, and fitted to the
+box's height so the strip ends level at the bottom too. The top course's
+bricks are half a brick deep, as the top of a wall is, and the top face is
+laid within them with a tile of mortar round it; the bottom the same.
+Cobbles round the sides are a whole number of stones round the box and a
+whole number of rows down it, with no row above the top or below the
+bottom to leave slivers at the edges, and a stone at a corner is one stone
+round it. Each stone is laid as a few rectangles, the largest first, so
+that it is one body with its sloping sides as steps round it: laid row by
+row, as a face's tiles are, it was a stack of outlined slabs a cell tall,
+which read as long flat rectangles. The stones of the top and bottom rows
+run on over the edge half a stone deep, and the top and bottom are laid
+within them, their stones fitted to the face within its tile of mortar in
+the same way. Upright courses, and a box too
+small for a brick at each end of a side, keep their faces laid apart.
 
 ##### Cobblestone: one point to a square
 
@@ -2208,17 +2308,25 @@ has $`h = 0.25 - 0.5 = -0.25`$ and is mortar, and a place one tile past it
 has $`h = 0.5`$ and is brick. With **Mortar between** off, $`m = 0`$ and
 the pieces touch.
 
-Every brick has one of six numbers, odd and even by turns along a course,
-so two bricks side by side differ in shade even with no mortar between
-them. Every cobble has one of seven.
+Every brick has one of six numbers. Bricks all alike take them odd and
+even by turns along a course, so two bricks side by side differ in shade
+even with no mortar between them; bricks laid out by the staggers take
+a number no brick touching them has. A cobble has one of six too. The
+cobbles' points are a grid whose every other row is moved along by half a
+square, so counted in half squares along a row a point's neighbours are
+two away in its own row and one away in the rows above and below. That
+count taken in threes (0, 1, 2) differs between any two neighbours, which
+colours the cobbles in three as a honeycomb is coloured, and the seed
+makes each three one of two numbers. When the numbers were the seed's
+alone, more than half the cobbles touched one of their own number, and
+with no mortar the two read as one long stone.
 
-Each course of bricks is moved along from the one before. **Stagger** sets
-one share $`t`$ of a brick's length for every course, so that
-$`o_r = \text{round}(r\,L\,t)`$: a half is the usual bond, and nothing
-stacks the bricks in columns. **Uneven stagger** moves every course by an
-amount of its own, so the upright joints fall anywhere, as in a wall laid
-without a bond in mind. **Courses upright** swaps the two directions, so
-the courses run up the floor and the stagger is from side to side.
+Bricks all alike have each course moved along from the one before by one
+share $`t`$ of a brick's length, so that $`o_r = \text{round}(r\,L\,t)`$:
+a half is the usual bond, and nothing stacks the bricks in columns. The
+panel keeps it at a half; `stagger` in a save or over MCP sets it.
+**Courses upright** swaps the two directions, so the courses run up the
+floor, and the two staggers are said of the floor as it is seen.
 
 The tiles are then decided from four samples as for every style. A
 brick's sides lie on the grid's lines, so every tile of a wall of bricks
@@ -2233,7 +2341,11 @@ full. At its outline the brick stands a cell short of the wall's face,
 and one cell in from the outline it is whole, so its top slopes down to
 its edge all round. The mortar lies at the foot of the slope, one cell
 below the face. The form must be 2 cells or more deep, and a wall one
-cell deep is laid flat.
+cell deep is laid flat. The bevel is cut into every flat face, as the
+user asked (2026-11-24): the face opposite the top where the form is 3
+cells or more deep (`bevel_back_face`, which lays the top cells again
+there, turned over), the sides of a form, and all six faces of a box (see
+the last part of this section).
 
 The slope is found cell by cell (`lay_tiles`). For each cell of a brick
 in the top layer, the brick is asked at the cell's eight corners whether
@@ -2425,6 +2537,28 @@ and the short flat steps a curve is built of each passed a simpler test,
 which made the rim a patchwork. Which cells are open to the air is asked
 of a grid with one entry for every cell of the form's box. A form whose
 box is over $`2^{26}`$ cells keeps its sides as they are.
+
+A **Cube** is not given that second pass. A box, solid or hollow and
+closed all round, is built again as a core one cell in from every face, in
+the ground colour, and over it a shell one cell deep, each of its six
+faces laid with the pattern over its whole area (`shell_box` in
+[core/src/spec/faces.rs](../core/src/spec/faces.rs)). The top and bottom
+are laid first, and a cell of an edge or a corner is the first face's.
+All six start the pattern at the box's lowest corner, so a course meets
+itself round an edge. What the shell holds depends on the pattern's
+depth: flat, the pattern as it is, mortar and all; with the mortar sunk,
+the bricks or stones alone, so the core shows a cell down in the gaps;
+bevelled, the bricks' bevelled tops alone, with the core at their foot.
+
+The second pass on a box left two faults. Tiles cut along a diagonal run
+through the box as two sloped bricks its whole height. A side cannot be
+laid over a sloped brick, so on cobblestone without mortar, whose stones
+meet in cut tiles, each side showed several thin lines of one colour from
+top to bottom (the user, 2026-11-24). And a closed hollow box was fitted
+as a floor, a frame and a lid, so the pattern was pushed through one pair
+of its walls over the frame alone, and those two faces had a square of
+plain ground in the middle over the hollow. A hollow box whose walls are
+one cell thick has no room for a core, and keeps the second pass.
 
 #### Why not wave function collapse for the tile patterns
 
@@ -3746,25 +3880,82 @@ the foot.
 **Randomize** composes a landscape for a lawn from a seed
 ([core/src/grass/land.rs](../core/src/grass/land.rs)). The ground it
 makes is a list of touches, the touches a hand would make with the
-brush, so it can be changed afterwards one touch at a time. Noise, the
-usual way to make ground at random, was not used: it would need a grid
-of heights kept in the form, and it puts a pond above a cliff above a
-pond only by luck.
+brush, on a terrain, so it can be changed afterwards one touch at a time.
 
-Sizes go by $`u`$, the square root of the patch's area. The touches, in
-order:
+The terrain ([core/src/grass/terrain.rs](../core/src/grass/terrain.rs))
+is the first touch. It says where the landscape's middle was, how broad
+the terrain is (the square root of the area of the dots' box), how high
+it stands and its seed, and the heights are worked out from those
+whenever the ground is made, so no grid of heights is kept in the form.
+A touch and not a setting, it moves with the lawn, grows with **Area
+Size** (which scales a touch's range, its breadth) and is undone as a
+touch is. Until 2026-11-23 the ground was the touches alone: a tilt, a
+ridge of two or three hills and a few mounds, each a raised cosine on
+level ground. On a landscape 1000 by 800 those were bumps a tenth of the
+size wanted on ground that was mostly flat (the user).
+
+At a place $`q`$, measured from the middle in breadths $`b`$:
+
+- gradient noise in five octaves, each twice as fine, half as strong and
+  turned by about 37 degrees (fractional Brownian motion), the largest
+  features about $`b/2`$ across;
+- the place moved first by two more such noises a third as strong
+  (domain warping), so that ridges bend, valleys wind and nothing lines
+  up with the noise's lattice;
+- ridged noise (one less the size of gradient noise, squared, each octave
+  weighted by the one before) mixed in by a slow noise over about two
+  fifths of the landscape, for crests and the valleys between them;
+- the result ranked over the places inside the outline: the lowest
+  eighth is lowland, sloping gently from the lawn's level up to 6% of the
+  terrain's height where the hills begin, and the highest stands at the
+  terrain's height, so every seed has the relief asked for;
+- every hollow half filled and drained by a valley cut through its rim
+  (Lindsay's hybrid of breaching and filling, 2016), so that it holds no
+  water: a hollow in it would be a raised pond, and noise has hundreds.
+  The flood from the outline inwards (priority flood) gives each place
+  the level it would be filled to and its way out; the hollows are raised
+  by half of how far they are under their rim, and from each lowest place
+  the way out is cut down so that it falls all along, its sides brought
+  down half as far. Filled to the rim, as until 2026-11-24, every hollow
+  was a level floor, and a broad one the size of a hill.
+
+The terrain's height is **Terrain height** (100% at the start) times
+$`0.32\,b^{0.85}`$: 26 on the lawn a landscape starts at (216 by 144),
+57 at 500 by 400 and 103 at 1000 by 800. Slower than the breadth, so a
+large landscape's relief is gentler for its size and the bank at its
+edge leaves its hills most of their height. Under the lawn a landscape
+starts at ($`b`$ 176) it is gentler in proportion to the lawn, 26 times
+$`(b/176)^{1.5}`$: about 20 at 180 by 120 and 6 on a lawn 80 by 60, whose
+bank and ponds had no room under hills a sixth of its breadth high. It is worked out on a grid a cell apart up
+to a breadth of 200 and a two-hundredth of the breadth apart past that,
+and read between the grid's places by Catmull-Rom splines. Noise at
+every cell of a landscape 1000 by 800 was 0.3 s of processor time for
+each ground made; on the grid it is 60,000 places. Everything in it is
+whole-number hashing and the four operations of arithmetic, so it is the
+same on any machine.
+
+Sizes go by $`u`$, the square root of the patch's area. The touches on
+the terrain, in order:
 
 | What | How |
 |---|---|
-| A tilt | one push beyond the high edge, 1.2 times the patch's length in range and $`0.05u`$ high (3 to 8) |
-| The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high; a hollow on it by its rim; a hollow $`0.17u`$ in range in the low ground under that rim |
-| A river | a level bed laid last, by touches that flatten with a sharp edge, $`1 + 3.5r`$ in range (no wider than the room about its head) every half that along a winding line from the lower pond over the low edge, $`r`$ being **River width** (1 at 100%): at its head a sill whose soil is at the lawn's water, which keeps the pond apart at its level; then a bed 3.5 under the water; and from half a reach inside the outline, on down a sloped edge's bank until it is under the water, a sill a cell higher, the lip its water drains over (see *A pond open to the edge*) |
-| A ridge | two or three hills on the high side, $`0.14u`$ to $`0.22u`$ in range and 0.3 to 0.5 of that high |
-| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a hill with a hollow in its top and a hollow in the low ground. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the low hollows by $`q`$, and a hill's hollow by $`q`$ up to 1.6, dug deeper by as much as its rim then stands lower on the hill, $`(1 - \cos(\pi f))/2`$ of the hill's height for a hollow $`f`$ of its range across; all are as deep below the lawn as before |
-| Mounds | one for every 6,000 cells, from 1 to 7 |
+| The terrain | as above |
+| Valleys | the terrain brought down to the lawn's level, flattening in full to half their range and easing back over the other half: under the fall's lower pond and each mere, twice the larger of 0.65 of the pond's range and 3 more, and 1.6 times the terrain's height about it (so level just past the water, and no steeper than about one in one easing back); along the river's way, twice the larger of 1.1 river ranges and 2 more, and 1.25 times the terrain's height, at most $`u/5`$; a tarn's shelf, brought to the terrain's height where it is. The larger of the two and not their sum, as until 2026-11-24: then the level ground round each pond reached as far past it as the hills were high, and on a landscape 1000 by 800 the ponds and their plains were most of it |
+| The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high, on the terrain as it is; a hollow on it by its rim; a hollow $`0.17u`$ in range under that rim |
+| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a tarn, a hollow on a shelf high in the hills on the highest fairly level place tried, whose stream runs down the valleys to lower water, and a mere, a hollow in the lowest place tried. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the meres by $`q`$, and a tarn's hollow by $`q`$ up to 1.6. On a landscape larger across than the one a landscape starts at, $`q`$ grows by the square root of how many times larger (the river's width by the whole of it), so that water is a feature of a large landscape and not most of it |
+| A river | a level bed laid last, by touches that flatten with a sharp edge, $`1 + 3.5r`$ in range (no wider than the room about its head) every half that along its way from the lower pond to past the outline, $`r`$ being **River width** (1 at 100%): at its head a sill whose soil is at the lawn's water, which keeps the pond apart at its level; then a bed 3.5 under the water; and from half a reach inside the outline, on down a sloped edge's bank until it is under the water, a sill a cell higher, the lip its water drains over (see *A pond open to the edge*) |
 
-Each hill, pond and mound is set at the place, of twelve tried, that is
-furthest from everything already there. The fall is placed first. Uphill
+The river's way is the cheapest over the terrain from the lower pond's
+rim to off the patch (Dijkstra's, on a grid $`u/150`$ apart and 2 cells
+at the least), a step costing its length and that again for each twelfth
+of the terrain's height the ground there stands, with a little noise so
+that on level ground it winds; kept off the table and out of the pond,
+and smoothed over about its own reach. So it keeps to the lowlands and
+the valleys between the hills, and crosses a saddle only where there is
+no way round. The fall is set where its pool stands lowest on the
+terrain, of eight places across at each of four up the room to spare,
+and the table no lower; each pond at the place, of two dozen tried, that
+is clear of everything there and best for it. Uphill
 is the way the editor's view looks when Randomize is first pressed,
 rounded to 5 degrees, so the table is beyond the fall and its cliff faces
 the camera (the user's request, docs/plan/plants.md §5.3.1). The lawn
@@ -3785,8 +3976,8 @@ Where the edge slopes, the bank would bring the table down near the
 outline and take the upper pond's rim with it. Without allowing for it,
 no try at a patch 80 by 60 had a fall, and most at 180 by 120 had none.
 So the upper pond is kept a bank's width in from the outline: its range
-plus $`(t + a + c) / k`$, with $`t`$ the table's height, $`a`$ the tilt's
-and $`c`$ the bend of the bank. The fall is set no further uphill than
+plus $`(t + c) / k`$, with $`t`$ the table's height and $`c`$ the bend of
+the bank. The fall is set no further uphill than
 leaves that room, and to the side where there is room. Where there is
 none, the table is made lower to fit, though never under $`w + 6`$. At one
 in two a patch needs an outline 36 across for a fall, against 20 with
@@ -3900,7 +4091,14 @@ of their own. Bushes are a third to a half and flowers a sixth
 to a quarter of a middling tree's height. **Trees**, **Bushes**,
 **Flowers** and **Fungi** each set how thickly their group grows: at 100,
 a tree tried for every 1,400 cells, about as many bushes, half as many
-again flowers and two troops under each tree that has any. A lawn saved
+again flowers and two troops under each tree that has any; below, the
+group found as at 100 and the slider's share of it kept, evenly over the
+lawn (`land::thin`), so that 20 is a fifth of 100 (found as many as the
+slider asked, the room ran out at the top of the range and 20 planted half
+of 100). A tree's height is between **Tree height**'s Min and Max by its
+age, the Max held to 0.56 of `u` on a small lawn; its trunk, a palm's lean,
+ivy's growth and vines' length are between their own Min and Max
+(`land::Ranges`). A lawn saved
 with one **Foliage density** gives it to all four. There are never more
 than 80 plants (18 trees, 20 bushes, 28 flowers and 14 fungi at most),
 nor more than 260,000 bricks as reckoned from each kind's usual count,
@@ -6857,14 +7055,64 @@ was stained glass's Pictorial family until 2026-11-23, when the user
 moved it ("It is an image to bricks converter, so it belongs in a
 different place"). A Canvas is laid out as the glass above is
 (`canvas::glazed`): the form is treated as a stained-glass window with a
-frame a microbrick wide and no border, and the colour of each cell of its
-face comes from the picture instead of from a stained-glass design. The
-glass layout already finds every flat face these forms have, keeps the
-form 3 microbricks deep so that the face has a layer in front of it,
-cuts a slanted edge into ramps across those layers (see Ramps, below)
-and joins each colour's cells into the fewest bricks. Laying plain bricks
-some other way would repeat all of that code. With no picture yet the
-face is one off-white colour (`canvas::BLANK`).
+frame and no border, and the colour of each cell of its face comes from
+the picture instead of from a stained-glass design. The glass layout
+already finds every flat face these forms have, keeps the form at least
+3 microbricks deep, cuts an edge on the slant inside one layer of cells
+and joins each colour's cells into the fewest bricks. Laying plain
+bricks some other way would repeat all of that code. With no picture yet
+the face is one off-white colour (`canvas::BLANK`).
+
+**Which faces have a canvas.** Every flat face large enough to show a
+picture has one of its own
+([core/src/canvas/faces.rs](../core/src/canvas/faces.rs)), as the user
+asked on 2026-11-24: "each face gets a canvas, assuming it is beyond the
+minimum length, width, and height". An arch, a circle or a spline has
+two faces, its front and its back. A box has six, and the sides across
+each of its axes have a canvas where their opening, inside a rim 3
+microbricks wide (`faces::SKIN`), is at least 8 microbricks each way
+(`faces::LEAST_FACE`), so a box 14 or more each way has a canvas on
+every side. Below 8 a picture shows as a few blots. The sides across a
+box's shortest length always have one, as the single window through a
+box had before. A face is named by the side it looks out of (front,
+back, left, right, top or bottom), which stays the same as the form is
+resized, so the panel and MCP can list the faces the form has at any
+moment and a face's own picture can wait for the face to come back.
+
+**How deep the picture lies.** The user asked that "the canvas remains
+2-4 microbricks indented into the face with borders at the sides" at any
+depth. Each picture is a pane, one layer of cells, set `faces::INSET`, 2
+cells, in from its face, so the frame stands 2 microbricks proud of it.
+A form too thin for two such panes has one, which then serves both
+faces. `faces::panes` gives the layer of the front pane and of the back
+one, counted from the front, for a depth of `len` cells:
+
+```rust
+pub fn panes(len: i32) -> (i32, i32) {
+    (INSET.min((len - 1) / 2).max(0), (len - 1 - INSET).max(len / 2).min(len - 1).max(0))
+}
+```
+
+Read plainly: each pane is 2 in from its own face where the depth has
+room, and otherwise as near the middle as keeps the front pane before
+the back one. A depth of 3 gives layers (1, 1), one pane at the middle;
+4 gives (1, 2); 5 gives (2, 2), again one; 6 gives (2, 3); and 40 gives
+(2, 37). A single pane is seen from both sides and is named by the face
+it reads the right way round from (`Face::seen`: the front, the right or
+the top), so a thin slab lying on the ground reads right from above. A
+face seen from the back, the left or the bottom has its picture laid
+mirrored (`Face::mirrored`), so it too reads the right way round from
+outside.
+
+**One picture per face.** The Canvas's **One picture per face** setting
+(`Canvas::per_face`) lets each face have a picture of its own: "a mode
+which lets you assign a different canvas image per face" (the user,
+2026-11-24). The pictures are kept on the form as a list of faces and
+pictures (`Spec::face_pictures`), saved as one `face_picture` line each.
+`faces::picture_of` gives the picture a face is drawn from: its own,
+where the setting is on and the face has one, and the form's otherwise.
+A face's picture stays in the list while the face is too small for a
+canvas, so it comes back with the face.
 
 **Transparency.** The Canvas's Transparency, 0 to 10, plays no part in
 building: the bricks are the same at every value (the core test
@@ -6876,20 +7124,6 @@ the same steps of clearness as the glass textures (`glass::alpha_clear`).
 A change of Transparency therefore recolours the bricks already built and
 builds nothing.
 
-**The method.** The picture is a
-bitmap, and the method treats the bitmap as what it already is: a grid of
-small squares of colour. The face is a grid of cells, a cell a
-microbrick, so the conversion lays one grid over the other and gives each
-cell the colour of the part of the picture it covers. Three earlier
-attempts traced outlines through the picture, as the lead lines of a
-stained-glass window are drawn, and their lines stayed jagged and lost
-shapes; the user's direction on 2026-11-23
-was to take the bitmap as the most faithful drawing there is and to merge
-only what is alike. The code is in
-[core/src/canvas/pixels.rs](../core/src/canvas/pixels.rs),
-[core/src/canvas/slants.rs](../core/src/canvas/slants.rs) and
-[core/src/canvas/picture.rs](../core/src/canvas/picture.rs).
-
 **Placing the picture.** The picture covers the face from its middle,
 keeping its proportions, so it fills the face and whatever reaches past
 the face's proportions is cut off at two sides (`picture::place`).
@@ -6897,96 +7131,253 @@ Nothing in the picture is looked for or cut out of it: a photograph of a
 window that shows the wall round it builds the wall too. The generator is
 asked for the subject alone, flat and seen from in front, in the face's
 own shape ([generator.md](generator.md)), and that is where a clean
-picture comes from.
+picture comes from. A picture is kept at most 640 pixels along its
+longer side (`picture::KEPT`), shrunk once when it is read, so a face
+200 across has about three pixels a cell.
 
-**A cell's colour.** Each cell takes the mean of the pixels it covers,
-each pixel weighted by how much of it the cell covers, and the mean is
-taken in linear light, the light the pixel stands for, not of its sRGB
-bytes (`pixels::area_mean`). The difference shows on an edge: a cell
-half black and half white is the grey of half the light, byte 188,
-where the mean of the bytes, 128, is much darker than the two look from
-a few steps away. A picture is kept at most 640 pixels along its longer
-side (`picture::KEPT`), shrunk once when it is read, in linear light
-too, so a face 200 across has about three pixels a cell and one over
-640 across repeats pixels.
+**Two styles.** The Canvas's **Style** chooses how the picture becomes
+bricks (`canvas::Style`). Pixels, the style a Canvas starts in, lays the
+picture in square blocks. Geometrize first redraws the picture as
+flat-colour shapes and then lays the shapes. The user set the order on
+2026-11-24: "Can we ensure that the Geometrize stylization is opt-in,
+that the algorithm type (e.g., circles/trapezoids) can be chosen from a
+dropdown when Geometrize is selected, and that the fallback is just
+trivial pixelation at decreasing resolutions". Each style has its own
+slider ([core/src/canvas/settings.rs](../core/src/canvas/settings.rs)):
+**Block size** for Pixels, in cells, 1 at first, and **Detail** for
+Geometrize, 12 at first. The two once shared one Detail, which had to
+start at a different value for each style and be turned into a block
+size for Pixels; the user chose a slider of its own on 2026-11-24.
 
-**Pieces.** Neighbouring cells whose colours are close are joined into one
-piece of one colour, the mean of its cells (`pixels::regions`). Closeness
-is measured in Oklab, a colour space in which a step of a given size
-looks about as large in every colour, unlike sRGB, where a dark blue and
-a black are near and two greens far apart
-(<https://bottosson.github.io/posts/oklab/>). The **Detail** setting, 0
-to 20, sets how far apart two colours may be and still join:
+**Pixels.** The face is cut into square blocks of $`b`$ cells a side,
+$`b`$ the Block size, 1 to 21. The blocks are centred on the face's box
+(`picture::block_start`). Across a face $`W`$ cells wide, $`n`$ blocks
+cover it, the fewest with $`n b \ge W`$, and the first starts
 
-```rust
-pub fn joined_within(detail: i32) -> f32 {
-    0.01 * (MOST_DETAIL - detail.clamp(0, MOST_DETAIL)) as f32
-}
+```math
+s = \frac{n b - W}{2}
 ```
 
-At 20 nothing joins and every cell keeps its own colour; at the usual 16
-colours under 0.04 apart join, about twice the least difference the eye
-tells apart side by side, which takes in a photograph's grain and a
-generated picture's soft shading. Joins are made in order of closeness,
-the closest pair of neighbouring pieces first (the order Kruskal's
-algorithm joins the points of a graph in), so the result does not depend
-on which corner of the face a scan starts from. A join is kept only while
-every cell of the piece stays within that distance of the piece's mean
-colour. The check uses the lowest and highest value of each of the
-piece's three Oklab numbers, so it never has to visit every cell again.
-A long, smooth change of colour is then cut into several pieces, and no
-cell ends up far from the colour it is shown in. The pieces of one colour are laid as the
-fewest rectangles that cover them exactly, a colour at a time, so a flat
-patch of sky is a few large bricks.
+cells before the face, so that the blocks the face's edges cut are cut
+alike at both sides. Where $`b`$ is odd and $`n b - W`$ is odd, one block
+more makes the difference even; where $`b`$ is even and $`W`$ odd, no
+whole number of cells centres the blocks, and the two edge blocks differ
+by one cell. Counted from the face's lower left corner, as before
+canvas109, a picture that is its own mirror image was laid with a part
+block at one side only (test
+`pixels_blocks_are_centred_so_a_mirrored_picture_lays_a_mirrored_face`).
+Each block
+takes the mean of the pixels it covers, each pixel weighted by how much
+of it the block covers, and the mean is taken in linear light, the light
+the pixel stands for, not of its sRGB bytes (`pixels::area_mean`). The
+difference shows on an edge: a block half black and half white is the
+grey of half the light, byte 188, where the mean of the bytes, 128, is
+much darker than the two look from a few steps away. A block at the
+face's edge, partly outside it, takes the mean of its whole square, so
+that it is the colour it would be on a face that held all of it. Blocks
+of one colour are one tone, and the layout joins each tone's cells into
+the fewest rectangles. Nothing is cut on the slant: a Pixels face is
+cubes and rectangles only (`picture::pixelated`, and the test
+`pixels_are_square_blocks_of_the_block_size_with_no_wedge`).
 
-**Ramps.** Where an edge of the picture runs at a slope, cells along it
-step like a staircase. A run of cells `n` by 1 or 1 by `n` (`n` up to 8)
-is cut corner to corner instead, one colour each side of the cut, as two
-stretched ramps: one in the face's own layer of cells and the other in
-the layer in front of it, so that from either side the two triangles
-meet along the cut (`slants::slants`, laid by `glass::forms::Tinted::cut`). A
-run is cut only where the picture shows the cut. Each cell of the run is
-sampled 5 by 5 on the picture, and a run passes when both sides are each
-one colour (their samples on the whole within 0.035 of it), the two
-colours are at least 0.06 apart, no cell has more than a fifth of its
-samples on the wrong side, the cut is wrong on at most three quarters of
-the samples the cubes are wrong on, and the cut does not cross the
-picture's edge. The last rule stops a row of saw-teeth along a curve,
-where each short cut on its own would pass the other tests. Runs are taken best first, no
-two sharing a cell; a slope no run fits keeps its staircase of cubes.
-On the eight test pictures, 4 to 20 per cent of a face's cells are cut.
+**Geometrize: the fit.** The picture is first redrawn as flat-colour
+shapes by a Rust translation of geometrize-lib, Sam Twidale's library
+after Michael Fogleman's Primitive
+([core/src/canvas/geometrize.rs](../core/src/canvas/geometrize.rs), MIT;
+see [THIRD-PARTY.md](../THIRD-PARTY.md)). The user asked for it with
+geometrize.co.uk as the reference, saying that "stylizing instead of
+simply blurring the bitmap would result in a more interesting cuts of
+larger rectangle/triangle patches". The fit starts from a canvas of the
+picture's mean colour and adds one shape at a time. For each shape,
+each of 8 workers draws 51 random shapes, keeps the one that brings the
+canvas nearest the picture, and changes it at random (moves a corner,
+turns it, resizes it), keeping a change that brings the canvas nearer,
+until 100 changes in a row have failed. This is hill climbing: it finds
+a good shape, not the best one. The best shape of the 8 workers is
+painted in the mean colour of the picture under it, if it brings the
+canvas nearer the picture. Nearness is the root
+mean square difference between the canvas and the picture over every
+pixel. The shapes are opaque, so every place of the redrawn picture is
+exactly one shape's colour. Detail $`d`$ on a face of $`A`$ cells asks
+for
+
+```math
+n = 20 \cdot 1.25^{d} \cdot \frac{\sqrt{A}}{100}
+```
+
+shapes, rounded and held to 8 to 5,000 (`patches::shapes_for`): on a
+face 100 by 100, 20 at Detail 0, 291 at 12, 711 at 16 and 1,730 at 20,
+each step a quarter more. The count goes with the face's width (the
+root of its area A). One count for every face made a face 34 across "a
+busy mosaic" (the user, 2026-11-24); a count in proportion to the area
+left that face about 40 shapes, too few for a detailed picture, so the
+user chose to scale by width. At Detail 12 a face 34 across has about
+100 shapes and one 200 across about 580. The picture is fitted
+at 256 pixels on its longer side (`patches::FIT_LONG`), enough for a
+face 128 across at two pixels a cell, and at the sizes the library's
+random shapes are made for (up to 32 pixels across, moved up to 16 at a
+change). Each worker's random numbers come from its own stream, seeded
+from the seed, the shape's number and the worker's, so the shapes are
+the same on any number of threads (`a_fit_is_the_same_on_any_threads_continued_or_cut_short`).
+The fit is kept with the picture: a lower Detail takes its first shapes,
+which are what a fit of that many would have found, and a higher one
+continues it.
+
+The **Shapes** setting chooses which of the library's six area shapes
+are tried: rectangles along the grid, rotated rectangles, triangles,
+ellipses, rotated ellipses and circles, alone, all six, or rotated
+rectangles with triangles, the default. canvas101 compared them on
+three pictures at Detail 12, by the structural similarity (SSIM, Wang
+and others, 2004; it measures how alike two pictures are in brightness,
+contrast and structure, 1 for the same) of a face 200 across against
+its picture: triangles alone 0.608, rotated rectangles with triangles
+0.601, rotated ellipses 0.589, rotated rectangles 0.572, ellipses
+0.536, circles 0.517 and rectangles along the grid 0.470. The default
+scores next to triangles alone and is the user's "rectangle/triangle
+patches". The library's lines and curves are left out: a line a pixel
+wide is narrower than a cell and has no area to make a patch of.
+
+Thin lines, such as a stained-glass picture's lead, vanished at Detail
+12 and below: a line lowers the difference from the picture less than a
+shape that blocks in an area, so the search covered lines over. The
+default mix therefore also tries thin bars (`geometrize::Shape::Bar`), a
+rotated rectangle placed by its two ends, 1 to 4 pixels wide
+(`BAR_WIDEST`, a cell or two on a face 100 to 200 across), set up and
+changed as the library's shapes are, and kept or not by the same
+search. They are tried from the 100th shape on (`BARS_FROM`): among a
+fit's first shapes a bar is a wasted try, and on five pictures 34 across
+at Detail 8 (about 15 shapes) bars from the first shape lowered the
+likeness on four by 0.003 to 0.014. From the 100th shape they raised it
+on faces 100 and 200 across by about 0.005, and the lead lines and
+stems show as lines (brickloft-notes/canvas109/bars). Nothing is
+traced: a bar is a shape the fit chose because it brings the canvas
+nearer the picture.
+
+Each shape is scored a row at a time (`geometrize::Sums`). An opaque
+shape's colour is the mean of the picture under it, and the difference
+it leaves is a sum of squares about that colour, so both come from the
+running sums of the picture's channels and squares along each row, and
+the difference it replaces from the running sum of the canvas's
+difference along each row, worked out again for the rows a painted
+shape covers. That is two lookups a scanline in place of a step a pixel,
+in whole numbers, so the scores and the shapes are exactly the library's
+(test `opaque_shapes_scored_by_rows_fit_as_scored_by_pixels`).
+
+**Geometrize: patches on the cells.** The redrawn picture is then laid
+on the face's cells by the user's method (2026-11-24): "apply a uniform
+fine-grid to the 'patches' of colours which are various organic shapes,
+and then find the concave/convex corners in fitting right-angled
+triangles and then filling the rest in with rectangles with the colour
+being the same as in that patch, a rectangle never crossing outside its
+own colour patch so it splits when the colour changes"
+([core/src/canvas/patches.rs](../core/src/canvas/patches.rs),
+`patches::lay`). It goes in five steps.
+
+1. A patch is a colour. Each patch is laid in the mean colour, in
+   linear light, of the picture over the pixels where it shows in the
+   redrawn picture (`patches::shown`), not in the colour the library
+   gave its shapes, the mean of the picture's sRGB bytes under the
+   whole of each shape when it was painted. That colour is darker than
+   the picture mixes to from a few steps away wherever light and dark
+   are averaged, as a pane and its lead are, and later shapes cover
+   part of each shape, so what shows of it has another mean. On the
+   eight test pictures at Detail 12, areas 8 cells square mixed in
+   linear light were up to 0.036 darker in Oklab lightness in the
+   shapes' own colours (0.02 is about the least difference seen), and
+   within 0.004 either way in these. Patches shown in one colour are one
+   patch, so no cut is laid between two shapes of one flat colour, which
+   would show as ramps across a flat field.
+2. Each shape is taken as exact geometry, the area its pixels cover, and
+   not as a raster (`patches::Region`): a polygon is the hull of its
+   corner pixels' squares, and an ellipse is an ellipse. An edge that is
+   one pixel off level or upright over two or more pixels is made the
+   single step its pixels show, since as a line it would slant half a
+   pixel across a straight edge of the picture, a slope the fit never
+   chose. Regions are half-open, their low edges in and their high
+   edges out, so a point on the edge two shapes share belongs to the
+   same one of them whichever is painted last.
+3. Each cell is sampled 6 by 6 times (`patches::SAMPLES`) and belongs to
+   the patch that covers most of its samples; of two that cover as many,
+   the one whose colour the fit first painted later.
+4. Each side of each cell is given the patch at its middle. A side whose
+   patch is neither of its two cells' is crossing a sliver, a patch
+   thinner than half a cell there, which a cut would lay as a lone wedge
+   of it in a field of another. Such a side takes whichever of the two
+   cells' patches is the nearer colour to the sliver's, so the sliver's
+   place looks most like it; of two as near, the one whose colour the
+   fit first painted later. The rule does not depend on which cell is below or to
+   the left. Taking the lower or left cell's patch, as an earlier version
+   did, laid a picture and its mirror image as different faces, so a
+   symmetric picture came out lopsided
+   (`a_mirrored_picture_lays_a_mirrored_face`).
+5. The cells are cut on the slant by the rule the Cathedral's lead is
+   laid by (`snap::patches`, see the module notes of
+   [core/src/snap.rs](../core/src/snap.rs)). A cell whose lower and left
+   sides are one patch's and whose upper and right sides are another's
+   (or the same turned) is cut on its diagonal, a wedge of each colour.
+   Where one patch's edge runs along a row or a column at one slope, the
+   cells of the run are one stretched ramp of each patch, the two halves
+   of the run's box, instead of a staircase of wedges. A cut is made
+   only where the cell's own patch is one of its two. A cell where the
+   edge comes in level at one end of the diagonal and leaves upright at
+   the other is not cut: it is a patch's square corner, the corner of a
+   rectangle along the grid, and cut it was a single bevelled wedge. It
+   is left whole, of the patch on the far side of the corner where its
+   two edges, already moved to the lattice in the cells beside it, meet
+   (`Sides::square`, test `a_rectangle_along_the_axes_keeps_square_corners`).
+   An edge that crosses both lines at an end, or one line at both ends
+   (a step of a gentle or a steep slope), is cut as before; the
+   Cathedral's lead is laid by `Snapped::of` and does not use this. The
+   rest of each
+   patch is joined into rectangles of its own colour, a colour at a
+   time, so no rectangle crosses into another patch
+   (`no_rectangle_crosses_a_patch`), and a sloped brick lies only where
+   two patches meet (`triangles_lie_only_on_patch_boundaries`).
+
+A sample that falls off the redrawn picture, as at the edge of a face
+whose proportions differ from the picture's, takes the nearest sample on
+it, so the picture's edge is drawn outwards; the shapes' outlines run on
+past the picture where its pixels stop, and laid as they are they cut
+the face's border row on the slant. Both halves of every cut are in the
+pane's one layer, so the face is flush: an earlier version laid the
+second ramp in the layer in front, and the user saw "single ramps,
+often in a line, with gaps" (2026-11-24).
 
 **A face smaller than its picture needs.** A picture with fine lines
 needs more cells than a bold one to keep its shapes. The likeness of a
 face's cells to the picture is measured by structural similarity (SSIM,
-Wang and others, 2004), the mean over every 8 by 8 window of how alike
-two pictures are in mean, contrast and structure, which falls when edges
-step and small shapes vanish (`picture::likeness`). The least size
-across whose likeness reaches 0.45 (`picture::FAITHFUL`, chosen by
-looking at the eight test pictures at a range of sizes) is found by a
-binary search: the range between 20 microbricks and the size at which a
-cell is one pixel of the picture is halved again and again, keeping the
-half where the likeness crosses 0.45 (`picture::least_across`). A smaller face is built all the same, at
-its own coarser resolution, with the same method; the panel and MCP then
-say from what size it keeps all its shapes and which Radius gives that
-(`canvas::picture_notice`). The size is kept for each picture and
+above), the mean over every 8 by 8 window of how alike two pictures are
+in mean, contrast and structure, which falls when edges step and small
+shapes vanish (`picture::likeness`). The least size across whose
+likeness reaches 0.45 (`picture::FAITHFUL`, chosen by looking at the
+eight test pictures at a range of sizes) is found by a binary search:
+the range between 20 microbricks and the size at which a cell is one
+pixel of the picture is halved again and again, keeping the half where
+the likeness crosses 0.45 (`picture::least_across`). A smaller face is
+built all the same, at its own coarser resolution; the panel and MCP
+then say from what size it keeps all its shapes and which Radius gives
+that (`canvas::picture_notice`). The size is kept for each picture and
 proportion, so moving Detail never measures it again, and it is found on
 a thread of its own, so it never holds up a build.
 
-**Speed.** The ramp search was nine tenths of a build: every run length,
-both ways, at every cell, 25 samples a cell. Three changes made it fast.
-The search is shared over the processor's cores, each taking the rows
-where runs start; which side of the cut each sample lies on is worked
-out once for each run length and corner, rather than at every place; and
-a run stops growing at the first cell with no edge in it. The runs found are put in one order before any is chosen, so
-the bricks are the same on any number of threads; `picture_sheet --bricks`
-fingerprints every brick of 64 faces and showed none changed. The
-binary search for the least size measures the sizes of its next three
-steps at once, on separate cores, and then takes them in turn, as one
-step at a time would. A
-face 100 across now builds in about 0.06 to 0.2 s and one 200 across
-in 0.2 to 0.7 s on a 16-thread desktop, against 0.4 to 2.7 s and 1 to
-3.6 s before (brickloft-notes/pixel84).
+**Speed.** A Pixels face reads each block's part of the picture once.
+On `single-rose-large.png` on a 16-thread desktop (brickloft-notes/canvas106,
+the machine otherwise idle), a window 100 across with its Pixels face is
+built in 0.06 to 0.11 s and one 200 across in 0.25 to 0.31 s, at any
+Block size; most of that is the layout joining the bricks. A Geometrize
+face spends most of its time in the fit. Each shape takes 8 hill climbs
+of up to a few hundred tries each, every try scored a row at a time
+(above), so the time grows with the number of shapes. The 8 climbs of a
+step run at once on separate cores. On the same picture and machine,
+idle (brickloft-notes/canvas109/timing), a fresh fit of 291 shapes took
+1.1 to 1.4 s scored a pixel at a time and takes 0.2 s; a window 100
+across at Detail 12 (210 shapes for its round face) is built in 0.2 to
+0.3 s, where it took 1.5 s with 291, and one 200 across (877 shapes) in
+0.8 to 1.0 s. canvas106's 2.3 s at 100 across was measured with the
+machine loaded; idle, that build took 1.5 s, canvas101's figure. The fit
+is made once for a picture and kept with it, so a lower Detail afterwards
+is its first shapes again and costs only the laying, and the size check
+and a change of Transparency never fit again.
 
 #### What it costs
 

@@ -288,7 +288,7 @@ The settings Claude can give:
 | `radius`, `rise`, `thick`, `depth` | Sizes in microbricks |
 | `fill`, `tube`, `closed` | Solid or shell, round tube or flat band, closed loop |
 | `stretch`, `cut`, `plane`, `weights` | Stretch per axis, the part of a sphere to keep, the axis a circle faces, a Bézier curve's pull at each point or a conic arch's weight |
-| `radius` and `stretch` of a `cube` | `radius` is half the cube's side, and `stretch` scales it along x, y and z. A floor 40 by 30 and 2 deep is `radius` 20 with `stretch` `[1, 0.75, 0.05]`. Each length is rounded to a whole microbrick. With `fill` false the cube is hollow, with walls `thick` on every side. `depth`, `tube` and `plane` do nothing to a cube. |
+| `radius` and `stretch` of a `cube` | `radius` is half the cube's side, and `stretch` scales it along x, y and z. A floor 40 by 30 and 2 deep is `radius` 20 with `stretch` `[1, 0.75, 0.05]`. Each length is rounded to a whole microbrick. A stretch below a twentieth (0.05) is taken as 0.05, so a side is at least a tenth of `radius`: for a slab thinner than that, make `radius` half the thinnest side and stretch the others up (81 by 3 by 81 is `radius` 1.5 with `stretch` `[27, 1, 27]`; `radius` 40.5 with `stretch` `[1, 0.037, 1]` is built 4 deep). With `fill` false the cube is hollow, with walls `thick` on every side. `depth`, `tube` and `plane` do nothing to a cube. |
 | `mirror`, `flip`, `turned` | Mirroring per axis, flipping per axis, quarter turns |
 | `pulls`, `pull_reach` | A landscape only: the touches of its brush, and the range of a touch saved without one. Any other form given `pulls` is refused. |
 | `tree` | `[kind, seed, fullness, count, bend, extras]` says which plant a `tree` form is (a tree, a bush or a flower); only the kind is needed (see below) |
@@ -299,7 +299,7 @@ The settings Claude can give:
 | `vine` | what a `vine` climbs: `wall` or `post` |
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine, span, bevel]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
-| `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `sunk` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
+| `mosaic` | `[style, size, bevel, border, seed]`, with as many as wanted of `mortar, stagger, upright, uneven_along, uneven_across, sunk, horizontal_stagger, vertical_stagger` after it, lays a form as a pattern of tiles; `none` for no pattern (see below) |
 | `glass` | `[width, height, post, rail, corners, frame, floor, kind, subject, piece, lead, colours, border, seed]` glazes a sphere, an arch, a cube, a circle or a spline lying flat with panes of the game's glass in a frame, plain or stained; `none` for none (see below) |
 | `pillar` | `[order, square, fluted, base, composite, pedestal, entablature, shafts, count, spacing]` says which pillar a `pillar` form is; only the order is needed (see below) |
 | `legs` | `[ground, impost, plinth, column]` stands an arch on pillars to the ground; `none` (the usual) for none (see below) |
@@ -462,7 +462,12 @@ the same lawn give the same landscape.
 | `tips` | 0 to 12 (0 if not given, 3 for a lawn the editor starts): how many hanging points a floating island's underside has, 0 for one to three by the seed. |
 | `area` | 25 to 400 (100 if not given): the whole landscape's size, as a percentage of the size it was laid out at: a change moves its points and its pulls out from their middle (or in) by as much and scales each pull's range with them, keeping its shape and leaving heights alone. add_form takes the points given as 100. |
 | `fall` | 4 to 125 (25 if not given): how far a waterfall off a floating island's edge falls past the island's lowest rock before it is spray, in cells. |
-| `hills` | 50 to 200 (100 if not given): how large the hills randomize_lawn raises are, as a percentage: height, width and length together, each varying about it; over 100 some are tables with cliffs and the fall's table is higher. |
+| `relief` | 0 to 400 (100 if not given): how high randomize_lawn's terrain of hills, ridges and valleys stands, as a percentage of a height that grows with the landscape's size (100 is about 26 cells on 216 by 144 and 103 on 1000 by 800; its largest hills are about half the landscape across); 0 is level ground. |
+| `tree_height_min`, `tree_height_max` | 20 to 250 each (34 and 130 if not given): the least and the most tall randomize_lawn's trees are, in cells, whatever their kind (a player is 25 tall): each tree is between them by its age, a small landscape's stopping short of the most, in scale with it, and a kapok in the top third. The least is no more than the most: two given the other way round are taken as the range between them. |
+| `trunk_min`, `trunk_max` | 70 to 150 each (70 and 150 if not given): the least and the most of randomize_lawn's trees' trunk widths, as a percentage of what is usual for the kind and height (each plant's `girth`): young trees near the least, old ones near the most. |
+| `lean_min`, `lean_max` | 0 to 100 each (40 and 100 if not given): the least and the most randomize_lawn's palms lean, as their `bend`: 0 upright, 100 a coconut palm leaning some 40 degrees from its foot to its crown; those on a slope or by water lean the more within it. |
+| `ivy_min`, `ivy_max` | 0 to 100 each (10 and 100 if not given): the least and the most the ivy randomize_lawn grows on its trees has grown, as each plant's ivy growth (`growth`): young trees near the least, old ones near the most. |
+| `vines_min`, `vines_max` | 0 to 100 each (30 and 85 if not given): the least and the most long the vines randomize_lawn grows on its kapoks are, as each plant's vine length (`growth`): young trees near the least, old ones near the most. |
 <!-- end of rows -->
 
 The kind `flower` is a single flower head with no plant under it, and
@@ -616,7 +621,7 @@ A bookcase has no discrepancy and answers at once. `thick`, `depth`,
 `fill`, `tube`, `rise`, `mirror`, `pulls`, `mosaic` and `stones`
 do nothing to it, and it is joined to other forms by cutting alone.
 
-`mosaic` takes five values, and for bricks and cobblestone six more may
+`mosaic` takes five values, and for bricks and cobblestone eight more may
 follow. A form has `mosaic` or `stones`, and if both are given the stones
 are laid.
 
@@ -625,34 +630,40 @@ are laid.
 |---|---|
 | `style` | `medallions` if not given: `medallions` (ringed figures repeated over the floor), `rug` (a Persian carpet: nested borders, a lobed medallion with pendants, corner pieces, scrolling stems with flowers; it wants a rectangle 100 or more across to show its detail), both mirror-symmetric and set out from the middle of the floor; `planks` (a floor of boards); `bricks` (courses of bricks, every one a rectangle); or `cobblestone` (stones of any shape fitted together). |
 | `size` | 1 to 8 (2 if not given): how large the boards, bricks or cobbles are (2 is usual). |
-| `bevel` | 1 or 0 (0 if not given): 1 to slope the top microbrick of every brick down to its edge, or to groove planks of size 3 or more (each row of boards one microbrick proud of the next), in a form 2 or more deep, and 0 for flat, which it is for every other style. |
+| `bevel` | 1 or 0 (0 if not given): 1 to slope the outer microbrick of every brick down to its edge on every flat face of the form (a box's six, a slab's top and bottom where it is 3 or more deep), or to groove planks of size 3 or more (each row of boards one microbrick proud of the next), in a form 2 or more deep, and 0 for flat, which it is for every other style. |
 | `border` | 0 to 6 (0 if not given): how many microbricks of plain border. |
 | `seed` | 0 if not given, 1 for a mosaic the editor starts: any whole number, each a different pattern. |
 | `mortar` | 1 or 0 (1 if not given): for bricks and cobblestone, 1 for a microbrick of mortar between pieces and 0 for none. |
-| `stagger` | -1 to 100 (-1 if not given): for bricks, how far each course is moved along from the one before, in hundredths of a brick (50 is the usual bond, 0 stacks them, -1 moves each course by its own amount). |
+| `stagger` | 0 to 100 (50 if not given): for bricks of one length (both staggers below set to 0), how far each course is moved along from the one before, in hundredths of a brick (50 is the usual bond, 0 stacks them). |
 | `upright` | 1 or 0 (0 if not given): for bricks, 1 for courses running up the floor and 0 for across. |
-| `uneven_along`, `uneven_across` | 0 to 100 each (0 and 0 if not given): for bricks and cobblestone, how unlike one another the pieces are along the courses and across them; give cobblestone about 60 and 60, since cobbles all alike are a grid of squares. |
+| `uneven_along`, `uneven_across` | 0 to 100 each (0 and 0 if not given): for cobblestone, how unlike one another the cobbles are along the rows and across them; give it about 60 and 60, since cobbles all alike are a grid of squares. |
 | `sunk` | 1 or 0 (0 if not given): 1 to lay the mortar of cobblestone or bricks one microbrick below them (on bricks in place of a bevel), in a form 2 or more deep, and 0 for flat. |
+| `horizontal_stagger` | 1 or 0 (1 if not given): for bricks, 1 for bricks of many lengths whose upright joints never line up from one course to the next, and 0 for bricks of one length laid by `stagger`. |
+| `vertical_stagger` | 1 or 0 (0 if not given): for bricks, 1 for bricks of several heights whose sides never start and end where those of the brick beside them do, so that no line between courses runs on, and 0 for level courses. |
 <!-- end of rows -->
 
 Cobblestone wants about 60
 for both `uneven` values, because cobbles all alike are a grid of squares.
 
 A tile pattern colours a form and does not reshape it. It is laid through
-a flat form, on the flat part of a form that is not flat all over, and on
-the four sides of a box 6 microbricks or more through its shortest
-length.
+a flat form, on the flat part of a form that is not flat all over, on all
+six faces of a cube (solid, or hollow and closed all round) over a core,
+and on the sides of another form 6 microbricks or more through. Bricks
+are laid on flat faces only: on a sphere, a pyramid, a revolve, an
+imported form or a round tube they are taken off, `mosaic` is set to
+`none`, and `get_workspace` gives the reason as `texture_set_because`.
 
-For example, this call lays a floor of bevelled bricks in a half-brick
-bond, 80 microbricks by 60 and 4 deep. The cube's `radius` is half its
-longest side and `stretch` scales the other two, and the bevel needs a
-depth of 2 or more.
+For example, this call lays a floor of bevelled bricks all of one length
+in a half-brick bond, 80 microbricks by 60 and 4 deep. The cube's
+`radius` is half its longest side and `stretch` scales the other two, and
+the bevel needs a depth of 2 or more. The last two values turn both
+staggers off.
 
 ```json
 {
   "name": "add_form",
   "arguments": {
-    "settings": { "form": "cube", "radius": 40, "stretch": [1, 0.75, 0.05], "mosaic": ["bricks", 2, 1, 0, 3, 1, 50, 0, 0, 0] }
+    "settings": { "form": "cube", "radius": 40, "stretch": [1, 0.75, 0.05], "mosaic": ["bricks", 2, 1, 0, 3, 1, 50, 0, 0, 0, 0, 0, 0] }
   }
 }
 ```
@@ -875,14 +886,20 @@ and purlins 2:
 ```
 
 `canvas` lays a picture on a form's flat faces in bricks, a cell a
-microbrick, each cell the mean colour of the picture it covers (see
-[features.md](features.md#canvas)): a cube's largest face through its
-shortest length, or each face of a box thick enough to be hollow; a
-filled arch; a circle; or a spline's filled outline lying flat in one
+microbrick (see [features.md](features.md#canvas)): each face of a box
+whose opening inside its frame is at least 8 microbricks each way, and
+always the faces across its shortest length; the two faces of a filled
+arch, of a circle, or of a spline's filled outline lying flat in one
 plane. Any other form, a sphere among them, takes no notice of it.
-`none`, the default, lays no picture. The picture is laid in a frame a
-microbrick wide, through the form's depth held to 3 microbricks, and a
-Canvas takes the place of `glass`, `mosaic`, `stones` and `hedge`. A ring (a circle
+`none`, the default, lays no picture. Each face's picture lies 2
+microbricks in from the face inside a frame, through the form's depth
+held to 3 microbricks, and a Canvas takes the place of `glass`, `mosaic`,
+`stones` and `hedge`. Its `style` is `pixels`, square blocks each the
+picture's mean colour over it, or `geometrize`, the picture redrawn as
+flat-colour shapes (of the kinds `shapes` names) and laid as patches cut
+on the slant; `block` sets the size of Pixels' blocks in microbricks,
+and `detail` the number of Geometrize's shapes for the face's size. A
+ring (a circle
 not filled) has its `fill` set to true; an unfilled arch or spline, a
 round tube or a hedge has its `canvas` set to `none`, the picture kept
 with the form; the workspace says which, and what to set, as
@@ -891,15 +908,26 @@ with the form; the workspace says which, and what to set, as
 <!-- rows of canvas -->
 | Value | Meaning |
 |---|---|
-| `detail` | 0 to 20 (16 if not given): how finely the picture's colours are kept: at 20 every cell keeps its own colour (the mean of the picture it covers), and each step down joins neighbouring cells whose colours are a hundredth further apart (in Oklab, a measure of how different two colours look) into one piece of their mean colour, up to 0.2 apart at 0. |
+| `detail` | 0 to 20 (12 if not given): read for `geometrize` only: how many flat-colour shapes the picture is fitted with, for the face's size: 20 * 1.25^detail shapes for each 100 microbricks of the face's width (the root of its area; about 290 at 12 on a face 100 across, about 100 at 34 across), at least 8 and at most 5000. |
 | `transparency` | 0 to 10 (0 if not given): how see-through the picture is: 0 opaque (plain bricks in the picture's colours), 1 to 10 the game's glass from barely see-through to wholly clear; the frame stays opaque, and changing Transparency builds nothing. |
+| `per_face` | 1 or 0 (0 if not given): whether each flat face has its own picture (see get_workspace's canvas_picture faces, and open_canvas_image's and generate_canvas_picture's face); a face given none shows the form's picture. |
+| `style` | `pixels` if not given: `pixels`, square blocks each the picture's mean colour over it (block sets their size), or `geometrize`, the picture fitted with flat-colour shapes (see shapes) laid as patches cut on the slant. |
+| `shapes` | `rotated_rectangles_triangles` if not given: read for `geometrize` only: the shapes the picture is fitted with, `rotated_rectangles_triangles` (with thin bars for its lines from the 100th shape on), `triangles`, `rectangles`, `rotated_rectangles`, `ellipses`, `rotated_ellipses`, `circles` or `all` (the library's six). |
+| `block` | 1 to 21 (1 if not given): read for `pixels` only: how wide each square block of one colour is, in microbricks (1, every microbrick its own colour, to 21); the blocks are centred on the face. |
 <!-- end of rows -->
 
 The picture is given by `generate_canvas_picture`, from a prompt, or by
 `open_canvas_image`, from a PNG or JPG file, and is saved with the form.
-With none yet the face is one off-white colour. For the form being
-edited, `canvas_picture` in `get_workspace` tells its `detail` and
-`transparency`, its `prompt` and `seed`, its `picture` (its pixels, the
+With none yet the face is one off-white colour. With `per_face` set to
+1, each face can be given a picture of its own: both tools take a `face`
+(`front`, `back`, `left`, `right`, `top` or `bottom`), and a face given
+none shows the form's picture. For the form being
+edited, `canvas_picture` in `get_workspace` tells its `style`, `shapes`,
+`detail`, `block`, `transparency` and `per_face`; its `faces`, each face that has
+a canvas now with its `size`, whose picture it `shows` (`its own` or
+`the form's`) and its own `picture`; the `picked_face` a picture goes
+to; `kept_for_faces_gone`, the faces whose own pictures are kept while
+the form is too small for them; its `prompt` and `seed`, its `picture` (its pixels, the
 face it was made for, and for a generated one the prompt and seed it was
 made from), what a generated picture `needs` at the face's size
 (`nothing`, `extend` or `simpler`), `keeps_all_shapes_from`, the size
@@ -914,16 +942,22 @@ on screen and in the file written for the game; changing it builds
 nothing.
 
 For example, this call adds a circle of radius 40 standing upright,
-facing Y, as a Canvas half see-through:
+facing Y, as a Canvas half see-through, in Pixels with every microbrick
+its own colour (`block` not given, so 1):
 
 ```json
 {
   "name": "add_form",
   "arguments": {
-    "settings": { "form": "circle", "points": [[0.5, 0.5, 40.5]], "radius": 40, "depth": 3, "fill": true, "plane": 1, "canvas": [16, 5] }
+    "settings": { "form": "circle", "points": [[0.5, 0.5, 40.5]], "radius": 40, "depth": 3, "fill": true, "plane": 1, "canvas": [12, 5] }
   }
 }
 ```
+
+The same circle in Geometrize at Detail 12, opaque, with both faces
+given one picture, is `"canvas": "12,0,0,geometrize,rotated_rectangles_triangles"`,
+and in Pixels in blocks 4 microbricks wide `"canvas": "12,0,0,pixels,rotated_rectangles_triangles,4"`
+(the values in the order of the rows above).
 
 A pattern shows its colours only in the mode `pattern`. A form added with
 a pattern and no `colour` comes in that pattern's own colours, as it does

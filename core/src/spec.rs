@@ -32,7 +32,8 @@ pub use legs::{no_columns, refused as legs_refused, takes_columns, tube_parts, L
 /// `pillar::settle` and `legs::settle`), or a stained
 /// form's picture where none can be drawn, or a spline's glass where it
 /// cannot be glazed (`glass::settle`), or a Canvas where its form has no
-/// flat face (`canvas::settle`); `None` where nothing changed.
+/// flat face (`canvas::settle`), or bricks on a curved form
+/// (`pattern::settle`); `None` where nothing changed.
 /// What the editor and MCP call before a form is built, so that a setting
 /// never shows an order its bricks are not.
 pub fn settle_orders(spec: &mut Spec) -> Option<String> {
@@ -47,6 +48,8 @@ pub fn settle_orders(spec: &mut Spec) -> Option<String> {
     .or_else(|| crate::glass::settle(spec))
     // (a Canvas on a ring, a band, a round tube or a hedge: see `canvas::settle`)
     .or_else(|| crate::canvas::settle(spec))
+    // (bricks on a curved form: see `pattern::settle`)
+    .or_else(|| crate::pattern::settle(spec))
 }
 
 // Why a form could not be built, as an enum that automatic brick size can
@@ -195,6 +198,11 @@ pub struct Spec {
     /// it (see [`crate::canvas::picture`]). Kept when the Canvas is taken
     /// off, so that choosing it again brings the picture back.
     pub picture: crate::canvas::picture::Picture,
+    /// Each face's own picture, where the Canvas has one a face
+    /// (`Canvas::per_face`, see [`crate::canvas::faces`]): kept, with the
+    /// face's name, while the face is too small to carry it, so that it
+    /// comes back with the face, and saved with the form.
+    pub face_pictures: Vec<(crate::canvas::faces::Face, crate::canvas::picture::Picture)>,
     /// Whether the form is joined to the other forms on its grid, and how
     /// far the fillet where they meet reaches along each of them, in cells:
     /// `Some(0.0)` is a plain union with a sharp crease, `None` a form that
@@ -292,6 +300,7 @@ impl Default for Spec {
             glass: None,
             canvas: None,
             picture: Default::default(),
+            face_pictures: Vec::new(),
             blend: None,
             carve: false,
             hedge: false,
@@ -806,7 +815,8 @@ fn coarse(spec: &Spec, grain: i32) -> Spec {
     coarse.thick /= g;
     coarse.rise = coarse.rise.map(|r| r / g);
     coarse.cut = coarse.cut.map(|(lo, hi)| (lo / g, hi / g));
-    coarse.pulls = spec.pulls.iter().map(|(at, by)| (*at / g, *by / g)).collect();
+    // (a touch's range and amount are lengths, and its middle number what it does: a flatten, a sharp edge, tufts or a terrain and its seed, see `FLATTENS`)
+    coarse.pulls = spec.pulls.iter().map(|(at, by)| (*at / g, DVec3::new(by.x / g, by.y, by.z / g))).collect();
     coarse.pull_reach /= g;
     coarse.stones = spec.stones.map(|s| crate::pattern::Stones { size: s.size / g, gap: s.gap / g, ..s });
     coarse.legs = spec.legs.map(|l| Legs { ground: l.ground / g, plinth: (l.plinth as f64 / g).round() as i32, ..l });

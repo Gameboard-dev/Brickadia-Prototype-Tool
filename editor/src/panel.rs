@@ -170,6 +170,42 @@ pub(crate) fn pair(ui: &mut Ui, value: &mut [i32; 2], field: &brickloft_core::se
     changed
 }
 
+/// Settings of a table that are ranges (`brickloft_core::settings::Kind::Range`),
+/// as a grid: a header row with the columns Min and Max, then a row for
+/// each, its label (with its help on hover) and a number to drag or type in
+/// each column (the user, 2026-11-23: "each min/max pair is in its own
+/// 'row' with min and max being one column cell each and column headers
+/// 'min' and 'max'"). A Min dragged over its Max takes the Max with it,
+/// and a Max under its Min the Min, so that the least is never over the
+/// most. Returns whether any changed. `id` tells this grid from any other.
+pub(crate) fn ranges(ui: &mut Ui, id: &str, rows: &mut [(&mut [i32; 2], &brickloft_core::settings::Field)]) -> bool {
+    let mut changed = false;
+    egui::Grid::new(id).num_columns(3).striped(true).spacing([12.0, 4.0]).show(ui, |ui| {
+        ui.label("");
+        ui.strong("Min");
+        ui.strong("Max");
+        ui.end_row();
+        for (value, field) in rows.iter_mut() {
+            let label = ui.label(field.label);
+            explain_line(ui, &label, field.help);
+            let range = field.low as i32..=field.high as i32;
+            let mut least = ui.add(egui::DragValue::new(&mut value[0]).range(range.clone()).suffix(field.unit)).on_hover_text(field.help);
+            let mut most = ui.add(egui::DragValue::new(&mut value[1]).range(range).suffix(field.unit)).on_hover_text(field.help);
+            // (the other held to the one moved)
+            if least.changed() && value[0] > value[1] {
+                value[1] = value[0];
+                most.mark_changed();
+            } else if most.changed() && value[1] < value[0] {
+                value[0] = value[1];
+                least.mark_changed();
+            }
+            changed |= least.changed() || most.changed();
+            ui.end_row();
+        }
+    });
+    changed
+}
+
 /// A yes-or-no setting of a settings table as a tick, its label and help from its field.
 pub(crate) fn tick(ui: &mut Ui, value: &mut bool, field: &brickloft_core::settings::Field) -> egui::Response {
     helped(ui, field.help, |ui| ui.checkbox(value, field.label))

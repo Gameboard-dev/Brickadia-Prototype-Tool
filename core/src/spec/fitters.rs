@@ -286,6 +286,10 @@ pub(super) fn turned(spec: &Spec, solid: &Solid, short_sides: bool, threads: Thr
 /// since depth only pushes the outline through the grid and making the form
 /// deeper must not change how its outline is fitted.
 pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -> Built {
+    // (a box with stepping stones: stones round all six faces over a core, not pushed through it; see `stones_box`)
+    if let Some((bricks, shades, solid, error)) = stones_box(spec, threads) {
+        return Built { seams: Vec::new(), bricks, solid, error, path, grain: 1, unmeasured: false, shades, tints: None, colours: Vec::new() };
+    }
     match solid {
         // nothing to fit, and nothing to measure: the furniture is these bricks
         Solid::Furniture(model) => Built { seams: Vec::new(), bricks: model.bricks.clone(), solid: model.volume, error: model.error, path, grain: 1, unmeasured: false, shades: model.shades.clone(), tints: None, colours: Vec::new() },
@@ -413,6 +417,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
                 (None, Some(mosaic)) => {
                     let fit = crate::pattern::lay_mosaic(&|p| region.eval(p), mosaic, *axis, *min, *max, *w0, *depth, &opts, &mut bricks, &mut shades);
                     sink_back_face(mosaic, *axis, *w0, *depth, 0, &mut bricks, &mut shades);
+                    bevel_back_face(mosaic, *axis, *w0, *depth, 0, &mut bricks, &mut shades);
                     fit
                 }
                 (None, None) => fit_layer(spec, region, *axis, *min, *max, *w0, *depth, threads, &mut bricks),

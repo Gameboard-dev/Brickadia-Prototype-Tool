@@ -88,7 +88,9 @@ pub(super) fn compose(mut spec: Spec, mut full: Spec, (paint, place): (Paint, [i
     let built = brickloft_core::spec::try_build(&built_of, measured, brickloft_core::par::Threads::available()).map(|built| {
         let bounds = bounds_of(&built);
         // (coloured and sorted into tiles on the window's thread, its 1.4 million bricks were some 80 ms of the frame the landscape came in, finish42)
-        let part = Part::drawn_apart((&built, &paint, bounds, place, &built_of), None);
+        // (drawn by `full`, the lawn with its Frozen pond, which the build key `built_of` sets as it starts: given that, a Winter lawn's
+        // drawing carried the unfrozen water's alpha, matched nothing, and the window coloured the lawn again, some 80 ms; recolour85)
+        let part = Part::drawn_apart((&built, &paint, bounds, place, &full), None);
         // (asked here, of the lawn just built, and not of the store when the window puts it in place: see `build::reach_of`)
         let reach = build::reach_of(&built_of);
         (built, bounds, part, reach)

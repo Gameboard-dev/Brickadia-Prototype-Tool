@@ -84,7 +84,7 @@ pub use stained::{Direction, Kind, Pattern, Subject, DIRECTIONS, KINDS, PATTERNS
 
 mod settings;
 pub use settings::{Glass, GlassTable};
-mod forms;
+pub(crate) mod forms;
 pub use forms::*;
 mod rotunda;
 use rotunda::*;
@@ -503,6 +503,33 @@ pub fn face_box(spec: &Spec) -> Option<[i32; 2]> {
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// The faces of a Canvas form that carry a canvas now (see
+/// [`crate::canvas::faces`]): a box's by [`forms::CanvasBox`], and a flat
+/// form's two across its depth, or its one pane seen from both sides
+/// ([`crate::canvas::faces::across`]), as the build lays them.
+pub fn canvas_faces(spec: &Spec) -> Vec<crate::canvas::faces::Face> {
+    let Some(glazed) = crate::canvas::glazed(spec) else { return Vec::new() };
+    match spec.form {
+        Form::Cube => forms::CanvasBox::of(&glazed.snapped()).map(|b| b.faces().into_iter().map(|f| f.0).collect()).unwrap_or_default(),
+        _ if face_box(&glazed).is_none() => Vec::new(),
+        _ => match crate::spec::solid_of(&Spec { depth: depth(&glazed), ..glazed.snapped() }) {
+            Ok(Solid::Flat { axis, depth, .. }) => crate::canvas::faces::across(axis, depth).into_iter().map(|f| f.0).collect(),
+            _ => Vec::new(),
+        },
+    }
+}
+
+/// The box of a Canvas form's face `face`, in cells across and up: a box
+/// side's opening inside its frame ([`forms::CanvasBox::opening`]), or a
+/// flat form's face, the same both sides ([`face_box`]).
+pub fn canvas_face_box(spec: &Spec, face: crate::canvas::faces::Face) -> Option<[i32; 2]> {
+    let glazed = crate::canvas::glazed(spec)?;
+    match spec.form {
+        Form::Cube => Some(forms::CanvasBox::of(&glazed.snapped())?.opening(face.axis())),
+        _ => face_box(&glazed),
     }
 }
 
@@ -1070,13 +1097,17 @@ struct Laid {
     /// [`hue::Hue::Fixed`], as a plain form's is
     hue: Vec<u32>,
     hues: hue::Hues,
+    /// Bricks laid as they are, each with its part, from the box's low
+    /// corner: a stretched ramp of a lead's smooth layer (see
+    /// `snap::Snapped`), whose cells are empty in `shape`.
+    extra: Vec<(crate::shapes::CellBrick, u8)>,
 }
 
 impl Laid {
     /// `None` for a box of more than `most` cells ([`Spec::most_cells`]).
     fn new(min: [i32; 3], n: [usize; 3], most: i64) -> Option<Laid> {
         let cells = n[0].checked_mul(n[1])?.checked_mul(n[2])?;
-        (cells as i64 <= most).then(|| Laid { min, n, shape: vec![0; cells], part: vec![FRAME; cells], sampled: Vec::new(), tone: Vec::new(), tints: Vec::new(), made: Vec::new(), inside: 0, wrong: 0, hue: Vec::new(), hues: hue::Hues::default() })
+        (cells as i64 <= most).then(|| Laid { min, n, shape: vec![0; cells], part: vec![FRAME; cells], sampled: Vec::new(), tone: Vec::new(), tints: Vec::new(), made: Vec::new(), inside: 0, wrong: 0, hue: Vec::new(), hues: hue::Hues::default(), extra: Vec::new() })
     }
 
     fn index(&self, at: [usize; 3]) -> usize {
@@ -1152,6 +1183,13 @@ impl Laid {
                 }
                 bricks.push(brick);
             }
+        }
+        for (brick, part) in std::mem::take(&mut self.extra) {
+            shades.push(part);
+            if tinted {
+                tints.push(None);
+            }
+            bricks.push(brick);
         }
         // (a picture's glass, a tone at a time: see `lay_tones`)
         let toned: Vec<bool> = if tinted { self.tone.iter().zip(&self.part).map(|(&t, &p)| t != forms::NO_TONE && p == TINTED).collect() } else { Vec::new() };
@@ -1411,7 +1449,24 @@ fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
 pub mod cathedral;
 pub mod cut;
 pub mod front;
+pub mod jags;
+use crate::snap;
 pub mod tracery;
+
+/// The cell `c` of a layer laid smooth ([`snap::Snapped`]) as a [`Choice`]
+/// across a depth of `axis` (the outline in the plane `plane_axes(axis)`):
+/// its shape, or an empty one where it is a ramp's (laid as the ramp, see
+/// `forms::windowed`); `None` where it holds nothing. Its samples are not
+/// kept: the cells are laid as they are, and not fitted again.
+fn snapped_choice(s: &snap::Snapped, c: usize, axis: usize) -> Option<Choice> {
+    if s.ramp[c].is_some() {
+        return Some(Choice { mask: 0, bits: None, inside: 0, wrong: 0 });
+    }
+    match s.shape[c] {
+        0 => None,
+        corners => Some(Choice { mask: snap::across(corners, axis), bits: None, inside: 0, wrong: 0 }),
+    }
+}
 mod flower;
 pub mod grisaille;
 pub mod hue;

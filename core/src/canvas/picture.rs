@@ -1,7 +1,8 @@
 //! A Canvas's picture: generated from a prompt by a local text-to-image
 //! model (the editor's generator, see docs/generator.md) or taken from an
-//! image file dropped or pasted on the window, and turned into bricks cell
-//! by cell (see [`super::pixels`] and [`super::slants`]).
+//! image file dropped or pasted on the window, and turned into patches of
+//! flat colour and then bricks (see [`super::geometrize`] and
+//! [`super::patches`]).
 //!
 //! It began as stained glass's Pictorial family and moved to the Canvas
 //! (the user, 2026-11-23: "It is an image to bricks converter, so it
@@ -30,8 +31,8 @@
 //! 5. Nothing leaves the computer: the generator is a service on this
 //!    computer's loopback (the editor's `generator` module).
 
-use super::pixels::{self, area_mean, encode, Image, Map, Regions};
-use super::slants::{self, Slant};
+use super::patches::{self, Patched};
+use super::pixels::{self, area_mean, encode, Image, Map};
 use crate::glass::stained::Canvas;
 use crate::par::Threads;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -55,9 +56,9 @@ pub const MOST_CROPPED: f64 = 0.2;
 
 /// The most pixels a picture is kept at along its longer side, in a save:
 /// at 640 a face of 200 cells has three pixels a cell, finer than its
-/// cells, which [`super::slants`] reads to tell where in a cell an edge
-/// runs. A generated picture of 1024 is shrunk to it, and a photograph of
-/// 3000.
+/// cells, and Geometrize's fit, at [`super::patches::FIT_LONG`], has more
+/// than it needs. A generated picture of 1024 is shrunk to it, and a
+/// photograph of 3000.
 pub const KEPT: usize = 640;
 
 /// The longest prompt, in characters (as the generator takes).
@@ -158,11 +159,14 @@ pub struct Source {
     /// the proportions whose least size is being found behind the face
     /// (see [`least_behind`])
     finding: Mutex<Vec<i64>>,
+    /// the longest fit of the picture with shapes made so far, for each
+    /// way of fitting it (see [`patches::fitted`])
+    pub(crate) fits: Mutex<Vec<super::geometrize::Fitted>>,
 }
 
 impl Source {
     pub fn new(png: Vec<u8>, image: Image, design: [i32; 2], span: [i32; 2], made_from: Option<(String, u32)>) -> Source {
-        Source { png, image, design, span, made_from, light: OnceLock::new(), likeness: Mutex::new(Vec::new()), least: Mutex::new(Vec::new()), finding: Mutex::new(Vec::new()) }
+        Source { png, image, design, span, made_from, light: OnceLock::new(), likeness: Mutex::new(Vec::new()), least: Mutex::new(Vec::new()), finding: Mutex::new(Vec::new()), fits: Mutex::new(Vec::new()) }
     }
 
     /// The same picture with its pixels (read from its PNG by the editor).
@@ -282,30 +286,95 @@ pub fn place(source: &Source, canvas: &Canvas) -> Option<Map> {
     Some(Map { origin: [iw / 2.0 - centre[0] * per, ih / 2.0 + centre[1] * per], scale: [per, per] })
 }
 
-/// A face drawn from a picture: its pieces (which piece each cell is in,
-/// and each piece's colour; see [`pixels::regions`]) and where it is cut on
-/// the slant (see [`slants::slants`]).
-#[derive(Clone, Debug, Default)]
-pub struct Face {
-    pub w: usize,
-    pub h: usize,
-    pub regions: Regions,
-    pub slants: Vec<Slant>,
+/// The face `canvas` drawn from `source` by the Canvas's settings `how`:
+/// in Pixels, square blocks of the picture ([`pixelated`]); in Geometrize,
+/// the picture fitted with as many flat-colour shapes of the chosen kinds
+/// as the Detail asks ([`patches::shapes_for`]), the fit's workers shared
+/// out over `threads`, and its patches laid on the cells
+/// ([`patches::lay`]). A picture that cannot be fitted (see
+/// [`super::geometrize::Bitmap::check`]) leaves the face blank, and says so.
+pub fn paint(source: &Source, canvas: &Canvas, how: super::Canvas, threads: Threads) -> Patched {
+    let (w, h) = (canvas.w, canvas.h);
+    let blank = || Patched { w, h, tone: canvas.inside.iter().map(|&i| if i { 0 } else { patches::NONE }).collect(), colours: vec![super::BLANK], cuts: Vec::new() };
+    let Some(map) = place(source, canvas) else { return blank() };
+    if how.style == super::Style::Pixels {
+        return pixelated(source, canvas, map, how.block.clamp(1, MOST_BLOCK) as usize);
+    }
+    let cells = canvas.inside.iter().filter(|&&i| i).count();
+    let Some(fit) = patches::fitted(source, patches::shapes_for(how.detail, cells), how.shapes, threads) else { return blank() };
+    // (a place in cells to the fitted picture's pixels: through the picture's own pixels, then shrunk as it was fitted)
+    let (kx, ky) = (fit.w as f64 / source.image.w as f64, fit.h as f64 / source.image.h as f64);
+    patches::lay(&fit, canvas, Some(&patches::shown(&fit, source)), |p| {
+        let q = map.pixel(p[0], p[1]);
+        [q[0] * kx, q[1] * ky]
+    })
 }
 
-/// The face `canvas` drawn from `source` at Detail `detail`: each cell the
-/// mean of the picture it covers, cells within the Detail's colour
-/// distance joined into pieces, and slopes the picture shows cut on the
-/// slant. The slants' search is shared out over `threads`.
-pub fn paint(source: &Source, canvas: &Canvas, detail: i32, threads: Threads) -> Face {
+/// The largest Pixels block, in cells (the Canvas's Block size): 21, the
+/// coarsest of the Detail it replaced.
+pub const MOST_BLOCK: i32 = 21;
+
+/// Where the first of the blocks `block` cells wide starts along a face
+/// from the cell `lo` to below `hi`: at or before `lo`, so that the blocks
+/// are centred on the face and a block the face's edge cuts is cut alike
+/// at both ends. They were counted from `lo` (canvas106), so a picture that
+/// is its own mirror image was laid with a part block at one side only.
+/// Exactly alike where the face's width less the blocks' is even: a block
+/// of an odd width is then given an even number of blocks on an even face
+/// and an odd number on an odd one, even if that leaves a part block a
+/// cell wide at each end, since a face that is not its own mirror image
+/// is the more visible fault. A block of an even width on a face of an odd
+/// one cannot be centred in whole cells; its two part blocks then differ
+/// by a cell.
+pub fn block_start(lo: usize, hi: usize, block: usize) -> isize {
+    let span = hi.saturating_sub(lo);
+    let mut n = span.div_ceil(block).max(1);
+    if block % 2 == 1 && (n * block - span) % 2 == 1 {
+        n += 1;
+    }
+    lo as isize - ((n * block - span) / 2) as isize
+}
+
+/// The face `canvas` laid in Pixels: square blocks `block` cells across,
+/// centred on the face's bounds ([`block_start`]), each the area mean of
+/// the picture it covers in linear light (by `map`), so a block is the
+/// colour the picture shows from afar. A block at the face's edge, partly
+/// outside, is the mean of its whole square, so that it is the same colour
+/// as on a face that holds it all. Blocks of one colour are one tone, and
+/// the layout joins each tone's cells into the fewest bricks as it joins
+/// any. No cut, no slope: each cell is a cube of its block's colour (the
+/// user: "the fallback is just trivial pixelation at decreasing
+/// resolutions").
+pub fn pixelated(source: &Source, canvas: &Canvas, map: Map, block: usize) -> Patched {
     let (w, h) = (canvas.w, canvas.h);
-    let Some(map) = place(source, canvas) else { return Face { w, h, regions: pixels::regions(w, h, &canvas.inside, &vec![[0.0; 3]; w * h], 0.0), slants: Vec::new() } };
+    let block = block.max(1);
+    let (lo, hi) = canvas.bounds().unwrap_or(([0, 0], [w, h]));
+    let start = [block_start(lo[0], hi[0], block), block_start(lo[1], hi[1], block)];
     let (iw, ih) = (source.image.w, source.image.h);
     let light = source.light();
-    let cells = pixels::cells(light, iw, ih, map, canvas);
-    let regions = pixels::regions(w, h, &canvas.inside, &cells, pixels::joined_within(detail));
-    let slants = slants::slants(w, h, &canvas.inside, &regions, |x, y| pixels::pixel(light, iw, ih, map.pixel(x, y)), threads);
-    Face { w, h, regions, slants }
+    let mut tone_of: std::collections::HashMap<[u8; 3], u32> = std::collections::HashMap::new();
+    let mut colours = Vec::new();
+    // (each block's tone, found the first time one of its cells is met)
+    let mut blocks: std::collections::HashMap<[usize; 2], u32> = std::collections::HashMap::new();
+    let tone = (0..w * h)
+        .map(|c| {
+            if !canvas.inside[c] {
+                return patches::NONE;
+            }
+            let at = [((c % w) as isize - start[0]).max(0) as usize / block, ((c / w) as isize - start[1]).max(0) as usize / block];
+            *blocks.entry(at).or_insert_with(|| {
+                let (x0, y0) = ((start[0] + (at[0] * block) as isize) as f64, (start[1] + (at[1] * block) as isize) as f64);
+                let (a, b) = (map.pixel(x0, y0), map.pixel(x0 + block as f64, y0 + block as f64));
+                let mean = area_mean(light, iw, ih, [a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])]);
+                let colour = mean.map(encode);
+                *tone_of.entry(colour).or_insert_with(|| {
+                    colours.push(colour);
+                    colours.len() as u32 - 1
+                })
+            })
+        })
+        .collect();
+    Patched { w, h, tone, colours, cuts: Vec::new() }
 }
 
 /// How alike a face of `face` cells is to its picture, laid in

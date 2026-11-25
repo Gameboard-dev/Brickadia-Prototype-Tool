@@ -18,6 +18,25 @@ pub const USUAL_COVERAGE: i32 = 30;
 pub(super) const TUFT_GAP: f64 = 3.4 - 1.9 * 0.7;
 pub(super) const TUFT_LEAN: f64 = 0.3;
 
+/// How far out into water from dry ground a reed may stand, in cells (see
+/// [`Ground::by_bank`]): the shallows by a bank. Within [`BY_WATER`], so
+/// that a tuft is still asked again only where the ground within that of
+/// it was worked out again (see `Model::laid`).
+pub(super) const SHALLOWS: i32 = 3;
+
+impl Ground {
+    /// Whether dry ground the lawn covers is within [`SHALLOWS`] cells of
+    /// cell `(x, y)`, either way: the margin of a water by its bank. A
+    /// wet cell's depth does not say so: a very wide river stands only a
+    /// cell or two over its level bed, all of which is as shallow as a
+    /// pond's margin, and reeds stood all over it (the user, 2026-11-23:
+    /// "Very wide rivers seem to become lots of small rivers scattered
+    /// with lots of reeds").
+    fn by_bank(&self, x: i32, y: i32) -> bool {
+        (y - SHALLOWS..=y + SHALLOWS).any(|y| (x - SHALLOWS..=x + SHALLOWS).any(|x| self.index(x, y).is_some_and(|c| self.flags[c] & (COVERED | WET) == COVERED)))
+    }
+}
+
 /// The numbers a lawn's blades, stones and reeds are thrown by.
 pub(super) fn seed_of(grass: &Grass) -> u32 {
     grass.seed as u32 ^ 0x9A55
@@ -177,8 +196,9 @@ impl Rule<'_> {
         let Some(level) = g.beside(c) else { return false };
         // (a third as many along a stream as round a pond)
         let thick = self.reeds * if g.flags[c] & STREAM != 0 { 0.05 } else { 0.14 };
-        // (the throw first, and the water looked for last: it is 49 cells, and asked only of a tuft the others let through)
-        hash(tuft.a, tuft.b, 5, self.seed) < thick && (g.high[c] - (level - g.stand.z as i32) as f64).abs() < 2.6 && g.by_water(tuft.cell[0], tuft.cell[1])
+        // (the throw first, and the water and the bank looked for last: they are 81 and 49 cells, and asked only of a tuft the others let through)
+        // (in the water only in its margin by dry ground: a shallow wide river's whole bed is within 2.6 of its level)
+        hash(tuft.a, tuft.b, 5, self.seed) < thick && (g.high[c] - (level - g.stand.z as i32) as f64).abs() < 2.6 && g.by_water(tuft.cell[0], tuft.cell[1]) && (g.flags[c] & WET == 0 || g.by_bank(tuft.cell[0], tuft.cell[1]))
     }
 
     /// The blades of the stand of reeds at a tuft, each as its bricks, to

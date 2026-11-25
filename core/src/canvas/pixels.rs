@@ -1,46 +1,13 @@
-//! A picture as cells of glass: the converter from a picture (a generated
-//! one or a file) to the colours of a window's face.
+//! A picture's pixels: read, shrunk, in linear light and in Oklab, and
+//! measured (the area mean of a box of it, structural similarity). The
+//! picture is laid on a face by [`super::patches`].
 //!
-//! The user's direction (2026-11-23), after three rounds of tracing lead
-//! lines that stayed jagged and lost shapes: "The picture is itself a high
-//! fidelity bitmap. Each pixel can be seen as a square (a cube), resulting
-//! in the maximum faithfulness to the original image", and "Run conversion
-//! of the original bitmap into cubes, find cubes (pixels) which have
-//! similar 'colour' within a sensitivity, and merge them into
-//! ramps/rectangles." So there is no tracing, no palette and no lead of
-//! its own here:
-//!
-//! 1. **Cells.** The picture covers the face, centred (`picture::place`),
-//!    and each cell takes the mean colour of the pixels it covers, each
-//!    pixel weighted by how much of it the cell covers ([`cells`]). The mean
-//!    is taken in linear light, as light adds, and not of the sRGB bytes: a
-//!    cell half black and half white is the grey of half the light (188),
-//!    where the mean of the bytes (128) is much darker than the eye sees
-//!    the two from afar. <https://en.wikipedia.org/wiki/SRGB#Transfer_function_(%22gamma%22)>
-//! 2. **Pieces.** Neighbouring cells whose colours are close are joined into
-//!    one piece of one colour, the area-weighted mean of its cells
-//!    ([`regions`]). How close is the Detail setting: at its top
-//!    nothing is joined and every cell keeps its own colour (the user: "the
-//!    highest detail level (sensitivity) should basically be the maximum
-//!    fidelity representation of the colours and contours in the input
-//!    image"); each step down joins colours a hundredth further apart in
-//!    Oklab. A piece is joined only while every cell in it stays within
-//!    that distance of the piece's colour, so a long gradient is not
-//!    joined into one mean that none of its cells is (no "colours eaten
-//!    away").
-//! 3. **Dark lines** are dark cells, as the picture has them: the lead of a
-//!    picture of a window is in the picture.
-//!
-//! Where the source shows a slope that the cells draw as a staircase, the
-//! window lays it as stretched ramps ([`super::slants`]).
-//!
-//! Distances are in Oklab (Björn Ottosson's,
-//! <https://bottosson.github.io/posts/oklab/>), where a step means about
-//! the same to the eye in every colour: in sRGB a dark blue and a black
-//! are near and two greens far. A difference of 0.02 is about the least
-//! the eye tells apart side by side.
+//! Means are taken in linear light, as light adds, and not of the sRGB
+//! bytes: a box half black and half white is the grey of half the light
+//! (188), where the mean of the bytes (128) is much darker than the eye
+//! sees the two from afar.
+//! <https://en.wikipedia.org/wiki/SRGB#Transfer_function_(%22gamma%22)>
 
-use crate::glass::stained::Canvas;
 use crate::par::Threads;
 use std::sync::OnceLock;
 
@@ -196,144 +163,6 @@ impl Map {
         [self.origin[0] + x * self.scale[0], self.origin[1] - y * self.scale[1]]
     }
 }
-
-/// Each cell of `canvas` inside its face as the picture `lin` (`w` by `h`,
-/// linear light) shows it through `map`: the mean of the pixels it covers
-/// in linear light ([`area_mean`]). Cells outside the face are black.
-///
-/// A cell smaller than a pixel is that pixel's colour: a window larger
-/// than its picture repeats the picture's pixels and invents nothing.
-pub fn cells(lin: &[[f32; 3]], w: usize, h: usize, map: Map, canvas: &Canvas) -> Vec<[f32; 3]> {
-    (0..canvas.w * canvas.h)
-        .map(|i| {
-            if !canvas.inside[i] {
-                return [0.0; 3];
-            }
-            let (x, y) = ((i % canvas.w) as f64, (i / canvas.w) as f64);
-            let (a, b) = (map.pixel(x, y + 1.0), map.pixel(x + 1.0, y));
-            area_mean(lin, w, h, a, b)
-        })
-        .collect()
-}
-
-/// The pieces of a face: which piece each cell is in ([`crate::glass::stained::OUTSIDE`]
-/// outside the face), and each piece's colour in linear light (the mean of
-/// its cells) and in Oklab.
-#[derive(Clone, Debug, Default)]
-pub struct Regions {
-    pub of: Vec<u32>,
-    pub light: Vec<[f32; 3]>,
-    pub lab: Vec<[f32; 3]>,
-}
-
-impl Regions {
-    /// A piece's colour as sRGB bytes.
-    pub fn srgb(&self, r: u32) -> [u8; 3] {
-        self.light[r as usize].map(encode)
-    }
-}
-
-/// The highest Detail, at which nothing is joined (see
-/// [`joined_within`]).
-pub const MOST_DETAIL: i32 = 20;
-
-/// How far apart in Oklab two colours may be and still be one piece at
-/// `detail`: none at [`MOST_DETAIL`], and a hundredth more each
-/// step down, to 0.2 at 0, where a red and an orange are one piece. A
-/// hundredth is half the least difference the eye sees side by side
-/// (about 0.02), so the steps near the top are each just short of a
-/// difference anyone would see.
-pub fn joined_within(detail: i32) -> f32 {
-    0.01 * (MOST_DETAIL - detail.clamp(0, MOST_DETAIL)) as f32
-}
-
-/// Join the cells of a `w` by `h` face (`inside` it) into pieces: two
-/// neighbouring cells (side by side) whose colours (`light`, linear light)
-/// are within `within` of each other in Oklab are one piece, as long as
-/// every cell of the piece stays within `within` of the piece's colour,
-/// the mean of its cells. At 0 only cells of the very same colour are
-/// joined, and every cell keeps its own.
-///
-/// The joins are made nearest first (Kruskal's order:
-/// <https://en.wikipedia.org/wiki/Kruskal%27s_algorithm>), each by a
-/// union of two sets (<https://en.wikipedia.org/wiki/Disjoint-set_data_structure>),
-/// so the result does not depend on where the scan starts, and a gradient
-/// is cut where its colours have drifted furthest from its pieces' means
-/// and not at the cell the scan happened to reach. A piece's cells are
-/// held within `within` of its mean by the box of their Oklab colours: a
-/// join is made only if the corner of the joined box furthest from the
-/// joined mean is within, which holds every cell inside it within too.
-pub fn regions(w: usize, h: usize, inside: &[bool], light: &[[f32; 3]], within: f32) -> Regions {
-    let n = w * h;
-    let lab: Vec<[f32; 3]> = light.iter().map(|c| oklab(*c)).collect();
-    // (the joins to try: cells side by side, both inside, nearest first)
-    let mut edges: Vec<(f32, u32, u32)> = Vec::new();
-    for i in 0..n {
-        if !inside[i] {
-            continue;
-        }
-        let (x, y) = (i % w, i / w);
-        for j in [(x + 1 < w).then_some(i + 1), (y + 1 < h).then_some(i + w)].into_iter().flatten() {
-            if inside[j] {
-                let d = distance(lab[i], lab[j]);
-                if d <= within {
-                    edges.push((d, i as u32, j as u32));
-                }
-            }
-        }
-    }
-    edges.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    let mut parent: Vec<u32> = (0..n as u32).collect();
-    fn root(parent: &mut [u32], mut i: u32) -> u32 {
-        while parent[i as usize] != i {
-            parent[i as usize] = parent[parent[i as usize] as usize];
-            i = parent[i as usize];
-        }
-        i
-    }
-    // (each set's sum of light, its cell count, and the box of its Oklab colours)
-    let mut sum: Vec<[f64; 3]> = light.iter().map(|c| c.map(|v| v as f64)).collect();
-    let mut count = vec![1u32; n];
-    let mut low: Vec<[f32; 3]> = lab.clone();
-    let mut high: Vec<[f32; 3]> = lab.clone();
-    for (_, i, j) in edges {
-        let (a, b) = (root(&mut parent, i), root(&mut parent, j));
-        if a == b {
-            continue;
-        }
-        let (a, b) = (a as usize, b as usize);
-        let total = (count[a] + count[b]) as f64;
-        let mean = oklab(std::array::from_fn(|k| ((sum[a][k] + sum[b][k]) / total) as f32));
-        let lo: [f32; 3] = std::array::from_fn(|k| low[a][k].min(low[b][k]));
-        let hi: [f32; 3] = std::array::from_fn(|k| high[a][k].max(high[b][k]));
-        let far: [f32; 3] = std::array::from_fn(|k| (mean[k] - lo[k]).abs().max((hi[k] - mean[k]).abs()));
-        if (far[0] * far[0] + far[1] * far[1] + far[2] * far[2]).sqrt() > within {
-            continue;
-        }
-        parent[b] = a as u32;
-        count[a] += count[b];
-        sum[a] = std::array::from_fn(|k| sum[a][k] + sum[b][k]);
-        (low[a], high[a]) = (lo, hi);
-    }
-    let mut of = vec![crate::glass::stained::OUTSIDE; n];
-    let mut number = vec![u32::MAX; n];
-    let (mut out_light, mut out_lab) = (Vec::new(), Vec::new());
-    for i in 0..n {
-        if !inside[i] {
-            continue;
-        }
-        let r = root(&mut parent, i as u32) as usize;
-        if number[r] == u32::MAX {
-            number[r] = out_light.len() as u32;
-            let c: [f32; 3] = std::array::from_fn(|k| (sum[r][k] / count[r] as f64) as f32);
-            out_light.push(c);
-            out_lab.push(oklab(c));
-        }
-        of[i] = number[r];
-    }
-    Regions { of, light: out_light, lab: out_lab }
-}
-
 /// The structural similarity of two pictures `w` by `h` of one channel, 0
 /// to 1 a value (Wang, Bovik, Sheikh and Simoncelli, 2004,
 /// <https://www.cns.nyu.edu/pub/eero/wang03-reprint.pdf>): the mean over
@@ -391,30 +220,6 @@ mod tests {
         let c = area_mean(&lin, 2, 1, [0.75, 0.0], [1.25, 1.0]);
         assert!((c[0] - 0.5).abs() < 1e-6);
         assert_eq!(encode(linear(77)), 77);
-    }
-
-    /// At the top Detail every cell keeps its own colour; lower, a
-    /// gradient is cut into pieces none of whose cells is further than the
-    /// threshold from its piece's colour, and two clearly different
-    /// colours are never one piece.
-    #[test]
-    fn pieces_hold_every_cell_within_the_threshold() {
-        let (w, h) = (40, 6);
-        let inside = vec![true; w * h];
-        // (a grey ramp across, then a red block on the right)
-        let light: Vec<[f32; 3]> = (0..w * h).map(|i| { let x = i % w; if x >= 34 { [0.6, 0.05, 0.05] } else { [linear((40 + 4 * x) as u8); 3] } }).collect();
-        let all = regions(w, h, &inside, &light, joined_within(MOST_DETAIL));
-        assert_eq!(all.light.len(), 34 + 1, "each column of the ramp its own piece, the block one");
-        for s in [16, 10, 4, 0] {
-            let within = joined_within(s);
-            let r = regions(w, h, &inside, &light, within);
-            for i in 0..w * h {
-                let d = distance(oklab(light[i]), r.lab[r.of[i] as usize]);
-                assert!(d <= within + 1e-4, "detail {s}: a cell {d} from its piece");
-            }
-            assert_ne!(r.of[33], r.of[34], "detail {s}: the red block joined to the grey");
-            assert!(r.light.len() < 35);
-        }
     }
 
     /// The same picture is alike 1; a picture blurred less alike than one

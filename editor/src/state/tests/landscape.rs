@@ -753,8 +753,14 @@ fn a_lawn_changed_while_randomize_composes_it_keeps_the_change() {
     assert!(!state.poll_randomize() && state.forms() == before && state.others.is_empty());
 }
 
+/// The user, 2026-11-23: "When pressing 'cancel' for the landscape
+/// randomization, can you make it just stop and not try to revert anything
+/// (true cancel)". Cancelled part way through its plants, a Randomize keeps
+/// its ground and the plants built so far, no more arrive, and one Ctrl + Z
+/// still takes the whole of it back. (Cancel took the Randomize back until
+/// then, and this test asked that it did.)
 #[test]
-fn cancelling_a_randomize_while_its_plants_are_built_takes_it_back() {
+fn cancelling_a_randomize_while_its_plants_are_built_stops_them_and_keeps_what_is_built() {
     use crate::jobs::Cancel;
     let mut state = a_lawn();
     state.record();
@@ -765,17 +771,29 @@ fn cancelling_a_randomize_while_its_plants_are_built_takes_it_back() {
     let jobs = state.jobs();
     assert_eq!(jobs.len(), 1);
     assert_eq!((jobs[0].name.clone(), jobs[0].cancel), (format!("Building the plants (1 of {})", made.plants.len()), Some(Cancel::Plants)));
+    // (part way: the first plant to be built given its bricks, as a wave gives them, and the rest still being built. Taken as it comes and
+    // not by waiting for a wave: a wave is held until `WAVE_MS` after the first or until the last plant, and once this lawn's plants came
+    // to be built in under that, they all came in one wave, and nothing was ever part way (terrain95).)
+    let owed = state.owed.as_mut().expect("no plants being built");
+    let (asked, result) = owed.next(std::time::Duration::from_secs(120)).expect("no plant was built in two minutes");
+    let asked = asked.clone();
+    State::settle_owed(&mut state.others, &mut state.apart, &asked, result);
+    assert!(state.owed() > 0 && state.owed() < made.plants.len(), "{} of {} still owed: not part way", state.owed(), made.plants.len());
+    let pulls = state.spec.pulls.clone();
     state.cancel(Cancel::Plants).unwrap();
-    assert!(state.forms() == before && state.owed() == 0 && state.jobs().is_empty());
-    // and Ctrl + Y does not bring it back to be built over
-    assert!(!state.redo());
-    // A Randomize followed by another change is not taken back: Cancel
-    // would take back the later change with it.
-    state.randomize_lawn(4, 60).unwrap();
-    state.build_owed();
-    state.spec.grass.seed += 1;
-    assert_eq!(state.jobs()[0].cancel, None);
-    assert!(state.cancel(Cancel::Plants).is_err());
+    let kept = state.others.len();
+    assert!(kept > 0 && kept < made.plants.len() && state.others.iter().all(|item| !item.owed && !item.built.bricks.is_empty()), "{kept} plants kept of {}", made.plants.len());
+    assert!(state.owed() == 0 && state.jobs().is_empty() && state.spec.pulls == pulls && !pulls.is_empty());
+    // no more arrive
+    for _ in 0..10 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        state.build_owed();
+    }
+    state.record();
+    assert_eq!(state.others.len(), kept);
+    // and one Ctrl + Z takes the whole Randomize back
+    assert!(state.undo());
+    assert!(state.forms() == before);
 }
 
 /// The user, 2026-11-20: a new Landscape stretched to 8 times its size as
@@ -1141,11 +1159,12 @@ fn the_foliage_brush_paints_tufts_and_plants_where_it_goes_and_clears_them() {
         assert!(at.y.abs() <= 12.0 + 1e-9 && (-52.0..=52.0).contains(&at.x), "a tree at {at} off the stroke");
     }
     let with_trees = state.others.len();
-    // and taken away where Remove goes, and nowhere else
+    // and taken away where Remove goes, and nowhere else: from the stroke's start to the first tree (larger trees since Tree height, 2026-11-23, and fewer along a short stroke)
+    let first = trees.iter().map(|t| (t.place[0] - lawn[0]) as f64 / 2.0).fold(f64::MAX, f64::min);
     state.foliage.remove = true;
-    stroke(&mut state, -40.0, &[-20.0, 0.0]);
+    stroke(&mut state, -40.0, &[first]);
     let left = state.others.len();
-    assert!(left < with_trees && state.others[before..].iter().all(|t| (t.place[0] - lawn[0]) as f64 / 2.0 > 0.0 - 12.0), "{with_trees} trees, {left} after Remove");
+    assert!(left < with_trees && state.others[before..].iter().all(|t| (t.place[0] - lawn[0]) as f64 / 2.0 > first), "{with_trees} trees, {left} after Remove");
     // each stroke one step to undo: the last first
     assert!(state.undo() && state.others.len() == with_trees, "Remove's stroke is one step");
 }

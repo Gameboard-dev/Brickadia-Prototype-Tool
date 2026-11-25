@@ -52,14 +52,14 @@ impl State {
         let form = self.form;
         let s = &mut self.spec;
         // (cobbles start uneven: all alike, they are a grid of squares)
-        let mosaic = |style: usize, stagger: i32| brickloft_core::pattern::Mosaic { style, stagger, uneven: if brickloft_core::pattern::STYLES[style].name == "cobblestone" { [60, 60] } else { [0; 2] }, ..brickloft_core::pattern::Mosaic::usual() };
+        let mosaic = |style: usize| brickloft_core::pattern::Mosaic { style, uneven: if brickloft_core::pattern::STYLES[style].name == "cobblestone" { [60, 60] } else { [0; 2] }, ..brickloft_core::pattern::Mosaic::usual() };
         // (a hedge is grown as the Plant form's hedge starts out, not as whatever plant the form last was)
         let hedge_plant = Tree { seed: s.tree.seed, ..Tree::of(Kind::Hedge) };
         if walls {
-            // a maze's walls: hedge or not, and a pattern or none (its bricks staggered by half, as a wall's are)
+            // a maze's walls: hedge or not, and a pattern or none (its bricks staggered by half in level courses, as they were before the two staggers)
             s.maze.hedge = to == Texture::Hedge;
             s.stones = None;
-            s.mosaic = if let Texture::Mosaic(style) = to { Some(mosaic(style, 50)) } else { None };
+            s.mosaic = if let Texture::Mosaic(style) = to { Some(brickloft_core::pattern::Mosaic { horizontal_stagger: false, ..mosaic(style) }) } else { None };
             // (a hedge is thicker than a wall need be, and no thinner than a hedge can be)
             if s.maze.hedge {
                 s.thick = s.thick.max(brickloft_core::maze::USUAL_HEDGE);
@@ -92,7 +92,7 @@ impl State {
                     _ => s.thick = s.thick.max(4.0),
                 }
             }
-            // A Canvas, as it starts out: Detail 16 and opaque, its picture
+            // A Canvas, as it starts out: Pixels at Detail 20, opaque, its picture
             // the one the form had when it was last a Canvas, if any (see
             // `brickloft_core::spec::Spec::picture`). It is laid on a flat
             // face, so an arch, a circle or a spline is filled, as a ring
@@ -107,7 +107,7 @@ impl State {
                 }
             }
             s.stones = (to == Texture::Stones).then_some(brickloft_core::pattern::Stones { size: 10.0, gap: 1.5, uneven: 0.5, seed: 1 });
-            s.mosaic = if let Texture::Mosaic(style) = to { Some(mosaic(style, -1)) } else { None };
+            s.mosaic = if let Texture::Mosaic(style) = to { Some(mosaic(style)) } else { None };
         }
         // (glass's or the Canvas's own fallbacks, such as a ring's Fill ticked, made now, so that what they change is put back with the rest when the texture is left)
         if matches!(to, Texture::Glass | Texture::Canvas) {

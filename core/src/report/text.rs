@@ -175,6 +175,15 @@ fn written(spec: &Spec, named: bool) -> String {
         }
         line("picture", crate::canvas::picture::line(source));
     }
+    // (each face's own picture, kept whether or not the face has a canvas now, and whether or not the Canvas has
+    // one a face: named by its face, the prompt it was made from first, as the form's is)
+    for (face, picture) in &spec.face_pictures {
+        let Some(source) = &picture.source else { continue };
+        if let Some((made, _)) = &source.made_from {
+            line("face_made", format!("{} {}", face.name(), one_line(made)));
+        }
+        line("face_picture", format!("{} {}", face.name(), crate::canvas::picture::line(source)));
+    }
     // (an arch's legs: written only where it has them, as glass is)
     if let Some(legs) = &spec.legs {
         line("legs", comma(legs, named));
@@ -209,6 +218,13 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
     // (a picture's line and the prompt it was made from, which may come in either order: read once all is read)
     let mut made = String::new();
     let mut picture: Option<(String, usize)> = None;
+    // (each face's picture and prompt likewise, by the face's name)
+    let mut face_made: Vec<(crate::canvas::faces::Face, String)> = Vec::new();
+    let mut face_pictures: Vec<(crate::canvas::faces::Face, String, usize)> = Vec::new();
+    let face_named = |value: &str, line: usize| {
+        let (name, rest) = value.split_once(' ').unwrap_or((value, ""));
+        crate::canvas::faces::Face::named(name).map(|f| (f, rest.to_string())).ok_or(ReadError::Picture { line })
+    };
     for (n, raw) in text.lines().enumerate() {
         let line = n + 1;
         let raw = raw.trim();
@@ -342,6 +358,12 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
             }
             "made" => made = value.to_string(),
             "picture" => picture = Some((value.to_string(), line)),
+            "face_made" => face_made.push(face_named(value, line)?),
+            "face_picture" => {
+                let (face, rest) = face_named(value, line)?;
+                face_pictures.retain(|f| f.0 != face);
+                face_pictures.push((face, rest, line));
+            }
             // (a removed setting is named as one: see `super::error::REMOVED`)
             _ => return Err(super::error::REMOVED.iter().position(|r| r.0 == key).map_or_else(|| ReadError::UnknownKey { line, key: key.to_string() }, |removed| ReadError::Removed { line, removed })),
         }
@@ -366,6 +388,11 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
         let source = crate::canvas::picture::read_line(&value, &made).ok_or(ReadError::Picture { line })?;
         spec.picture.source = Some(std::sync::Arc::new(source));
     }
+    for (face, value, line) in face_pictures {
+        let made = face_made.iter().rev().find(|m| m.0 == face).map_or("", |m| m.1.as_str());
+        let source = crate::canvas::picture::read_line(&value, made).ok_or(ReadError::Picture { line })?;
+        spec.face_pictures.push((face, crate::canvas::picture::Picture { source: Some(std::sync::Arc::new(source)), ..Default::default() }));
+    }
     // (a landscape saved as a strip, or reaching past its dots, opens as the area it covered)
     crate::spec::landscape_area(&mut spec);
     Ok(spec)
@@ -388,17 +415,21 @@ form = circle
 points = 0.5,0.5,0.5
 mosaic = {values}
 ")).map(|spec| spec.mosaic);
-        // five values: mortar, courses each moved by their own amount, level, all alike
+        // five values: mortar, the half-brick bond, level, all alike, and bricks of many lengths whose joints never line up (Horizontal Stagger) in level courses
         let short = read("bricks,2,1,0,7").unwrap().unwrap();
-        assert_eq!((crate::pattern::STYLES[short.style].name, short.size, short.bevel, short.seed, short.mortar, short.stagger, short.upright, short.uneven), ("bricks", 2, true, 7, true, -1, false, [0, 0]));
+        assert_eq!((crate::pattern::STYLES[short.style].name, short.size, short.bevel, short.seed, short.mortar, short.stagger, short.upright, short.uneven), ("bricks", 2, true, 7, true, 50, false, [0, 0]));
+        assert!(short.horizontal_stagger && !short.vertical_stagger);
+        // thirteen: the two staggers last
+        let all = read("bricks,2,1,0,7,1,30,0,0,0,0,0,1").unwrap().unwrap();
+        assert_eq!((all.stagger, all.horizontal_stagger, all.vertical_stagger), (30, false, true));
         // ten
         let ten = read("bricks,3,1,0,7,0,50,1,40,30").unwrap().unwrap();
         assert_eq!((ten.bevel, ten.mortar, ten.stagger, ten.upright, ten.uneven), (true, false, 50, true, [40, 30]));
         // only bricks are bevelled, whatever a file says
         assert!(!read("cobblestone,2,1,0,7").unwrap().unwrap().bevel);
         // planks are grooved by the third value, as bricks are bevelled, and cobblestone's and bricks' mortar sunk by the eleventh, and are written and read back as them
-        assert!(read("cobblestone,2,0,0,7,1,-1,0,60,60,1").unwrap().unwrap().sunk && read("planks,2,1,0,7").unwrap().unwrap().bevel);
-        assert!(!read("cobblestone,2,1,0,7,1,-1,0,60,60,0").unwrap().unwrap().sunk && !read("rug,2,1,0,7,1,-1,0,0,0,1").unwrap().unwrap().bevel && !read("planks,2,0,0,7,1,-1,0,0,0,1").unwrap().unwrap().sunk);
+        assert!(read("cobblestone,2,0,0,7,1,50,0,60,60,1").unwrap().unwrap().sunk && read("planks,2,1,0,7").unwrap().unwrap().bevel);
+        assert!(!read("cobblestone,2,1,0,7,1,50,0,60,60,0").unwrap().unwrap().sunk && !read("rug,2,1,0,7,1,50,0,0,0,1").unwrap().unwrap().bevel && !read("planks,2,0,0,7,1,50,0,0,0,1").unwrap().unwrap().sunk);
         // bricks' sunk mortar takes the place of a bevel
         let sunk = read("bricks,2,1,0,7,1,50,0,0,0,1").unwrap().unwrap();
         assert!(sunk.sunk && !sunk.bevel);
@@ -410,11 +441,11 @@ mosaic = {values}
         // what is written is read back the same
         let text = spec_text(&Spec { mosaic: Some(ten), ..Spec::default() });
         assert_eq!(parse_spec(&text).unwrap().mosaic, Some(ten));
-        // between five values and eleven, any number is the first so many of the eleven, as every comma setting's are
+        // between five values and thirteen, any number is the first so many of the thirteen, as every comma setting's are
         let eight = read("bricks,2,0,0,7,0,50,1").unwrap().unwrap();
         assert_eq!((eight.mortar, eight.stagger, eight.upright, eight.uneven), (false, 50, true, [0, 0]));
         // and what is no mosaic is refused, the styles of earlier versions with it: masonry, slabs and a snowflake
-        for wrong in ["bricks,2,0,0", "bricks,2,0,0,7,1,50,0,1,2,3,1,4", "tartan,2,0,0,7", "bricks,2,x,0,7", "masonry,2,1,0,7", "slabs,2,2,0,7", "snowflake,2,1,0,7"] {
+        for wrong in ["bricks,2,0,0", "bricks,2,0,0,7,1,50,0,1,2,3,1,0,4", "tartan,2,0,0,7", "bricks,2,x,0,7", "masonry,2,1,0,7", "slabs,2,2,0,7", "snowflake,2,1,0,7"] {
             assert!(read(wrong).is_err(), "{wrong} was read");
         }
     }
@@ -451,15 +482,20 @@ mosaic = {values}
                 max_ext: crate::bricks::MOST,
             reach: crate::spec::REACH,
                 stones: Some(crate::pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
-                mosaic: Some(crate::pattern::Mosaic { style: 1, size: 3, bevel: false, border: 2, seed: 41, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }),
+                mosaic: Some(crate::pattern::Mosaic { style: 1, size: 3, bevel: false, border: 2, seed: 41, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }),
                 glass: Some(crate::glass::Glass { width: 23, height: 11, post: 3, rail: 1, corners: 5, frame: crate::glass::Bars::Poles, floor: true, kind: crate::glass::Kind::Stained, subject: crate::glass::Subject::Grisaille, piece: 9, lead: 2, colours: 5, border: 4, seed: 77, pattern: crate::glass::Pattern::Striped, direction: crate::glass::Direction::Diagonal, window: crate::glass::Window::Rose, lower_arches: 25, transparency: 7 }),
-                canvas: Some(crate::canvas::Canvas { detail: 7, transparency: 3 }),
+                canvas: Some(crate::canvas::Canvas { detail: 7, transparency: 3, per_face: true, style: crate::canvas::Style::Geometrize, shapes: crate::canvas::Shapes::Circles, block: 6 }),
                 picture: crate::canvas::picture::Picture { prompt: "a peacock, its tail spread".into(), seed: 41, source: Some(std::sync::Arc::new(crate::canvas::picture::Source::new(vec![137, 80, 78, 71, 1, 2, 3], Default::default(), [40, 60], [56, 84], Some(("a peacock".into(), 40))))) },
+                // (a face's picture made from a prompt, and one from a file, kept for a face the form may not have now)
+                face_pictures: vec![
+                    (crate::canvas::faces::Face::Left, crate::canvas::picture::Picture { source: Some(std::sync::Arc::new(crate::canvas::picture::Source::new(vec![137, 80, 78, 71, 9], Default::default(), [24, 30], [24, 30], Some(("a lily pond".into(), 7))))), ..Default::default() }),
+                    (crate::canvas::faces::Face::Top, crate::canvas::picture::Picture { source: Some(std::sync::Arc::new(crate::canvas::picture::Source::new(vec![137, 80, 78, 71, 4, 4], Default::default(), [12, 12], [16, 12], None))), ..Default::default() }),
+                ],
                 blend: Some(2.5),
                 carve: true,
                 hedge: true,
                 tree: crate::tree::Tree { kind: crate::tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, hang: 55, lights: 2, shine: false, bloom: crate::tree::Bloom { flower: crate::tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: true }, pot: crate::tree::Pot { shape: 2, plant: 7, height: 3, lattice: 1, slats: 6, climber: 2, cover: 70 }, trunk: 0, climb: crate::tree::Climb::Wall, ivy: true, growth: 83, stems: 3 },
-                grass: crate::grass::Grass { seed: 31, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 30, rough: 70, river: 160, pond: 260, soft: false, climate: crate::grass::land::Climate::Tropical, bushes: 20, flowers: 0, fungi: 90, island: true, protrude: 120, depth: 50, curvy: 0, shore: 10, river_depth: 12, pond_depth: 30, coverage: 65, cover: 80, separation: 70, tips: 5, area: 160, fall: 70, hills: 150 },
+                grass: crate::grass::Grass { seed: 31, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 30, rough: 70, river: 160, pond: 260, soft: false, climate: crate::grass::land::Climate::Tropical, bushes: 20, flowers: 0, fungi: 90, island: true, protrude: 120, depth: 50, curvy: 0, shore: 10, river_depth: 12, pond_depth: 30, coverage: 65, cover: 80, separation: 70, tips: 5, area: 160, fall: 70, relief: 150, tree_height: [45, 160], trunk: [80, 140], lean: [20, 90], ivy: [30, 70], vines: [40, 60] },
                 furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 9, board: 1, shelves: 0, spacing: 8, bay: 0, plinth: 0, back: true, moulding: false, books: 100, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) },
                 maze: crate::maze::Maze { kind: crate::maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: true, path: false },
                 import: crate::mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: crate::mesh::Up::X, fitter: crate::mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
@@ -584,7 +620,7 @@ furniture = bench,1,2,0,11,34,3,1,1,85,0,0,2,1,1,12,1").unwrap().furniture;
         assert!(fails("tree = oak,1,lush").to_string() == "line 1: tree, its fullness is `lush`, which is not a whole number");
         // too many values: the message names them all, from the list the reader reads by
         assert_eq!(fails("maze = grid,1,2,3,4,5,6,7,8,9,10").to_string(), "line 1: maze: expected `kind,rings,divisions,grow,seed,entrance,floor,solution,hedge,path`, or the first few of them");
-        assert_eq!(fails("mosaic = bricks,2").to_string(), "line 1: mosaic: expected `style,size,bevel,border,seed,mortar,stagger,upright,uneven_along,uneven_across,sunk`, or the first 5 or more of them, or `none`");
+        assert_eq!(fails("mosaic = bricks,2").to_string(), "line 1: mosaic: expected `style,size,bevel,border,seed,mortar,stagger,upright,uneven_along,uneven_across,sunk,horizontal_stagger,vertical_stagger`, or the first 5 or more of them, or `none`");
         assert!(matches!(fails("points = 1,2"), ReadError::WrongCount { setting: "points", least: 3, .. }));
         assert!(matches!(fails("pulls = 1,2,3 to 4,5,6"), ReadError::NotAPull { line: 1, .. }));
         assert!(matches!(fails("blend = 7"), ReadError::OutOfRange { setting: "blend", .. }) && matches!(fails("stones = inf,1,0,1"), ReadError::OutOfRange { setting: "stones", field: "size", .. }));
@@ -627,11 +663,11 @@ pull_reach = 6.5
 blend = 2.5
 carve = true
 hedge = true
-mosaic = bricks,3,1,2,41,0,50,1,40,30,0
+mosaic = bricks,3,1,2,41,0,50,1,40,30,0,0,1
 tree = palm,12345678901234567890,35,23,80,1,165,70,1,2,0,55,1,37,4
 bloom = gerbera,35,250,1,0
 pot = 3,-1,4,2,5,4,45
-grass = 31,6,2,1,7,1,0,44,5,135,0,80,65,220,75,0,desert,30,70,10,1,85,30,60,5,9,20,45,55,20,9,60,12,80
+grass = 31,6,2,1,7,1,0,44,5,135,0,80,65,220,75,0,desert,30,70,10,1,85,30,60,5,9,20,45,55,20,9,60,12,80,25,200,70,120,0,100,5,95,35,80
 furniture = chair,77,3,4,17,40,5,1,0,35,6,2,1,1,0,20,1
 maze = grid,11,9,3,9876543210987654321,200,2,1,0,0
 import = 0123456789abcdef.glb,x,blocks,9,21,14
@@ -668,9 +704,9 @@ stones = 6.5,1.5,0.25,99
             blend: Some(2.5),
             carve: true,
             hedge: true,
-            mosaic: Some(pattern::Mosaic { style: pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap(), size: 3, bevel: true, border: 2, seed: 41, mortar: false, sunk: false, stagger: 50, upright: true, uneven: [40, 30] }),
+            mosaic: Some(pattern::Mosaic { style: pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap(), size: 3, bevel: true, border: 2, seed: 41, mortar: false, sunk: false, stagger: 50, upright: true, horizontal_stagger: false, vertical_stagger: true, uneven: [40, 30] }),
             tree: tree::Tree { kind: tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, lights: 2, shine: false, hang: 55, bloom: tree::Bloom { flower: tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: false }, pot: tree::Pot { shape: 3, plant: -1, height: 4, lattice: 2, slats: 5, climber: 4, cover: 45 }, trunk: 0, climb: tree::Climb::Wall, ivy: true, growth: 37, stems: 4 },
-            grass: crate::grass::Grass { seed: 31, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 80, rough: 65, river: 220, pond: 75, soft: false, climate: crate::grass::land::Climate::Desert, bushes: 30, flowers: 70, fungi: 10, island: true, protrude: 85, depth: 30, curvy: 60, shore: 5, river_depth: 9, pond_depth: 20, coverage: 45, cover: 55, separation: 20, tips: 9, area: 60, fall: 12, hills: 80 },
+            grass: crate::grass::Grass { seed: 31, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 80, rough: 65, river: 220, pond: 75, soft: false, climate: crate::grass::land::Climate::Desert, bushes: 30, flowers: 70, fungi: 10, island: true, protrude: 85, depth: 30, curvy: 60, shore: 5, river_depth: 9, pond_depth: 20, coverage: 45, cover: 55, separation: 20, tips: 9, area: 60, fall: 12, relief: 80, tree_height: [25, 200], trunk: [70, 120], lean: [0, 100], ivy: [5, 95], vines: [35, 80] },
             furniture: furniture::Furniture { kind: furniture::Kind::Chair, seed: 77, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: true, moulding: false, books: 35, count: 6, choice: 2, second: 1, extra: true, shine: false, span: 20, bevel: true },
             maze: maze::Maze { kind: maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: false, path: false },
             import: mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: mesh::Up::X, fitter: mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
@@ -680,6 +716,7 @@ stones = 6.5,1.5,0.25,99
             canvas: None,
             // (nor a picture or a prompt, but where there is one)
             picture: Default::default(),
+            face_pictures: Vec::new(),
             // (nor bricks, but for a Bricks form)
             bricks: Default::default(),
             // (and no limit of cells, which is the computer's: see `Spec::most_cells`)
@@ -705,9 +742,10 @@ stones = 6.5,1.5,0.25,99
         assert_eq!(lawn.pulls, vec![(DVec3::new(1.0, 2.5, -3.0), DVec3::new(20.0, 32.0, -4.0)), (DVec3::new(0.5, 0.5, 0.5), DVec3::new(9.0, 16.0, 2.0))]);
         assert!(spec_text(&lawn).contains("\npulls = 1,2.5,-3 > 20,32,-4; 0.5,0.5,0.5 > 9,16,2\n"));
         // the eleventh value of a mosaic is the sunk mortar of cobblestone and bricks
-        let cobbled = parse_spec("mosaic = cobblestone,2,0,0,7,1,-1,0,60,50,1").unwrap().mosaic.unwrap();
-        assert!(cobbled.sunk && !cobbled.bevel && cobbled.uneven == [60, 50] && cobbled.stagger == -1 && cobbled.mortar);
-        assert!(spec_text(&Spec { mosaic: Some(cobbled), ..Spec::default() }).contains("mosaic = cobblestone,2,0,0,7,1,-1,0,60,50,1\n"));
+        let cobbled = parse_spec("mosaic = cobblestone,2,0,0,7,1,50,0,60,50,1").unwrap().mosaic.unwrap();
+        assert!(cobbled.sunk && !cobbled.bevel && cobbled.uneven == [60, 50] && cobbled.stagger == 50 && cobbled.mortar);
+        // (and the two staggers after it, which were left out and are as MCP documents them: Horizontal on, Vertical off)
+        assert!(spec_text(&Spec { mosaic: Some(cobbled), ..Spec::default() }).contains("mosaic = cobblestone,2,0,0,7,1,50,0,60,50,1,1,0\n"));
     }
 
     /// A save may be anyone's: one opened from a file is held to the counts

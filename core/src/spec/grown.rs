@@ -54,7 +54,7 @@ pub fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Vec<DVec3
         let span = (span.1 - span.0).max(DVec3::ZERO);
         // (the smooth curve the dots pull towards, which Curviness rounds a landscape's outline to, see `rounded`; its straight outline is `path`)
         let curve: Vec<DVec3> = if spec.protrude && spec.closed && spec.points.len() > 2 && lawn.curvy > 0 { rounded(&spec.points.iter().map(|p| level(*p) - foot).collect::<Vec<_>>()) } else { Vec::new() };
-        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, edge: lawn.edge.then(|| lawn.slope as f64 / 100.0), mounds: grass_touches(spec, foot), rough: lawn.rough as f64 / 100.0, stream: crate::grass::stream_wide(&lawn), island: lawn.island.then(|| [lawn.protrude as f64 / 100.0, lawn.separation as f64 / 100.0, lawn.tips as f64]), curve, curvy: if spec.protrude { (lawn.curvy as f64 / 30.0).min(1.0) } else { 0.0 }, wobble: ((lawn.curvy as f64 - 30.0) / 70.0).max(0.0) * crate::grass::WOBBLE * crate::grass::grown_by(span.x * span.y), depth: Some(lawn.depth as f64) }
+        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, edge: lawn.edge.then(|| lawn.slope as f64 / 100.0), mounds: grass_touches(spec, foot), rough: lawn.rough as f64 / 100.0, stream: crate::grass::stream_wide(&lawn), island: lawn.island.then(|| [lawn.protrude as f64 / 100.0, lawn.separation as f64 / 100.0, lawn.tips as f64]), curve, curvy: if spec.protrude { (lawn.curvy as f64 / 30.0).min(1.0) } else { 0.0 }, wobble: ((lawn.curvy as f64 - 30.0) / 70.0).max(0.0) * crate::grass::WOBBLE * crate::grass::grown_by(span.x * span.y), depth: Some(lawn.depth as f64), terrain: terrain_of(spec, foot) }
     } else {
         Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, ..Lay::default() }
     };
@@ -73,11 +73,34 @@ pub const SHARP: f64 = 32.0;
 /// change to the ground (see [`crate::tree::Sculpt::tufts`]). Over
 /// [`FLATTENS`] and [`SHARP`] together, so no touch before it reads as one.
 pub const TUFTS: f64 = 64.0;
+/// What an added point says of a landscape's terrain (see
+/// [`crate::grass::terrain`]): this and the terrain's seed, a whole number
+/// under [`TERRAIN_SEEDS`], in its middle number; where the landscape's
+/// middle was, its breadth in place of a range and its height in place of
+/// an amount. Over [`TUFTS`], so no touch before it reads as one. A touch
+/// and not a setting, so that the terrain moves with the lawn, grows with
+/// Area Size and is undone as a touch is; and every touch after it works
+/// on it.
+pub const TERRAIN: f64 = 128.0;
+/// How many seeds a terrain touch may have: few enough that its middle
+/// number is a whole number a save writes exactly.
+pub const TERRAIN_SEEDS: u32 = 1 << 20;
+
+/// Whether an added point of a landscape is its terrain (see [`TERRAIN`]).
+pub fn is_terrain(by: DVec3) -> bool {
+    by.y >= TERRAIN
+}
+
+/// The terrain a landscape's added points lay its ground on, from its foot:
+/// the first terrain touch's, if it has one (see [`TERRAIN`]).
+pub fn terrain_of(spec: &Spec, foot: DVec3) -> Option<crate::grass::Terrain> {
+    spec.pulls.iter().find(|(_, by)| is_terrain(*by)).map(|(at, by)| crate::grass::Terrain { at: (*at - foot).truncate(), breadth: by.x.max(1.0), height: by.z, seed: (by.y - TERRAIN).clamp(0.0, (TERRAIN_SEEDS - 1) as f64) as u32 })
+}
 
 /// The touches on a patch of grass's ground, as its added points have them.
 pub(super) fn grass_touches(spec: &Spec, foot: DVec3) -> Vec<crate::tree::Sculpt> {
-    // (anything from 32 up is sharp, and of what is left anything but 0 flattens, as anything but 0 always did)
-    spec.pulls.iter().map(|(at, by)| crate::tree::Sculpt { at: *at - foot, range: if by.x > 0.0 { by.x } else { spec.pull_reach }, flatten: by.y < TUFTS && by.y % SHARP != 0.0, sharp: by.y < TUFTS && by.y >= SHARP, amount: by.z, tufts: by.y >= TUFTS }).collect()
+    // (anything from 32 up is sharp, and of what is left anything but 0 flattens, as anything but 0 always did; the terrain is no touch of the brush, see `terrain_of`)
+    spec.pulls.iter().filter(|(_, by)| !is_terrain(*by)).map(|(at, by)| crate::tree::Sculpt { at: *at - foot, range: if by.x > 0.0 { by.x } else { spec.pull_reach }, flatten: by.y < TUFTS && by.y % SHARP != 0.0, sharp: by.y < TUFTS && by.y >= SHARP, amount: by.z, tufts: by.y >= TUFTS }).collect()
 }
 
 /// The plant a spec describes, as the solid its bricks were fitted to:
@@ -209,7 +232,12 @@ pub fn landscape_area(spec: &mut Spec) {
 /// it lies on: for whoever flattens it to the height it has somewhere.
 pub fn grass_ground(spec: &Spec, at: DVec3) -> f64 {
     let Some(foot) = spec.points.first().copied() else { return 0.0 };
-    crate::tree::ground(&grass_touches(spec, foot), at - foot)
+    // (on its terrain, if it has one: read from the grid the ground is made from, see `grass::terrain_height`)
+    let start = match terrain_of(spec, foot) {
+        Some(_) => tree_lay(spec, foot).map_or(0.0, |(lay, _)| crate::grass::terrain_height(&spec.grass, &lay, spec.radius, at - foot)),
+        None => 0.0,
+    };
+    crate::tree::ground_on(start, &grass_touches(spec, foot), at - foot)
 }
 
 /// Whether a lawn along `lay`, its blades `height` long and reaching

@@ -182,4 +182,6 @@ smooth curves out at full size before anything is cut.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The Canvas's Geometrize style is translated
+from geometrize-lib, also MIT; its notice is in
+[THIRD-PARTY.md](THIRD-PARTY.md).

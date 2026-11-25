@@ -39,6 +39,19 @@ pub enum Kind {
     /// two whole numbers in one range, `[along, across]`: two values of the
     /// save line, `{name}_along` and `{name}_across`, and two sliders
     Pair,
+    /// the least and the most of something drawn between them, `[least,
+    /// most]`, in one range: two values of the save line, `{name}_min` and
+    /// `{name}_max`, the least never over the most; drawn as a row of a
+    /// table with a Min and a Max column (the Landscape's Randomization
+    /// Settings, the user, 2026-11-23)
+    Range,
+}
+
+impl Kind {
+    /// Whether it is two values of the save line.
+    pub fn two(self) -> bool {
+        matches!(self, Kind::Pair | Kind::Range)
+    }
 }
 
 /// One setting of a table: what the panel, its help and MCP need of it.
@@ -84,14 +97,14 @@ pub fn mcp_lines(fields: &[&Field], old: &str, new: &str, new_is: &str) -> Vec<S
     for f in fields {
         let range = match f.kind {
             Kind::Whole | Kind::Number => format!(", {} to {}", f.low, f.high),
-            Kind::Pair => format!(", {} to {} each", f.low, f.high),
+            Kind::Pair | Kind::Range => format!(", {} to {} each", f.low, f.high),
             Kind::Flag => ", 1 or 0".to_string(),
             Kind::Seed | Kind::Word => String::new(),
         };
-        let (name, unset, asked) = if f.kind == Kind::Pair { (names(&[f]).replace(',', " and "), format!("{} and {}", old[k], old[k + 1]), format!("{} and {}", new[k], new[k + 1])) } else { (f.name.to_string(), words(old[k], f.kind), words(new[k], f.kind)) };
+        let (name, unset, asked) = if f.kind.two() { (names(&[f]).replace(',', " and "), format!("{} and {}", old[k], old[k + 1]), format!("{} and {}", new[k], new[k + 1])) } else { (f.name.to_string(), words(old[k], f.kind), words(new[k], f.kind)) };
         let started = if asked == unset { String::new() } else { format!(", {asked} {new_is}") };
         out.push(format!("{name}{range} ({unset} if not given{started}): {}.", f.mcp));
-        k += if f.kind == Kind::Pair { 2 } else { 1 };
+        k += if f.kind.two() { 2 } else { 1 };
     }
     out
 }
@@ -125,7 +138,7 @@ pub fn mcp_lines_by_kind(fields: &[&Field], old: &str, kinds: &[(&str, String)])
         // (a table by kind has no pair, so a field's place in the line is its place in the table)
         let range = match f.kind {
             Kind::Whole | Kind::Number => format!(", {} to {}", f.low, f.high),
-            Kind::Pair => format!(", {} to {} each", f.low, f.high),
+            Kind::Pair | Kind::Range => format!(", {} to {} each", f.low, f.high),
             Kind::Flag => ", 1 or 0".to_string(),
             Kind::Seed | Kind::Word => String::new(),
         };
@@ -152,9 +165,9 @@ pub fn mcp_lines_by_kind(fields: &[&Field], old: &str, kinds: &[(&str, String)])
 }
 
 /// A table's names in its save line's order, with commas between: each
-/// setting's own, and a pair's two (`{name}_along,{name}_across`).
+/// setting's own, and a pair's two (`{name}_along,{name}_across`), or a range's (`{name}_min,{name}_max`).
 pub fn names(fields: &[&Field]) -> String {
-    fields.iter().map(|f| if f.kind == Kind::Pair { format!("{0}_along,{0}_across", f.name) } else { f.name.to_string() }).collect::<Vec<_>>().join(",")
+    fields.iter().map(|f| if f.kind == Kind::Pair { format!("{0}_along,{0}_across", f.name) } else if f.kind == Kind::Range { format!("{0}_min,{0}_max", f.name) } else { f.name.to_string() }).collect::<Vec<_>>().join(",")
 }
 
 /// A table of settings: see the module's comment, and [`crate::grass::Grass`]
@@ -169,7 +182,9 @@ pub fn names(fields: &[&Field]) -> String {
 /// which `clamped` holds to its range and sets to its default if it is not
 /// a number), `flag`, `seed`, `word(Type, WORDS)` or `pair(low, high)` (two
 /// whole numbers `[along, across]`, saved as `{name}_along` and
-/// `{name}_across`, each held to the range), and the facts in
+/// `{name}_across`, each held to the range), `range(low, high)` (two whole
+/// numbers `[least, most]`, saved as `{name}_min` and `{name}_max`, each held
+/// to the range and the least to no more than the most), and the facts in
 /// braces are [`Field`]'s (`label`, `unit`, `log`, `step`, `help`, `mcp`);
 /// any left out are blank. The default is what a setting not given
 /// is, in a save line or from MCP; `new` is written only where a form the
@@ -382,24 +397,30 @@ macro_rules! settings {
     (@ty seed ()) => { u64 };
     (@ty word ($t:ty, $words:expr)) => { $t };
     (@ty pair ($low:expr, $high:expr)) => { [i32; 2] };
+    (@ty range ($low:expr, $high:expr)) => { [i32; 2] };
     (@kind whole) => { $crate::settings::Kind::Whole };
     (@kind number) => { $crate::settings::Kind::Number };
     (@kind flag) => { $crate::settings::Kind::Flag };
     (@kind seed) => { $crate::settings::Kind::Seed };
     (@kind word) => { $crate::settings::Kind::Word };
     (@kind pair) => { $crate::settings::Kind::Pair };
+    (@kind range) => { $crate::settings::Kind::Range };
     (@low whole ($low:expr, $high:expr)) => { $low as f64 };
     (@low number ($low:expr, $high:expr)) => { $low };
     (@low pair ($low:expr, $high:expr)) => { $low as f64 };
+    (@low range ($low:expr, $high:expr)) => { $low as f64 };
     (@low $kind:ident ($($arg:tt)*)) => { 0.0 };
     (@high whole ($low:expr, $high:expr)) => { $high as f64 };
     (@high number ($low:expr, $high:expr)) => { $high };
     (@high pair ($low:expr, $high:expr)) => { $high as f64 };
+    (@high range ($low:expr, $high:expr)) => { $high as f64 };
     (@high $kind:ident ($($arg:tt)*)) => { 0.0 };
     (@clamp $read:ident, $value:expr, [$clamp:path], $old:expr, $($rest:tt)*) => { $clamp(&$read) };
     (@clamp $read:ident, $value:expr, [], $old:expr, whole ($low:expr, $high:expr)) => { $value.clamp($low, $high) };
     (@clamp $read:ident, $value:expr, [], $old:expr, number ($low:expr, $high:expr)) => { if $value.is_finite() { $value.clamp($low, $high) } else { $old } };
     (@clamp $read:ident, $value:expr, [], $old:expr, pair ($low:expr, $high:expr)) => { $value.map(|v: i32| v.clamp($low, $high)) };
+    // (the least no more than the most: two given the wrong way round are taken as the range between them)
+    (@clamp $read:ident, $value:expr, [], $old:expr, range ($low:expr, $high:expr)) => { { let [a, b] = $value.map(|v: i32| v.clamp($low, $high)); [a.min(b), a.max(b)] } };
     (@clamp $read:ident, $value:expr, [], $old:expr, $kind:ident ($($arg:tt)*)) => { $value };
     (@visit $v:ident, $name:expr, $place:expr, whole ($low:expr, $high:expr)) => { $v.whole($name, $place) };
     (@visit $v:ident, $name:expr, $place:expr, number ($low:expr, $high:expr)) => { $v.number($name, $place) };
@@ -407,6 +428,7 @@ macro_rules! settings {
     (@visit $v:ident, $name:expr, $place:expr, seed ()) => { $v.seed($name, $place) };
     (@visit $v:ident, $name:expr, $place:expr, word ($t:ty, $words:expr)) => { $v.word($name, $place, &$words) };
     (@visit $v:ident, $name:expr, $place:expr, pair ($low:expr, $high:expr)) => { $v.whole(concat!($name, "_along"), &mut $place[0]).and_then(|_| $v.whole(concat!($name, "_across"), &mut $place[1])) };
+    (@visit $v:ident, $name:expr, $place:expr, range ($low:expr, $high:expr)) => { $v.whole(concat!($name, "_min"), &mut $place[0]).and_then(|_| $v.whole(concat!($name, "_max"), &mut $place[1])) };
 }
 pub(crate) use settings;
 

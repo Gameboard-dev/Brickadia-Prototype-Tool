@@ -663,6 +663,10 @@ pub struct State {
     /// picture drawn from a prompt (see `canvas`)
     #[cfg(not(target_arch = "wasm32"))]
     pub generation: Generation,
+    /// the face of a Canvas with one picture a face that the panel's and
+    /// MCP's picture actions go to (see `canvas`); `None` for the first
+    /// face listed
+    pub canvas_face: Option<brickloft_core::canvas::faces::Face>,
     /// how the form being edited is coloured
     pub paint: Paint,
     /// the workspace's other forms; the one being edited is the fields above
@@ -671,6 +675,9 @@ pub struct State {
     /// being edited (colours, forms added, removed or swapped), so the view
     /// knows to redraw.
     pub scene: u64,
+    /// What the form being edited was last drawn by that builds nothing
+    /// (see [`State::note_look`]): its panes' alpha and its pond's water.
+    pub(crate) look: Option<Look>,
     /// whether opening a saved form adds it to the workspace or replaces
     /// the form being edited
     pub open_adds: bool,
@@ -901,8 +908,8 @@ pub struct State {
     /// the forms set down without bricks being built, as one job (see [`State::jobs`])
     planting: Option<Planting>,
     /// The workspace just after a Randomize set its plants down, while
-    /// they are being built: Cancel takes the Randomize back if nothing
-    /// has changed since (see [`State::cancel`]).
+    /// they are being built: while there is one, Cancel stops its plants
+    /// where they are (see [`State::cancel`]).
     randomized: Option<Snapshot>,
     /// The settings and the touches of the landscape being edited when its
     /// ground was last followed, `None` until a frame after it was loaded
@@ -1328,9 +1335,11 @@ impl State {
             gif: crate::gif::Controls::default(),
             #[cfg(not(target_arch = "wasm32"))]
             generation: Generation::default(),
+            canvas_face: None,
             paint: Paint::default(),
             others: Vec::new(),
             scene: 0,
+            look: None,
             open_adds: false,
             panel_right: 0.0,
             view_top: 0.0,

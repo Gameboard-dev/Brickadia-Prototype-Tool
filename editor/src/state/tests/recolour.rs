@@ -74,9 +74,14 @@ fn changes_no_brick(state: &mut State, change: impl FnOnce(&mut State), shows: b
     state.refresh(|| 0.0);
     state.record();
     let fitted = Fitted::of(state);
+    let scene = state.scene;
     change(state);
     built_nothing(state, &fitted, what);
     fitted.told(state, shows, writes, what);
+    // and the frame is told to draw it again, as it is told of nothing else
+    // here: without, a Transparency moved in the panel was seen only once
+    // something else was built (the user, 2026-11-24; see `State::note_look`)
+    assert_eq!(state.scene != scene, shows, "{what}: whether the view is told to draw the bricks again");
     state.record();
     assert!(state.undo(), "{what}: no step to take back");
     built_nothing(state, &fitted, &format!("{what}, taken back"));

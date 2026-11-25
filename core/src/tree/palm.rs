@@ -44,7 +44,14 @@ pub(super) fn palm(g: &mut Grown, tree: &Tree, height: f64, spread: f64, date: b
     // The lean: steepest at the foot, gone by the top. The slope at
     // height t (0 to 1) is `steep * (1 - t)^1.7`, and the stem's place is
     // the sum of the slopes below it.
-    let (way, steep) = (g.between(0.0, TAU), lean * if date { 0.3 } else { 0.85 });
+    // (And steeper the more it leans, by its fourth power, so that Bend at
+    // its top is a palm grown out over a beach, its crown some 42 degrees
+    // from its foot (a date palm's 18), and near its start, 45, much as it
+    // was. The slope at the foot was the Bend times 0.85 alone: at 100 the
+    // crown stood 17 degrees off, and a landscape's palms, 20 to 70, 4 to
+    // 13, which the user found "imperceptible", 2026-11-23. Coastal coconut
+    // palms lean 20 to 45 degrees and more out to the light over the shore.)
+    let (way, steep) = (g.between(0.0, TAU), if date { 0.3 * lean + 0.6 * lean.powi(4) } else { 0.85 * lean + 1.6 * lean.powi(4) });
     let (wave, wave_at) = (g.between(-0.012, 0.012) * top * (0.3 + lean), g.between(0.0, TAU));
     let towards = DVec3::new(way.cos(), way.sin(), 0.0);
     let cross = DVec3::new(-way.sin(), way.cos(), 0.0);

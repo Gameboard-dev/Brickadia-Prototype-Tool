@@ -104,7 +104,7 @@ impl State {
             // (a seed of the stroke's own, so that one stroke over another's ground finds other plants)
             self.foliage_strokes += 1;
             let seed = self.spec.grass.landscape.wrapping_mul(1000).wrapping_add(self.foliage_strokes);
-            let density = brickloft_core::grass::land::Density { trees: 0, bushes: 0, flowers: 0, fungi: 0 };
+            let density = brickloft_core::grass::land::Density { trees: 0, bushes: 0, flowers: 0, fungi: 0, ranges: brickloft_core::grass::land::Ranges::of(&self.spec.grass) };
             let density = match category {
                 brickloft_core::tree::Category::Fungi => brickloft_core::grass::land::Density { fungi: foliage.intensity, ..density },
                 brickloft_core::tree::Category::Flower => brickloft_core::grass::land::Density { flowers: foliage.intensity, ..density },

@@ -213,3 +213,32 @@ fn a_banana_grows_in_a_clump_of_stems_clear_of_one_another_each_grown_one_with_i
         }
     }
 }
+
+/// How far a palm leans, in degrees: its trunk's top from its foot, off
+/// upright.
+fn lean_of(kind: Kind, bend: i32, seed: u64) -> f64 {
+    let height = 90.0;
+    let tree = Tree { seed, bend, ..Tree::of(kind) };
+    let trunk = trunk(&tree, height, spread_at(kind, height)).unwrap();
+    let (foot, top) = (trunk.path[0], *trunk.path.last().unwrap());
+    (top - foot).truncate().length().atan2(top.z - foot.z).to_degrees()
+}
+
+/// The user, 2026-11-23: "The lean on palm trees is also imperceptible."
+/// Measured from the trunk's foot to its top, a coconut palm 90 tall
+/// leaned 17 degrees at Bend 100, 8 at its start, 45, and 4 to 13 over
+/// the 20 to 70 a landscape gave its palms. At 100 now it leans as a palm
+/// grown out over a beach, 35 degrees or more; at 45 within a few degrees
+/// of what it was; and more the more it is bent. A date palm, upright by
+/// nature, a little more than it did.
+#[test]
+fn a_palm_leans_clearly_at_the_top_of_its_bend() {
+    for seed in 1..=4u64 {
+        let leans: Vec<f64> = [0, 20, 45, 70, 100].iter().map(|bend| lean_of(Kind::Palm, *bend, seed)).collect();
+        println!("seed {seed}: coconut palm at Bend 0, 20, 45, 70, 100: {:?} degrees; date palm at 100: {:.1}", leans.iter().map(|l| (l * 10.0).round() / 10.0).collect::<Vec<_>>(), lean_of(Kind::DatePalm, 100, seed));
+        assert!(leans.windows(2).all(|w| w[1] > w[0] - 0.5), "seed {seed}: {leans:?}");
+        assert!(leans[4] >= 35.0, "seed {seed}: at Bend 100 the palm leans {:.1} degrees", leans[4]);
+        assert!((6.0..=13.0).contains(&leans[2]), "seed {seed}: at Bend 45 the palm leans {:.1} degrees", leans[2]);
+        assert!(lean_of(Kind::DatePalm, 100, seed) >= 12.0, "seed {seed}: a date palm at Bend 100 leans {:.1}", lean_of(Kind::DatePalm, 100, seed));
+    }
+}
