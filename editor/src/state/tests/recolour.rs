@@ -250,17 +250,7 @@ fn what_no_brick_depends_on_changes_no_brick() {
 #[test]
 fn a_canvass_transparency_colours_its_picture_and_builds_nothing() {
     use brickloft_core::glass::{intensity, FRAME};
-    let mut state = State::new();
-    state.form = Menu::Circle;
-    state.preset();
-    (state.spec.radius, state.spec.depth, state.spec.fill, state.spec.plane) = (16.0, 3, true, 1);
-    state.set_texture(crate::state::Texture::Canvas);
-    // (a picture of two colours a side, so that the face is not one colour)
-    let image = brickloft_core::canvas::pixels::Image { w: 64, h: 64, rgb: (0..64 * 64).flat_map(|i| if i % 64 < 32 { [200, 40, 40] } else { [40, 60, 200] }).collect() };
-    let png = crate::image_file::encode_png(&image).unwrap();
-    let face = brickloft_core::canvas::face_box(&state.full_spec()).expect("a circle's face");
-    state.give_picture(crate::image_file::source(&png, face, None, None).unwrap());
-    state.refresh(|| 0.0);
+    let mut state = a_canvas();
     for step in [0, 5, 10] {
         state.spec.canvas = Some(brickloft_core::canvas::Canvas { transparency: step, ..state.spec.canvas.unwrap() });
         state.refresh(|| 0.0);
@@ -282,4 +272,209 @@ fn a_canvass_transparency_colours_its_picture_and_builds_nothing() {
     }
     changes_no_brick(&mut state, |s| s.spec.canvas = Some(brickloft_core::canvas::Canvas { transparency: 7, ..s.spec.canvas.unwrap() }), true, true, "Canvas Transparency");
     changes_no_brick(&mut state, |s| s.spec.canvas = Some(brickloft_core::canvas::Canvas { transparency: 0, ..s.spec.canvas.unwrap() }), true, true, "Canvas Transparency to opaque");
+}
+
+/// A Canvas on a filled circle of radius 16, three deep, at Transparency 0,
+/// with a picture of two colours a side, so that the face is not one colour.
+fn a_canvas() -> State {
+    let mut state = State::new();
+    state.form = Menu::Circle;
+    state.preset();
+    (state.spec.radius, state.spec.depth, state.spec.fill, state.spec.plane) = (16.0, 3, true, 1);
+    state.set_texture(crate::state::Texture::Canvas);
+    let image = brickloft_core::canvas::pixels::Image { w: 64, h: 64, rgb: (0..64 * 64).flat_map(|i| if i % 64 < 32 { [200, 40, 40] } else { [40, 60, 200] }).collect() };
+    let png = crate::image_file::encode_png(&image).unwrap();
+    let face = brickloft_core::canvas::face_box(&state.full_spec()).expect("a circle's face");
+    state.give_picture(crate::image_file::source(&png, face, None, None).unwrap());
+    state.refresh(|| 0.0);
+    state
+}
+
+/// What the card has of the form being edited, given it as the frame loop
+/// gives a form coloured a tile at a time (`lib.rs`, with `own_painter`):
+/// its solid bricks by tile, every tile again where its colouring changed,
+/// and its bricks seen through by their alpha as a layer, told whether the
+/// form's bricks are those of the last frame (`state::same_bricks`).
+#[derive(Default)]
+struct Card {
+    shown: crate::shown::Shown,
+    parts: crate::tiles::Parts,
+    painter: Option<Painter>,
+    from: Option<DrawnFrom>,
+    through: std::collections::BTreeMap<crate::tiles::Key, Vec<(CellBrick, Option<crate::paint::Rgba>)>>,
+    tiles: std::collections::BTreeMap<crate::tiles::Key, Arc<Vec<crate::tiles::Drawn>>>,
+    clear: Vec<crate::render::Seen>,
+}
+
+impl Card {
+    /// One frame: `state`'s form given over where it changed, and what is
+    /// ready taken, as the frame loop takes it before it draws.
+    fn frame(&mut self, state: &State) {
+        let painter = state.own_painter().expect("coloured a tile at a time");
+        let now = state.drawn_from().0;
+        let recoloured = self.from.as_ref().is_some_and(|was| same_bricks(was, &now));
+        self.from = Some(now);
+        let fresh = self.painter.as_ref() != Some(&painter);
+        let changed = self.parts.take(&state.built.bricks, &state.built.shades, fresh);
+        self.painter = Some(painter.clone());
+        for key in &changed.gone {
+            self.shown.tile(0, *key, Vec::new());
+            self.through.remove(key);
+        }
+        for key in &changed.now {
+            let (mut drawn, mut through) = (Vec::new(), Vec::new());
+            for (b, shade) in self.parts.of(key) {
+                painter.paint(b, *shade, |piece, colour| match painter.through(colour) {
+                    Some(_) => through.push((piece, colour)),
+                    None => drawn.push((piece, drawn_colour(colour, None), [false; 3])),
+                });
+            }
+            self.shown.tile(0, *key, drawn);
+            self.through.insert(*key, through);
+        }
+        // (each brick seen through with its box and the key of its colour, as the frame loop lays it; its place kept in its matrix, to be found again)
+        let (mut clear, mut boxes) = (Vec::new(), Vec::new());
+        for (b, colour) in self.through.values().flatten() {
+            let [r, g, blue, solid] = seen_through(&state.waters(), *colour, 0).expect("seen through");
+            clear.push(crate::render::Seen { look: 0, at: three_d::Mat4::from_translation(three_d::vec3(b.min[0] as f32, b.min[1] as f32, b.min[2] as f32)), colour: [r, g, blue, solid], form: 0, bits: crate::faces::ALL });
+            let low = b.min.map(|v| 2 * v);
+            boxes.push(((low, [0, 1, 2].map(|k| low[k] + 2 * b.ext[k]), crate::faces::fills(b)), u32::from_le_bytes([r, g, blue, solid]) as u64));
+        }
+        self.shown.seen(crate::render::Layer::WaterOwn, Vec::new(), Vec::new(), recoloured);
+        self.shown.seen(crate::render::Layer::ClearOwn, clear, boxes, recoloured);
+        self.take();
+    }
+
+    /// What is ready for the card, taken as the frame loop takes it.
+    fn take(&mut self) {
+        while let Some(group) = self.shown.next() {
+            for ready in group.into_iter().filter(|ready| ready.set == 0 && ready.key != crate::given::NEAR_KEY) {
+                if ready.bricks.is_empty() {
+                    self.tiles.remove(&ready.key);
+                } else {
+                    self.tiles.insert(ready.key, ready.bricks);
+                }
+            }
+        }
+        for (layer, bricks) in self.shown.take_seen() {
+            if layer == crate::render::Layer::ClearOwn {
+                self.clear = bricks;
+            }
+        }
+    }
+
+    /// The frames after, until every bit has come.
+    fn settle(&mut self) {
+        let start = std::time::Instant::now();
+        while !self.shown.idle() {
+            assert!(start.elapsed().as_secs() < 60, "the thread answered nothing");
+            self.take();
+        }
+        self.take();
+    }
+
+    /// That the card has each brick of `state`'s form once, solid where it
+    /// is drawn solid and seen through where it is, as `what` says.
+    fn holds_each_once(&self, state: &State, what: &str) {
+        let waters = state.waters();
+        let painted = state.painted();
+        let mut solid: Vec<[i32; 3]> = painted.iter().filter(|b| seen_through(&waters, b.1, 0).is_none()).map(|b| b.0.min).collect();
+        let mut seen: Vec<[i32; 3]> = painted.iter().filter(|b| seen_through(&waters, b.1, 0).is_some()).map(|b| b.0.min).collect();
+        let mut card_solid: Vec<[i32; 3]> = self.tiles.values().flat_map(|tile| tile.iter().map(|d| d.0.min)).collect();
+        let mut card_seen: Vec<[i32; 3]> = self.clear.iter().map(|s| [s.at.w.x as i32, s.at.w.y as i32, s.at.w.z as i32]).collect();
+        for list in [&mut solid, &mut seen, &mut card_solid, &mut card_seen] {
+            list.sort_unstable();
+        }
+        let (mut all, mut card) = ([solid.clone(), seen.clone()].concat(), [card_solid.clone(), card_seen.clone()].concat());
+        all.sort_unstable();
+        card.sort_unstable();
+        let missing = all.iter().filter(|b| card.binary_search(b).is_err()).count();
+        let doubled = card.len() + missing - all.len();
+        assert!(missing == 0 && doubled == 0, "{what}: of {} bricks, {missing} missing and {doubled} drawn twice ({} solid and {} seen through on the card, {} and {} drawn)", all.len(), card_solid.len(), card_seen.len(), solid.len(), seen.len());
+        assert!(card_solid == solid && card_seen == seen, "{what}: a brick drawn solid that is seen through, or the other way");
+    }
+}
+
+/// The user, 2026-11-25: "Setting transparency to anything other than 0
+/// for Canvas results in a fully transparent (invisible) Canvas with the
+/// exception of the border. ... there is a significant delay between
+/// setting a new transparency value and seeing it render." A Canvas's
+/// picture is solid at Transparency 0 and seen through above it, so a
+/// change between the two moves it between the solid tiles and the layer
+/// seen through: in the next frame the card has each of its bricks once,
+/// in one or the other. So does a plain and a stained window, whose panes
+/// are glass at every step. None is built again.
+#[test]
+fn a_transparency_changed_is_drawn_whole_in_the_next_frame() {
+    use brickloft_core::canvas::Canvas;
+    let canvas = |s: &mut State, step: i32| s.spec.canvas = Some(Canvas { transparency: step, ..s.spec.canvas.unwrap() });
+    let pane = |s: &mut State, step: i32| s.spec.glass = Some(Glass { transparency: step, ..s.spec.glass.unwrap() });
+    let window = |kind: Kind| {
+        let window = stained_window(Pattern::Random);
+        let spec = Spec { glass: Some(Glass { kind, ..window.glass.unwrap() }), ..window };
+        let mut state = State::new();
+        let colours = crate::paint::palette(crate::paint::glass_texture(&spec));
+        state.load_spec(spec);
+        state.paint = Paint { mode: crate::paint::Mode::Pattern, colours, ..Paint::default() };
+        state
+    };
+    let forms: [(&str, State, &dyn Fn(&mut State, i32)); 3] = [("Canvas", a_canvas(), &canvas), ("Plain window", window(Kind::Plain), &pane), ("Stained window", window(Kind::Stained), &pane)];
+    for (what, mut state, set) in forms {
+        set(&mut state, 0);
+        state.refresh(|| 0.0);
+        let mut card = Card::default();
+        card.frame(&state);
+        card.settle();
+        card.holds_each_once(&state, &format!("{what} at 0"));
+        let built = state.built.clone();
+        let mut was = 0;
+        for step in [5, 0, 10, 0] {
+            set(&mut state, step);
+            state.refresh(|| 0.0);
+            card.frame(&state);
+            card.holds_each_once(&state, &format!("{what} from {was} to {step}, the next frame"));
+            card.settle();
+            card.holds_each_once(&state, &format!("{what} from {was} to {step}, its bits come"));
+            was = step;
+        }
+        assert!(Arc::ptr_eq(&built, &state.built), "{what}: built again");
+    }
+}
+
+/// A Canvas joined to a pillar standing through its middle, made
+/// see-through: the join is kept (it goes by the bricks), and the Canvas
+/// is drawn in its new Transparency, its cut bricks among them, as a join
+/// made afresh draws it, and not by the drawing made on the join's thread
+/// in the old one (see `drawing::DrawnBy`).
+#[test]
+fn a_canvas_joined_to_a_pillar_keeps_the_join_and_is_drawn_in_its_new_transparency() {
+    use brickloft_core::canvas::Canvas;
+    let canvas = a_canvas();
+    let (lo, hi) = canvas.bounds.expect("the Canvas's box");
+    // (through its frame, at its edge along x)
+    let middle = [0, 1, 2].map(|k| if k == 0 { hi[0] as f64 - 1.5 } else { ((lo[k] + hi[k]) / 2) as f64 + 0.5 });
+    let mut state = State::new();
+    state.load_spec(Spec { form: Form::Cube, points: vec![DVec3::from_array(middle)], radius: 3.0, fill: true, ..Spec::default() });
+    state.refresh(|| 0.0);
+    state.add_form_at(canvas.full_spec(), Some(canvas.place));
+    state.paint = canvas.paint.clone();
+    state.spec.blend = Some(0.0);
+    state.refresh(|| 0.0);
+    state.painted_whole();
+    let parts = state.joins.borrow().as_ref().unwrap().1.clone();
+    assert!(state.painted_of(&|_| true).1[0].is_some(), "the Canvas was not drawn on its join's thread");
+    let before = state.painted();
+    state.spec.canvas = Some(Canvas { transparency: 5, ..state.spec.canvas.unwrap() });
+    state.build_ms = 1000.0;
+    state.refresh_behind(|| 0.0);
+    assert!(!state.fitting() && state.built_as_asked());
+    let drawings = state.painted_of(&|_| true).1;
+    let now = state.joins.borrow().as_ref().unwrap().1.clone();
+    assert!(parts.iter().zip(&now).all(|(a, b)| Arc::ptr_eq(a, b)), "the join was put together again for a change of Transparency");
+    assert!(drawings[0].is_none(), "drawn as it was drawn in its old Transparency");
+    let painted = state.painted();
+    assert!(painted != before, "not recoloured");
+    assert!(painted.iter().filter(|b| b.2 == 0).any(|b| b.1.is_some_and(|c| c[3] == brickloft_core::canvas::alpha(5))), "its picture not seen through");
+    *state.joins.borrow_mut() = None;
+    assert!(state.painted() == painted, "not drawn as a join made afresh draws it");
 }

@@ -966,6 +966,10 @@ pub fn run_form(launch: launch::Launch) {
                 let seen = |colour: &Option<paint::Rgba>, form: usize| state::seen_through(&waters, *colour, form);
                 for (set, now) in now_from.into_iter().enumerate().filter(|(set, _)| stale[*set]) {
                     let own = set == 1;
+                    // (its bricks those of the last time, coloured otherwise: its layers seen through are given at once, see `shown::Shown::seen`)
+                    // (another form as it was is skipped: it was compared whole for `stale_rest`)
+                    let kept = |n: usize| !own && stale_rest.get(n) == Some(&false);
+                    let recoloured = shown_from[set].as_ref().is_some_and(|was| was.len() == now.len() && was.iter().zip(&now).enumerate().all(|(n, (was, now))| kept(n) || state::same_bricks(was, now)));
                     shown_from[set] = Some(now);
                     // (water is in its own set, and so casts no shadow on its bed and is not what a click lands on;
                     // a brick seen through by its alpha casts no shadow either, and is clicked on)
@@ -1088,8 +1092,8 @@ pub fn run_form(launch: launch::Launch) {
                     // (the faces where glass meets glass of its colour, hidden: see `faces::seen_bits`; over the whole layer, since
                     // glass of one form hides the face it shares with another's; worked out on `shown`'s thread, and given to the card below when they come)
                     if (own && !own_seen_same) || seen_changed {
-                        visible.seen(if own { render::Layer::WaterOwn } else { render::Layer::Water }, wet.0, wet.1);
-                        visible.seen(if own { render::Layer::ClearOwn } else { render::Layer::Clear }, clear.0, clear.1);
+                        visible.seen(if own { render::Layer::WaterOwn } else { render::Layer::Water }, wet.0, wet.1, recoloured);
+                        visible.seen(if own { render::Layer::ClearOwn } else { render::Layer::Clear }, clear.0, clear.1, recoloured);
                     }
                     lap!(Sets);
                     if !own {
