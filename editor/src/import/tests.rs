@@ -567,7 +567,8 @@ fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name(
     assert_eq!(state.bounds.map(|b| (b.0[2], b.1[2])), Some((0, 24)));
     let smaller = state.built.bricks.len();
     assert!(smaller < first, "{first} bricks, then {smaller}");
-    assert!(Arc::ptr_eq(&mesh, state.spec.import.mesh.as_ref().unwrap()) && Arc::ptr_eq(&mesh, &open(&name, state.spec.import.up, state.spec.import.smooth).unwrap()));
+    // (the form's own mesh, not the shared list of meshes in hand: tests run side by side open meshes of their own and can push this one off that list, so asking `open` again here failed one run in three)
+    assert!(Arc::ptr_eq(&mesh, state.spec.import.mesh.as_ref().unwrap()));
     // fewer colours asked for are the mesh's own again, as many as asked
     state.spec.import.colours = 3;
     state.paint = paint_of(&state.spec).unwrap();
