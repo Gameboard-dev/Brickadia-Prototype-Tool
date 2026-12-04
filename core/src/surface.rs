@@ -31,7 +31,10 @@ pub const STEP_DEGREES: f64 = 30.0;
 /// Upper edges of the bands the outside is sorted into, in degrees.
 pub const BANDS: [f64; 5] = [10.0, 20.0, 30.0, 45.0, 180.0];
 
-/// Most cells a survey will index (4 bytes each).
+/// Most cells a survey will index (4 bytes each). A limit of its own and
+/// not the build's ([`crate::spec::Spec::most_cells`]): only a report asks
+/// for a survey, never a build, so a form too large for one is still
+/// built and drawn, and its report says why it has no survey.
 const MAX_CELLS: usize = 16_000_000;
 
 /// One face of one brick, as far as it is exposed.
@@ -91,7 +94,8 @@ struct Grid {
     dims: [usize; 3],
     owner: Vec<u32>,
     /// the cells with more than one brick, and the others in each: half
-    /// bricks either side of a diagonal share a box (see `fit_ribbon`)
+    /// bricks either side of a diagonal share a box (see the creases in
+    /// `fit_lathe`)
     shared: std::collections::HashMap<usize, Vec<u32>>,
 }
 
@@ -625,13 +629,12 @@ mod tests {
     use crate::shapes::{all_masks, CUBE};
     use crate::spec::{build, Form, Spec};
 
-    fn sphere(radius: f64, wedges: bool) -> Spec {
+    fn sphere(radius: f64) -> Spec {
         Spec {
             form: Form::Sphere,
             points: vec![DVec3::splat(0.5)],
             radius,
             fill: true,
-            wedges,
             ..Spec::default()
         }
     }
@@ -642,6 +645,7 @@ mod tests {
         // shape's true surface, whatever its size
         for mask in all_masks() {
             let b = CellBrick {
+                special: crate::shapes::Special::NONE,
                 mask,
                 min: [3, -2, 5],
                 ext: [2, 3, 4],
@@ -711,20 +715,9 @@ mod tests {
             assert!((s.area / 1018.0 - 1.0).abs() < 0.6, "area {}", s.area);
             s
         };
-        let (cubes, wedges) = (measure(&sphere(9.0, false)), measure(&sphere(9.0, true)));
-        assert!(
-            cubes.stepped / cubes.area > 0.3,
-            "cubes: {} of {}",
-            cubes.stepped,
-            cubes.area
-        );
-        assert!(
-            wedges.stepped < cubes.stepped * 0.8,
-            "wedges {} vs cubes {}",
-            wedges.stepped,
-            cubes.stepped
-        );
-        assert!(wedges.mean_angle < cubes.mean_angle);
+        // (it was measured against the same sphere in cubes alone, before forms were always built with ramps: 0.3 of its area was steps)
+        let wedges = measure(&sphere(9.0));
+        assert!(wedges.stepped / wedges.area < 0.3 * 0.8, "wedges: {} of {}", wedges.stepped, wedges.area);
         // a cube's faces are square to itself: nothing is off at all
         let cube = Spec {
             form: Form::Spline,

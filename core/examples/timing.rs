@@ -20,12 +20,11 @@ fn threads(runs: usize) {
     let at = |x: f64, y: f64, z: f64| DVec3::new(x + 0.5, y + 0.5, z + 0.5);
     let sphere = |radius: f64, fill: bool, thick: f64| Spec { form: Form::Sphere, points: vec![at(0.0, 0.0, 0.0)], radius, fill, thick, ..Spec::default() };
     let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, thick: 10.0, tube: true, ..Spec::default() };
-    let lift = vec![(at(-60.0, 0.0, 0.0), DVec3::new(0.0, 0.0, 30.0))];
     let wavy: Vec<DVec3> = (0..9).map(|i| at(i as f64 * 40.0 - 160.0, if i % 2 == 0 { -25.0 } else { 25.0 }, 0.0)).collect();
     let band = Spec { form: Form::Spline, points: wavy, thick: 20.0, depth: 2, ..Spec::default() };
     let floor = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 70.0, fill: true, depth: 3, ..Spec::default() };
     let stones = Some(Stones { size: 10.0, gap: 1.5, uneven: 0.5, seed: 1 });
-    let mosaic = |style: usize, bevel: bool| Some(Mosaic { style, size: 2, bevel, border: 0, seed: 1, mortar: true, stagger: -1, upright: false, uneven: [50; 2] });
+    let mosaic = |style: usize, bevel: bool| Some(Mosaic { style, size: 2, bevel, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [50; 2] });
     let cube = Spec { form: Form::Cube, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, stretch: DVec3::new(1.0, 0.7, 0.4), fill: true, ..Spec::default() };
     let forms = [
         ("solid sphere, radius 40", sphere(40.0, true, 2.0)),
@@ -34,9 +33,7 @@ fn threads(runs: usize) {
         ("hollow sphere, radius 80, wall 4", sphere(80.0, false, 4.0)),
         ("revolve (a bell, radius 50)", Spec { form: Form::Revolve, points: vec![at(0.0, 0.0, 60.0), at(30.0, 0.0, 40.0), at(50.0, 0.0, 0.0)], thick: 4.0, ..Spec::default() }),
         ("ring as a pipe, radius 60", ring.clone()),
-        ("lifted tube, radius 60", Spec { pulls: lift.clone(), pull_reach: 30.0, ..ring.clone() }),
-        ("lifted band, radius 60", Spec { tube: false, thick: 6.0, depth: 4, pulls: lift, pull_reach: 30.0, ..ring.clone() }),
-        ("torus, radius 40, 8 thick", Spec { form: Form::Torus, points: vec![at(0.0, 0.0, 0.0)], radius: 40.0, thick: 8.0, ..Spec::default() }),
+        ("torus, radius 40, 8 thick", Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 40.0, thick: 8.0, tube: true, ..Spec::default() }),
         ("spline band, 320 long, 20 wide", band.clone()),
         ("round arch, span 320", Spec { form: Form::Arch(ArchType::Round), points: vec![at(-160.0, 0.0, 0.0), at(160.0, 0.0, 0.0)], thick: 3.0, depth: 4, ..Spec::default() }),
         ("stepping stones on that band", Spec { stones, ..band.clone() }),
@@ -78,7 +75,7 @@ fn mazes(runs: usize) {
     use brickloft_core::maze::{Kind, Maze};
     let mosaic = |name: &str| {
         let style = brickloft_core::pattern::STYLES.iter().position(|s| s.name == name).expect("no such style");
-        Some(Mosaic { style, size: 2, bevel: false, border: 0, seed: 1, mortar: true, stagger: 50, upright: false, uneven: if name == "cobblestone" { [60; 2] } else { [0; 2] } })
+        Some(Mosaic { style, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: if name == "cobblestone" { [60; 2] } else { [0; 2] } })
     };
     let sizes = [("small: 4 rings, radius 80", Kind::Theta, 4, 80.0), ("usual: 6 rings, radius 120", Kind::Theta, 6, 120.0), ("larger: 9 rings, radius 180", Kind::Theta, 9, 180.0), ("large: 16 rings, radius 320", Kind::Theta, 16, 320.0), ("grid: 6 rings, radius 120", Kind::Grid, 6, 120.0)];
     let all = Threads::available();
@@ -177,7 +174,8 @@ fn main() {
         (
             "torus, radius 40",
             Spec {
-                form: Form::Torus,
+                form: Form::Circle,
+                tube: true,
                 points: vec![at(0.0, 0.0, 0.0)],
                 radius: 40.0,
                 thick: 8.0,
@@ -185,15 +183,9 @@ fn main() {
             },
         ),
     ];
-    // closest fit, then the editor's balance of fit against brick count
-    for (label, simplify, grain) in [
-        ("closest fit", 0.0, 1),
-        (
-            "balanced: simplify 0.25, automatic brick size, budget 2500",
-            0.25,
-            0,
-        ),
-    ] {
+    // as the editor builds them: single microbricks, unless too large for those
+    {
+        let label = "as built";
         println!(
             "
 {label}"
@@ -203,11 +195,7 @@ fn main() {
             "form", "time", "bricks", "size", "discrepancy"
         );
         for (name, spec) in &forms {
-            let spec = Spec {
-                simplify,
-                grain,
-                ..spec.clone()
-            };
+            let spec = spec.clone();
             let start = Instant::now();
             let built = build(&spec).expect(name);
             let ms = start.elapsed().as_secs_f64() * 1000.0;

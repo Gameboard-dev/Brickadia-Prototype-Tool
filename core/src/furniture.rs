@@ -28,25 +28,39 @@
 
 use crate::pattern::Numbers;
 use crate::shapes::{shape_info, CellBrick, CUBE};
+use crate::special::{Piece, Special};
 use glam::DVec3;
 use std::sync::OnceLock;
 
 // Each group of kinds in a file of its own, and what they share in two more.
 mod bed;
+mod cells;
+mod chandelier;
+mod four_poster;
 mod lights;
 mod parts;
 mod pictures;
 mod pots;
 mod seating;
+mod stairs;
 mod storage;
-mod style;
+mod kinds;
+mod settings;
 mod tables;
+mod tiffany;
 mod trellis;
 pub use lights::MOST_LIGHTS;
+pub use tiffany::{glazing, Glazing, BRONZE as TIFFANY_BRONZE, FOIL as TIFFANY_FOIL, GLASS_AT as TIFFANY_GLASS};
 pub use pictures::{subject, SUBJECTS};
-pub use pots::{FLOWER, FLOWER_TOO, LEAF, LEAF_DARK, PLANTS};
+pub use pots::{BARE, FLOWER, FLOWER_TOO, LEAF, LEAF_DARK, OVERHANG, PLANTS, POT, RIM, STEM};
 pub use trellis::CLIMBERS;
-pub use style::{settings, Field, Set, Setting, Style, STYLES};
+// (what a seed picks for a plant in a pot, which the Plant form's panel shows beside Random: see `tree::Pot::picked`)
+pub(crate) use pots::{seed_plant, seed_pot};
+#[cfg(test)]
+pub(crate) use pots::PAST;
+pub(crate) use trellis::{seed_climber, seed_lattice};
+pub use kinds::{settings, Field, Set, Setting};
+pub use self::settings::{Furniture, FurnitureTable};
 
 /// The kinds of furniture there are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,81 +68,84 @@ pub enum Kind {
     Bookcase,
     Cupboard,
     Drawers,
-    Sideboard,
-    Kitchen,
     Dining,
+    /// a low table whose top is a pane of glass in a wooden frame
     Coffee,
     Side,
     Desk,
     Chair,
-    Armchair,
-    Stool,
     Bench,
+    /// a round seat on a pole with a foot ring, or on four legs (the bricks phase, 2026-11-18; docs/plan/furniture.md Part 3)
+    BarStool,
     Sofa,
-    TableLamp,
-    FloorLamp,
-    Pendant,
+    /// a table lamp or, when tall, a standard lamp: its proportions follow its height (see `lights::standing`)
+    Lamp,
     Chandelier,
     Sconce,
-    Candlestick,
     Bed,
+    Painting,
+    Portrait,
+    /// a bed with a post at each corner carrying a tester, and curtains if
+    /// ticked (phase 8, 2026-11-18; docs/plan/furniture.md Part 5)
+    FourPoster,
+    /// a lamp with a shade of coloured glass pieces in metal foil on a
+    /// bronze base (phase 8; docs/plan/furniture.md Part 6)
+    Tiffany,
+    /// a stair, straight, dog-leg, L-shaped or spiral, with balusters and
+    /// a hand rail (phase 8; docs/plan/victorian-mansion.md 7.4)
+    Staircase,
+    // The plants in pots, last and in no list a save or the menu reads:
+    // they are the Plant form's Potted category (`tree::Pot`), whose pots
+    // this code still lays out (the user, 2026-11-18).
     Potted,
     Basket,
     WindowBox,
     Trellis,
-    Painting,
-    Portrait,
 }
 
-/// Every kind, in the order of [`Kind`], with the name a save or another
-/// program calls it by.
-pub const KINDS: [(Kind, &str); 27] = [
+/// Every kind offered as furniture, in the order of [`Kind`], with the
+/// name a save or another program calls it by. The plants in pots, which
+/// follow them in [`Kind`], are not: they are plants now.
+pub const KINDS: [(Kind, &str); 20] = [
     (Kind::Bookcase, "bookcase"),
     (Kind::Cupboard, "cupboard"),
     (Kind::Drawers, "drawers"),
-    (Kind::Sideboard, "sideboard"),
-    (Kind::Kitchen, "kitchen"),
     (Kind::Dining, "dining"),
     (Kind::Coffee, "coffee"),
     (Kind::Side, "side"),
     (Kind::Desk, "desk"),
     (Kind::Chair, "chair"),
-    (Kind::Armchair, "armchair"),
-    (Kind::Stool, "stool"),
     (Kind::Bench, "bench"),
+    (Kind::BarStool, "barstool"),
     (Kind::Sofa, "sofa"),
-    (Kind::TableLamp, "tablelamp"),
-    (Kind::FloorLamp, "floorlamp"),
-    (Kind::Pendant, "pendant"),
+    (Kind::Lamp, "lamp"),
     (Kind::Chandelier, "chandelier"),
     (Kind::Sconce, "sconce"),
-    (Kind::Candlestick, "candlestick"),
     (Kind::Bed, "bed"),
-    (Kind::Potted, "potted"),
-    (Kind::Basket, "basket"),
-    (Kind::WindowBox, "windowbox"),
-    (Kind::Trellis, "trellis"),
     (Kind::Painting, "painting"),
     (Kind::Portrait, "portrait"),
+    (Kind::FourPoster, "fourposter"),
+    (Kind::Tiffany, "tiffany"),
+    (Kind::Staircase, "staircase"),
 ];
 
 /// The kinds in the groups a list of them is shown in, each kind with
 /// what it is called there.
 pub const GROUPS: [(&str, &[(Kind, &str)]); 7] = [
-    ("Storage", &[(Kind::Bookcase, "Bookcase"), (Kind::Cupboard, "Cupboard"), (Kind::Drawers, "Chest of drawers"), (Kind::Sideboard, "Sideboard"), (Kind::Kitchen, "Kitchen cabinet")]),
+    ("Storage", &[(Kind::Bookcase, "Bookcase"), (Kind::Cupboard, "Cupboard"), (Kind::Drawers, "Chest of drawers")]),
     ("Tables", &[(Kind::Dining, "Dining table"), (Kind::Coffee, "Coffee table"), (Kind::Side, "Side table"), (Kind::Desk, "Desk")]),
-    ("Seating", &[(Kind::Chair, "Chair"), (Kind::Armchair, "Armchair"), (Kind::Stool, "Stool"), (Kind::Bench, "Bench"), (Kind::Sofa, "Sofa")]),
-    ("Lights", &[(Kind::TableLamp, "Table lamp"), (Kind::FloorLamp, "Floor lamp"), (Kind::Pendant, "Pendant"), (Kind::Chandelier, "Chandelier"), (Kind::Sconce, "Wall sconce"), (Kind::Candlestick, "Candlestick")]),
-    ("Beds", &[(Kind::Bed, "Bed")]),
-    ("Plants in pots", &[(Kind::Potted, "Potted plant"), (Kind::Basket, "Hanging basket"), (Kind::WindowBox, "Window box"), (Kind::Trellis, "Trellis with a climber")]),
+    ("Seating", &[(Kind::Chair, "Chair"), (Kind::Bench, "Bench"), (Kind::BarStool, "Bar stool"), (Kind::Sofa, "Sofa")]),
+    ("Lights", &[(Kind::Lamp, "Lamp"), (Kind::Chandelier, "Chandelier"), (Kind::Sconce, "Wall sconce"), (Kind::Tiffany, "Tiffany lamp")]),
+    ("Beds", &[(Kind::Bed, "Bed"), (Kind::FourPoster, "Four-poster bed")]),
     ("Pictures", &[(Kind::Painting, "Framed painting"), (Kind::Portrait, "Framed portrait")]),
+    ("Stairs", &[(Kind::Staircase, "Staircase")]),
 ];
 
-/// The colour numbers of every kind but the bookcase, whose numbers
-/// above 1 are its books. They are numbers for what a thing is made of
-/// and not for its parts, so that a set of furniture is one set of
-/// colours: a table's top and a cupboard's door are the same wood in the
-/// same number. [`WOOD`] is 0 for all of them.
+// The colour numbers of every kind but the bookcase, whose numbers
+// above 1 are its books. They are numbers for what a thing is made of
+// and not for its parts, so that a set of furniture is one set of
+// colours: a table's top and a cupboard's door are the same wood in the
+// same number. `WOOD` is 0 for all of them.
 /// The second wood, or the paint of a panel, a door or a drawer front.
 pub const PANEL: u8 = 1;
 /// Metal: handles, a lamp's stem, an industrial frame. Written to the game as its metal.
@@ -143,6 +160,8 @@ pub const LIGHT: u8 = 5;
 pub const LINEN: u8 = 6;
 /// A top of another stuff than the piece: a worktop, a slab on a metal frame, the second tone of a plank top.
 pub const TOP: u8 = 7;
+/// A pane of glass: a coffee table's top. Written to the game in its glass material.
+pub const GLASS: u8 = 8;
 
 /// The colour number of the carcass: sides, top, shelves, mouldings.
 pub const WOOD: u8 = 0;
@@ -178,48 +197,17 @@ pub const MOST_BAY: i32 = 400;
 pub const MOST_OPENINGS: i64 = 12_000;
 pub const MOST_BOOKS: i64 = 60_000;
 
-/// The settings a form carries for its furniture. Its size is the form's
-/// own, kept as a cube's is.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Furniture {
-    pub kind: Kind,
-    /// which arrangement of books: any number, each a different one
-    pub seed: u64,
-    /// how thick its boards are, in cells
-    pub board: i32,
-    /// How many shelves it has between its bottom and its top, in each
-    /// bay; 0 for as many as the height has room for at `spacing`.
-    pub shelves: i32,
-    /// the clear height wanted between one shelf and the next, in cells
-    pub spacing: i32,
-    /// The widest a bay may be before an upright is put in to divide it,
-    /// in cells; 0 for no uprights however wide it is.
-    pub bay: i32,
-    /// how far the bottom board is lifted off the floor, on a plinth; 0 for standing on it
-    pub plinth: i32,
-    /// whether it has a back panel
-    pub back: bool,
-    /// whether it has a cornice under its top and a skirting round its foot
-    pub moulding: bool,
-    /// how full of books it is, from 0 (bare shelves) to 100 (every shelf packed)
-    pub books: i32,
-    /// Which style it is in (see [`Style`]). A bookcase takes no notice
-    /// of it: its mouldings and boards have settings of their own, from
-    /// before there were styles, and a saved bookcase has to stay as it was.
-    pub style: Style,
-    /// A number of the kind's own, 0 for as many as its size has room
-    /// for: a cupboard's doors, a chest's drawers, a sofa's seats.
-    pub count: i32,
-    /// A choice of the kind's own, 0 for whatever the style has: a
-    /// table's legs, a chair's back, a cupboard's handles, a lamp's shade.
-    pub choice: i32,
-    /// A second such choice: a table's top, a seat's cushion, what a cupboard stands on.
-    pub second: i32,
-    /// Something the kind may have or not: a chair's arms, a side table's drawer, a bed's footboard.
-    pub extra: bool,
-    /// Whether its lights shine in the game, or only glow.
-    pub shine: bool,
-}
+/// A bench cushion's usual width: the seat of a bench of the usual 34
+/// cells, a cell in from each end, is 32, so the usual bench keeps its one
+/// cushion across the whole seat as before, and twice and three times as
+/// long a bench has two and three (each 32, with a seam of one cell, and
+/// as long again less that cell: see `seating::cushions`).
+pub const USUAL_SPAN: i32 = 32;
+/// The narrowest and widest a cushion may be asked to be. Under 4 a
+/// bevelled cushion would be all bevel; past 120 it is wider than any
+/// bench the editor's dots drag out at a usual size.
+pub const LEAST_SPAN: i32 = 4;
+pub const MOST_SPAN: i32 = 120;
 
 /// The most bricks the box of a piece may come to when cut to the longest brick allowed (see `Model::new`).
 pub const MOST_PIECES: i64 = 400_000;
@@ -228,16 +216,6 @@ pub const MOST_PIECES: i64 = 400_000;
 pub const MOST_COUNT: i32 = 12;
 
 impl Furniture {
-    /// A kind as it starts out.
-    pub fn of(kind: Kind) -> Furniture {
-        // (what a kind has unless it is taken off: a side table's drawer, the drawers of a sideboard and of a kitchen's units)
-        // (and a picture's mount)
-        let extra = matches!(kind, Kind::Side | Kind::Sideboard | Kind::Kitchen | Kind::Painting | Kind::Portrait);
-        // (a trellis's `books` is how much of it its climber covers: a plant a few years old, with lattice still to climb)
-        let books = if kind == Kind::Trellis { 60 } else { 85 };
-        Furniture { kind, seed: 1, board: 2, shelves: 0, spacing: 11, bay: 34, plinth: 3, back: true, moulding: true, books, style: Style::Classical, count: 0, choice: 0, second: 0, extra, shine: true }
-    }
-
     /// Whether it is a plant in a pot: a container with something growing in it.
     pub fn planted(&self) -> bool {
         matches!(self.kind, Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis)
@@ -248,26 +226,29 @@ impl Furniture {
         matches!(self.kind, Kind::Painting | Kind::Portrait)
     }
 
-    /// The name its sets of colours go by: a bookcase's own, or its
-    /// style's (the one its seed picks, for a random style).
+    /// The name its sets of colours go by: a bookcase's own, a
+    /// picture's subject's, a pot's, or furniture's. Which of the sets a
+    /// piece starts in is its seed's (see [`Furniture::colour_pick`]).
     pub fn colours(&self) -> &'static str {
-        match (self.kind, self.style.resolved(self.seed)) {
-            (Kind::Bookcase, _) => "bookcase",
+        match self.kind {
+            Kind::Bookcase => "bookcase",
             // (a picture's colours are its subject's: a sunset's sky is no landscape's)
-            (Kind::Painting, _) => ["sunset painting", "landscape painting", "abstract painting"][subject(self)],
-            (Kind::Portrait, _) => "portrait",
+            Kind::Painting => ["sunset painting", "landscape painting", "abstract painting"][subject(self)],
+            Kind::Portrait => "portrait",
+            // (a Tiffany lamp's are its glass's: see `tiffany`)
+            Kind::Tiffany => "tiffany",
             // (a plant in a pot has a pot's colours and a plant's, which are other numbers than a table's: see `pots`)
-            (_, Style::Modern) if self.planted() => "modern pots",
-            (_, Style::Farmhouse) if self.planted() => "farmhouse pots",
-            (_, Style::Rustic) if self.planted() => "rustic pots",
-            (_, Style::Industrial) if self.planted() => "industrial pots",
-            _ if self.planted() => "classical pots",
-            (_, Style::Modern) => "modern furniture",
-            (_, Style::Farmhouse) => "farmhouse furniture",
-            (_, Style::Rustic) => "rustic furniture",
-            (_, Style::Industrial) => "industrial furniture",
-            _ => "classical furniture",
+            _ if self.planted() => "pots",
+            _ => "furniture",
         }
+    }
+
+    /// A number from 0 up to, not including, 1, that picks which of its
+    /// sets of colours a piece starts in. From the seed and not the kind,
+    /// so that a table and a chair of one seed start in the same colours
+    /// as they have the same legs (see [`Set::of`]).
+    pub fn colour_pick(&self) -> f64 {
+        crate::pattern::Numbers(self.seed ^ 0xC010_0125_5E7C_4A3D).unit()
     }
 
     /// The size a kind starts at: its width, depth and height in cells.
@@ -285,23 +266,19 @@ impl Furniture {
             Kind::Bookcase => [36.0, 10.0, 60.0],
             Kind::Cupboard => [30.0, 14.0, 50.0],
             Kind::Drawers => [24.0, 12.0, 26.0],
-            Kind::Sideboard => [44.0, 12.0, 22.0],
-            Kind::Kitchen => [30.0, 15.0, 23.0],
             Kind::Dining => [44.0, 24.0, 19.0],
             Kind::Coffee => [28.0, 16.0, 10.0],
             Kind::Side => [12.0, 12.0, 14.0],
             Kind::Desk => [36.0, 18.0, 19.0],
             Kind::Chair => [11.0, 11.0, 23.0],
-            Kind::Armchair => [22.0, 20.0, 21.0],
-            Kind::Stool => [9.0, 9.0, 12.0],
             Kind::Bench => [34.0, 10.0, 11.0],
+            // (a seat 18 high, as a bar stool's 76 cm is to a chair's 46, and 10 across: the game's 2x2 round plate)
+            Kind::BarStool => [10.0, 10.0, 19.0],
             Kind::Sofa => [50.0, 21.0, 21.0],
-            Kind::TableLamp => [9.0, 9.0, 15.0],
-            Kind::FloorLamp => [11.0, 11.0, 40.0],
-            Kind::Pendant => [9.0, 9.0, 17.0],
-            Kind::Chandelier => [21.0, 21.0, 17.0],
+            Kind::Lamp => [9.0, 9.0, 15.0],
+            // (about 1.3 m across at furniture scale: docs/plan/furniture.md Part 4)
+            Kind::Chandelier => [32.0, 32.0, 36.0],
             Kind::Sconce => [5.0, 5.0, 9.0],
-            Kind::Candlestick => [5.0, 5.0, 11.0],
             Kind::Bed => [30.0, 52.0, 24.0],
             Kind::Potted => [26.0, 26.0, 46.0],
             Kind::Basket => [28.0, 28.0, 44.0],
@@ -309,6 +286,15 @@ impl Furniture {
             Kind::Trellis => [36.0, 10.0, 56.0],
             Kind::Painting => [48.0, 3.0, 36.0],
             Kind::Portrait => [34.0, 3.0, 44.0],
+            // (a bed 1.5 m wide and 2.2 m tall at furniture scale: docs/plan/furniture.md Part 5)
+            Kind::FourPoster => [36.0, 54.0, 56.0],
+            // (Tiffany's Wisteria lamp, 27 in tall with an 18 in shade, at furniture scale: docs/plan/furniture.md Part 6)
+            Kind::Tiffany => [14.0, 14.0, 20.0],
+            // A stair for a figure 25 cells tall, at the figure's own scale
+            // and not furniture's: 16 wide, 32 up (sixteen risers of 2),
+            // and 48 along (fifteen treads of 3, Kerr's 7 to 11 of riser
+            // to tread, and a landing). See `stairs`.
+            Kind::Staircase => [16.0, 48.0, 32.0],
         }
     }
 
@@ -322,30 +308,8 @@ impl Furniture {
         let [wide, deep, tall] = Furniture::usual_size(kind);
         (deep / 2.0, DVec3::new(wide / deep, 1.0, tall / deep))
     }
-
-    /// The same settings, each within what it may be: furniture read from
-    /// a file or sent by another program may say anything.
-    pub fn clamped(self) -> Furniture {
-        Furniture {
-            board: self.board.clamp(1, MOST_BOARD),
-            shelves: self.shelves.clamp(0, MOST_SHELVES),
-            spacing: self.spacing.clamp(LEAST_SPACING, MOST_SPACING),
-            bay: if self.bay <= 0 { 0 } else { self.bay.clamp(LEAST_BAY, MOST_BAY) },
-            plinth: self.plinth.clamp(0, MOST_PLINTH),
-            books: self.books.clamp(0, 100),
-            count: self.count.clamp(0, MOST_COUNT),
-            choice: self.choice.clamp(0, MOST_COUNT),
-            second: self.second.clamp(0, MOST_COUNT),
-            ..self
-        }
-    }
 }
 
-impl Default for Furniture {
-    fn default() -> Self {
-        Furniture::of(Kind::Bookcase)
-    }
-}
 
 /// The parts of a piece of furniture as they are laid: the bricks, and
 /// the colour number of each.
@@ -368,10 +332,52 @@ impl Lay {
             for y in (lo[1]..hi[1]).step_by(step) {
                 for z in (lo[2]..hi[2]).step_by(step) {
                     let min = [x, y, z];
-                    self.bricks.push(CellBrick { mask: CUBE, min, ext: [0, 1, 2].map(|k| (hi[k] - min[k]).min(self.longest.max(1))) });
+                    self.bricks.push(CellBrick { special: Special::NONE, mask: CUBE, min, ext: [0, 1, 2].map(|k| (hi[k] - min[k]).min(self.longest.max(1))) });
                     self.shades.push(shade);
                 }
             }
+        }
+    }
+
+    /// A round post filling `lo..hi` along `axis`: the game's pole, as
+    /// many lengths of it as a brick may be long. A pole is the same all
+    /// along, so its lengths are one post. Too thick across for one brick,
+    /// it is the box (no caller asks for one: a round part that wide is a
+    /// slab, see [`Lay::disc`]).
+    fn pole(&mut self, lo: [i32; 3], hi: [i32; 3], axis: usize, shade: u8) {
+        if (0..3).any(|k| hi[k] <= lo[k]) {
+            return;
+        }
+        if (0..3).any(|k| k != axis && hi[k] - lo[k] > self.longest) {
+            return self.block(lo, hi, shade);
+        }
+        let special = Special::new(Piece::Pole, crate::special::ALONG[axis]);
+        let step = self.longest.max(1);
+        let mut at = lo[axis];
+        while at < hi[axis] {
+            let (mut min, mut ext) = (lo, [0, 1, 2].map(|k| hi[k] - lo[k]));
+            (min[axis], ext[axis]) = (at, (hi[axis] - at).min(step));
+            self.bricks.push(CellBrick { mask: CUBE, special, min, ext });
+            self.shades.push(shade);
+            at += step;
+        }
+    }
+
+    /// A round slab lying flat in `lo..hi`: a seat, a foot, a top. The
+    /// game's round brick or plate where one is exactly its size, and a
+    /// short pole otherwise (see `special::round_for`, which says which
+    /// when both would do).
+    fn disc(&mut self, lo: [i32; 3], hi: [i32; 3], shade: u8) {
+        let ext = [0, 1, 2].map(|k| hi[k] - lo[k]);
+        if ext.contains(&0) || ext.iter().any(|e| *e < 0) {
+            return;
+        }
+        match crate::special::round_for(ext, false) {
+            piece @ (Piece::Round | Piece::RoundPlate | Piece::RoundWide) => {
+                self.bricks.push(CellBrick { mask: CUBE, special: Special::new(piece, crate::shapes::UPRIGHT), min: lo, ext });
+                self.shades.push(shade);
+            }
+            _ => self.pole(lo, hi, 2, shade),
         }
     }
 
@@ -389,7 +395,7 @@ impl Lay {
         while at < hi[along] {
             let (mut min, mut ext) = (lo, [0, 1, 2].map(|k| hi[k] - lo[k]));
             (min[along], ext[along]) = (at, (hi[along] - at).min(step));
-            self.bricks.push(CellBrick { mask, min, ext });
+            self.bricks.push(CellBrick { special: Special::NONE, mask, min, ext });
             self.shades.push(shade);
             at += step;
         }
@@ -404,7 +410,9 @@ fn mask_of(keep: impl Fn(u8, u8, u8) -> bool) -> u8 {
 
 /// `total` cells shared among `n` parts as evenly as whole cells allow.
 /// Where they cannot be equal, the parts that are a cell larger are the
-/// first ones if `first`, and otherwise those nearest the middle.
+/// first ones if `first`, and otherwise those nearest the middle, in
+/// pairs either side of it: the same from each side but where an even
+/// number of parts have an odd number of cells over, which cannot be.
 ///
 /// The first are the lowest openings of a bookcase, which is where its
 /// tall books go. The middle is for its bays: a wider bay at one end only
@@ -415,6 +423,12 @@ fn shared(total: i32, n: i32, first: bool) -> Vec<i32> {
     let mut order: Vec<i32> = (0..n).collect();
     if !first {
         order.sort_by_key(|i| ((2 * i - (n - 1)).abs(), *i));
+        // (the rest go in pairs, one each side of the middle, so an odd number's middle part takes a
+        // cell only when an odd number are over: taking it for an even number split the last pair,
+        // and the parts were not the same from each side, which they can be)
+        if n % 2 == 1 && over % 2 == 0 {
+            order.remove(0);
+        }
     }
     let mut parts = vec![each; n as usize];
     for i in order.into_iter().take(over as usize) {
@@ -471,7 +485,7 @@ pub struct Count {
 /// block of wood: something is built at every size a box can be dragged
 /// to, as a cube is, and nothing is refused for being small. Boards are
 /// made thinner where the size is too small for them as asked.
-fn bookcase(f: &Furniture, lo: [i32; 3], hi: [i32; 3], lay: &mut Lay, slopes: bool) -> Result<Count, String> {
+fn bookcase(f: &Furniture, lo: [i32; 3], hi: [i32; 3], lay: &mut Lay) -> Result<Count, String> {
     let (w, d, h) = (hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
     if w < 3 || h < 3 || d < 1 {
         lay.block(lo, hi, WOOD);
@@ -493,7 +507,7 @@ fn bookcase(f: &Furniture, lo: [i32; 3], hi: [i32; 3], lay: &mut Lay, slopes: bo
     let moulded = f.moulding && w >= 2 * m + 2 * t + 1 && d >= m + 2 && h >= 2 * m + 2 * t + 2;
     let m = if moulded { m } else { 0 };
     // sloped pieces, if they are wanted and a brick may be as long as one is wide
-    let slopes = slopes && lay.longest >= m;
+    let slopes = lay.longest >= m;
     // the carcass: inside the mouldings at the front and the sides, and flush with the back
     let (cx, cy) = ((lo[0] + m, hi[0] - m), (lo[1] + m, hi[1]));
     // (a plinth no taller than an eighth of the height, for the boards' reason; and under a skirting at least as tall as the skirting, which hides it)
@@ -932,6 +946,10 @@ fn leaning(lay: &mut Lay, at: [i32; 3], thick: i32, lean: i32, deep: i32, tall: 
 /// For a sloped piece it is the furthest `p` is beyond any of the piece's
 /// faces, which is never more than the true distance and has its sign.
 pub(crate) fn brick_distance(b: &CellBrick, p: DVec3) -> f64 {
+    // (a pole, a round or octagonal brick: by its own shape, see `special::Special::distance`)
+    if b.is_special() {
+        return b.special.distance(b.min, b.ext, p.to_array());
+    }
     let (lo, ext) = (DVec3::new(b.min[0] as f64, b.min[1] as f64, b.min[2] as f64), DVec3::new(b.ext[0] as f64, b.ext[1] as f64, b.ext[2] as f64));
     let q = (p - lo - ext / 2.0).abs() - ext / 2.0;
     let mut d = q.max(DVec3::ZERO).length() + q.max_element().min(0.0);
@@ -953,10 +971,54 @@ pub(crate) fn brick_distance(b: &CellBrick, p: DVec3) -> f64 {
                 d = d.max(slope((i, bit(i)), (axis, 1 - bit(axis))));
             }
         }
-        // (no other piece is laid here)
-        _ => {}
+        // The other pieces (laid by the Tiffany lamp's shade, which takes the
+        // piece nearest each cell's corners: `tiffany::smooth`) are each the
+        // hull of its corners, so the furthest of the planes that bound it
+        // is a distance never more than the true one, exact inside. Not the
+        // inner corner, which is no hull and is not laid here.
+        crate::shapes::Kind::Inner => {}
+        _ => {
+            for (n, k) in hull_planes(b.mask) {
+                let m = DVec3::from_array(*n) / ext;
+                d = d.max((m.dot(p - lo) - k) / m.length());
+            }
+        }
     }
     d
+}
+
+/// The planes that bound the hull of the corners `mask` keeps, in the unit
+/// box: each an outward normal `n` and `k`, the hull lying where
+/// `n . u <= k`. Found once for each of the 256 masks from every three of
+/// its corners whose plane has all the others on one side.
+fn hull_planes(mask: u8) -> &'static [([f64; 3], f64)] {
+    static TABLE: OnceLock<Vec<Vec<([f64; 3], f64)>>> = OnceLock::new();
+    &TABLE.get_or_init(|| {
+        (0..=255u8)
+            .map(|m| {
+                let corners: Vec<DVec3> = (0..8u8).filter(|c| m >> c & 1 == 1).map(|c| DVec3::new((c & 1) as f64, (c >> 1 & 1) as f64, (c >> 2) as f64)).collect();
+                let mut planes: Vec<([f64; 3], f64)> = Vec::new();
+                for a in 0..corners.len() {
+                    for b in a + 1..corners.len() {
+                        for c in b + 1..corners.len() {
+                            let n = (corners[b] - corners[a]).cross(corners[c] - corners[a]);
+                            if n.length_squared() < 1e-12 {
+                                continue;
+                            }
+                            let k = n.dot(corners[a]);
+                            let (low, high) = corners.iter().map(|q| n.dot(*q) - k).fold((0.0f64, 0.0f64), |(l, h), v| (l.min(v), h.max(v)));
+                            let (n, k) = if high <= 1e-9 { (n, k) } else if low >= -1e-9 { (-n, -k) } else { continue };
+                            let (n, k) = (n / n.length(), k / n.length());
+                            if !planes.iter().any(|(q, j)| (DVec3::from_array(*q) - n).length() < 1e-9 && (j - k).abs() < 1e-9) {
+                                planes.push((n.to_array(), k));
+                            }
+                        }
+                    }
+                }
+                planes
+            })
+            .collect()
+    })[mask as usize]
 }
 
 /// How far out from a brick the index looks: a place further than this
@@ -989,6 +1051,12 @@ pub struct Model {
     /// `bricks`: a lamp's bulb, each flame of a chandelier. No more than
     /// [`MOST_LIGHTS`] of them.
     pub lamps: Vec<usize>,
+    /// Which bricks are hanging cloth, by their place in `bricks`: a
+    /// four-poster's curtains, valance and tassels, a half tester's cloth
+    /// and the curtain behind the head. The game is told a player walks
+    /// through them (`editor/src/brz.rs`); the bed's own blanket, sheet
+    /// and pillows are of the same colours and are not among them.
+    pub drapes: Vec<usize>,
     lo: [i32; 3],
     hi: [i32; 3],
     index: OnceLock<Index>,
@@ -997,8 +1065,8 @@ pub struct Model {
 impl Model {
     /// The furniture `f` describes, filling the box whose low and high
     /// sides along each axis are `sides` (see `spec::cube_sides`), in
-    /// bricks no longer than `longest`, with sloped pieces if `slopes`.
-    pub fn new(f: &Furniture, sides: [(f64, f64); 3], longest: i32, slopes: bool) -> Result<Model, String> {
+    /// bricks no longer than `longest`.
+    pub fn new(f: &Furniture, sides: [(f64, f64); 3], longest: i32) -> Result<Model, String> {
         if sides.iter().any(|(low, high)| !(low.is_finite() && high.is_finite()) || high - low > 2.0 * crate::spec::MAX_SPAN || low.abs() > 1e6) {
             return Err("the furniture is too large to build: make it smaller".into());
         }
@@ -1016,37 +1084,44 @@ impl Model {
         let mut lay = Lay { bricks: Vec::new(), shades: Vec::new(), longest: longest.max(1) };
         let mut count = Count::default();
         let mut lamps = Vec::new();
+        let mut drapes = Vec::new();
         let mut grown = (0.0, 0.0, 0.0);
         if f.kind == Kind::Bookcase {
-            count = bookcase(f, lo, hi, &mut lay, slopes)?;
+            count = bookcase(f, lo, hi, &mut lay)?;
         } else {
             let f = f.clamped();
-            let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, slopes, lamps: Vec::new(), grown: (0.0, 0.0, 0.0) };
+            let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, lamps: Vec::new(), drapes: Vec::new(), grown: (0.0, 0.0, 0.0), refused: None };
             match f.kind {
-                Kind::Cupboard | Kind::Drawers | Kind::Sideboard | Kind::Kitchen => storage::cupboard(&mut room, f.kind),
+                Kind::Cupboard | Kind::Drawers => storage::cupboard(&mut room, f.kind),
                 Kind::Dining | Kind::Coffee | Kind::Side | Kind::Desk => tables::table(&mut room, f.kind),
-                Kind::Chair | Kind::Stool | Kind::Bench => seating::chair(&mut room, f.kind),
-                Kind::Armchair | Kind::Sofa => seating::sofa(&mut room, f.kind),
-                Kind::TableLamp | Kind::FloorLamp => lights::standing(&mut room, f.kind),
-                Kind::Pendant => lights::pendant(&mut room),
-                Kind::Chandelier => lights::chandelier(&mut room),
+                Kind::Chair | Kind::Bench => seating::chair(&mut room, f.kind),
+                Kind::BarStool => seating::bar_stool(&mut room),
+                Kind::Sofa => seating::sofa(&mut room),
+                Kind::Lamp => lights::standing(&mut room),
+                Kind::Chandelier => chandelier::chandelier(&mut room),
                 Kind::Sconce => lights::sconce(&mut room),
-                Kind::Candlestick => lights::candlestick(&mut room),
                 Kind::Bed => bed::bed(&mut room),
                 Kind::Potted => pots::potted(&mut room),
                 Kind::Basket => pots::basket(&mut room),
                 Kind::WindowBox => pots::window_box(&mut room),
                 Kind::Trellis => trellis::trellis(&mut room),
                 Kind::Painting | Kind::Portrait => pictures::picture(&mut room, f.kind),
+                Kind::FourPoster => four_poster::four_poster(&mut room),
+                Kind::Tiffany => tiffany::tiffany(&mut room),
+                Kind::Staircase => stairs::staircase(&mut room),
                 Kind::Bookcase => {}
+            }
+            if let Some(why) = room.refused {
+                return Err(why);
             }
             grown = room.grown;
             lamps = room.lamps;
             lamps.truncate(MOST_LIGHTS);
+            drapes = room.drapes;
         }
         // (a fitted plant's volume is its shape's, as any fitted form's is, and the rest is its bricks')
         let volume = lay.bricks.iter().map(CellBrick::volume).sum::<f64>() - grown.2 + grown.0;
-        Ok(Model { bricks: lay.bricks, shades: lay.shades, volume, error: grown.1, count, lamps, lo, hi, index: OnceLock::new() })
+        Ok(Model { bricks: lay.bricks, shades: lay.shades, volume, error: grown.1, count, lamps, drapes, lo, hi, index: OnceLock::new() })
     }
 
     /// The box it fills: its low corner and its high one.
@@ -1099,3 +1174,5 @@ impl Model {
 mod tests;
 #[cfg(test)]
 mod tests_kinds;
+#[cfg(test)]
+mod tests_grand;

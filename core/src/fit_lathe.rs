@@ -61,7 +61,7 @@ use crate::fit_round::rest_of_box;
 use crate::fit_stack::{grow, Plan};
 use crate::fit_volume::merge;
 use crate::par::Threads;
-use crate::shapes::{corners, inside_shape, shape_info, CellBrick, CUBE};
+use crate::shapes::{corners, inside_shape, shape_info, CellBrick, Special, CUBE};
 use glam::DVec2;
 use std::collections::HashMap;
 
@@ -75,13 +75,13 @@ pub struct Lathe<'a> {
     pub far: f64,
     pub low: f64,
     pub high: f64,
-    /// what a corner of an outline costs; see `fit_planar::Opts`
-    pub brick_cost: f64,
     /// Whether the section's sloped sides are kept short as it is fitted, or
     /// fitted freely and cut short afterwards (see `fit_lathe`). Neither is
     /// better for every form, so the caller tries both.
     pub short_sides: bool,
     pub max_ext: i32,
+    /// how far one sloped piece of the section may reach ([`crate::spec::REACH`])
+    pub reach: i32,
     /// how many threads its circles may be fitted on (see `fit_lathe`)
     pub threads: Threads,
 }
@@ -201,7 +201,7 @@ pub fn fit_lathe(lathe: &Lathe) -> Option<Vec<CellBrick>> {
         return None;
     }
     let limit = lathe.max_ext.max(1);
-    let opts = Opts { brick_cost: lathe.brick_cost, max_ext: limit, wedges: true, threads: lathe.threads };
+    let opts = Opts { max_ext: limit, reach: lathe.reach.max(1), threads: lathe.threads };
 
     // 1. the section as an outline, measured in whole cells out from the least radius
     let across = (lathe.far - least).ceil() as i32 + 2;
@@ -413,8 +413,7 @@ pub fn fit_lathe(lathe: &Lathe) -> Option<Vec<CellBrick>> {
     // of both rings are in that box: each is under its own face, and its
     // face comes to the outline from its own side. Neither can be left out
     // without a step. So the two share the box, each keeping to its own
-    // side of the diagonal, as the two halves of a folded cell do in
-    // `fit_ribbon`.
+    // side of the diagonal, as the two halves of a cell folded along it.
     //
     // In a groove the box holds what either ring holds, and the rings'
     // pieces are on their own sides of the diagonal as they are made: two
@@ -523,7 +522,7 @@ pub fn fit_lathe(lathe: &Lathe) -> Option<Vec<CellBrick>> {
                 if let Some(mask) = half.filter(|_| cells(piece).all(|[x, y, z]| index(x, y, z).is_some_and(|i| grid[i] == 2))) {
                     cells(piece).for_each(|[x, y, z]| grid[index(x, y, z).unwrap()] = 1);
                     if mask != 0 {
-                        bricks.push(CellBrick { mask, ..*piece });
+                        bricks.push(CellBrick { special: Special::NONE, mask, ..*piece });
                     }
                     continue;
                 }
@@ -545,7 +544,7 @@ pub fn fit_lathe(lathe: &Lathe) -> Option<Vec<CellBrick>> {
                     // nothing else can take a box so marked.
                     cells(piece).for_each(|[x, y, z]| grid[index(x, y, z).unwrap()] = if half.is_some() { 2 } else { 1 });
                     if *half != Some(0) {
-                        bricks.push(CellBrick { mask: half.unwrap_or(piece.mask), ..*piece });
+                        bricks.push(CellBrick { special: Special::NONE, mask: half.unwrap_or(piece.mask), ..*piece });
                     }
                 } else if piece.mask & 15 == piece.mask >> 4 && band.high - band.low > 1 {
                     let shape = shape_info(piece.mask)?;
@@ -590,7 +589,7 @@ pub fn fit_lathe(lathe: &Lathe) -> Option<Vec<CellBrick>> {
         }
     }
     for b in merge(grid, size, limit as usize) {
-        bricks.push(CellBrick { mask: CUBE, min: [b.min[0] + origin[0], b.min[1] + origin[1], b.min[2] + origin[2]], ext: b.ext });
+        bricks.push(CellBrick { special: Special::NONE, mask: CUBE, min: [b.min[0] + origin[0], b.min[1] + origin[1], b.min[2] + origin[2]], ext: b.ext });
     }
     (!bricks.is_empty()).then_some(bricks)
 }
@@ -697,7 +696,7 @@ fn upright(pieces: &mut Vec<CellBrick>, [x, y, w, h]: [i32; 4], below: u8, above
         if run > limit {
             return None;
         }
-        pieces.push(CellBrick { mask, min: [x, y, at], ext: [w, h, run] });
+        pieces.push(CellBrick { special: Special::NONE, mask, min: [x, y, at], ext: [w, h, run] });
         at += run;
     }
     Some(())
@@ -737,7 +736,7 @@ mod tests {
     fn a_cone_is_sloped_rings_and_no_steps() {
         // a cone 12 across its base and 12 high, standing on a cell's centre
         let cone = |out: f64, up: f64| (out - (12.0 - up) * 12.5 / 12.0).max(-up).max(up - 12.0);
-        let lathe = Lathe { axis: DVec2::new(0.5, 0.5), section: &cone, far: 12.5, low: 0.0, high: 12.0, brick_cost: 0.0, short_sides: false, max_ext: 80, threads: Threads::ONE };
+        let lathe = Lathe { axis: DVec2::new(0.5, 0.5), section: &cone, far: 12.5, low: 0.0, high: 12.0, short_sides: false, max_ext: 80, reach: 80, threads: Threads::ONE };
         let bricks = fit_lathe(&lathe).unwrap();
         no_overlap(&bricks);
         assert!(count(&bricks, Kind::Ramp) >= 4 && count(&bricks, Kind::Tet) >= 4 && count(&bricks, Kind::Cut) >= 4);
@@ -760,7 +759,7 @@ mod tests {
     fn a_bowl_has_a_hollow_and_a_wall_all_round() {
         // a wall 3 thick: a cone frustum's shell, wider at the top
         let wall = |out: f64, up: f64| ((out - (8.0 + up * 0.5)).abs() - 1.5).max(-up).max(up - 10.0);
-        let lathe = Lathe { axis: DVec2::new(0.0, 0.0), section: &wall, far: 14.5, low: 0.0, high: 10.0, brick_cost: 0.0, short_sides: false, max_ext: 80, threads: Threads::ONE };
+        let lathe = Lathe { axis: DVec2::new(0.0, 0.0), section: &wall, far: 14.5, low: 0.0, high: 10.0, short_sides: false, max_ext: 80, reach: 80, threads: Threads::ONE };
         let bricks = fit_lathe(&lathe).unwrap();
         no_overlap(&bricks);
         for level in [0.5, 4.5, 9.5] {
@@ -785,7 +784,7 @@ mod tests {
         let forms: [(&(dyn Fn(f64, f64) -> f64 + Sync), f64, i32); 2] = [(&ridge, 0.0, 5), (&groove, -2.0, 0)];
         for (number, (section, low, crease_layer)) in forms.into_iter().enumerate() {
             for short_sides in [false, true] {
-                let lathe = Lathe { axis: DVec2::new(0.0, 0.0), section, far: 18.0, low, high: 6.0, brick_cost: 0.0, short_sides, max_ext: 80, threads: Threads::ONE };
+                let lathe = Lathe { axis: DVec2::new(0.0, 0.0), section, far: 18.0, low, high: 6.0, short_sides, max_ext: 80, reach: 80, threads: Threads::ONE };
                 let bricks = fit_lathe(&lathe).unwrap();
                 assert!(bricks.iter().all(|b| b.ext.iter().all(|e| (1..=80).contains(e)) && shape_info(b.mask).is_some()));
                 // No whole cell in the layer next to the crease, within a
@@ -829,7 +828,7 @@ mod tests {
     fn an_axis_off_the_grid_is_left_to_the_other_fitter() {
         let cone = |out: f64, up: f64| (out - (12.0 - up)).max(-up).max(up - 12.0);
         for axis in [DVec2::new(0.5, 0.0), DVec2::new(0.3, 0.3)] {
-            assert!(fit_lathe(&Lathe { axis, section: &cone, far: 12.0, low: 0.0, high: 12.0, brick_cost: 0.0, short_sides: false, max_ext: 80, threads: Threads::ONE }).is_none());
+            assert!(fit_lathe(&Lathe { axis, section: &cone, far: 12.0, low: 0.0, high: 12.0, short_sides: false, max_ext: 80, reach: 80, threads: Threads::ONE }).is_none());
         }
     }
 }

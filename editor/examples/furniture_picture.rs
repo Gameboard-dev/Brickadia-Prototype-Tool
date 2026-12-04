@@ -1,5 +1,5 @@
-//! Draw several pieces of furniture in one picture, each in its style's
-//! own colours, to look at a set together without starting the editor
+//! Draw several pieces of furniture in one picture, each in the colours
+//! its seed picks, to look at a set together without starting the editor
 //! (`form_picture` draws one form alone, in one palette):
 //!
 //!   cargo run --release -p brickloft-editor --example furniture_picture -- out.png turn tilt [across] piece ...
@@ -8,12 +8,12 @@
 //! `kind,WxDxH[,the rest of the furniture setting][@x,y,z][/set]`: its
 //! kind, its width, depth and height in microbricks, and then whatever
 //! follows the kind in a form's `furniture` setting (the seed first; see
-//! docs/mcp.md), so `chair,11x11x23,3,2,0,11,34,3,1,1,85,farmhouse` is
-//! the third farmhouse chair. `@x,y,z` is where its low corner stands;
+//! docs/mcp.md), so `chair,11x11x23,3` is the chair of seed 3. `@x,y,z` is where its low corner stands;
 //! without it the pieces stand in rows of `across` (8 if not given),
-//! left to right and then front to back. `/set` is which of its style's
-//! sets of colours it is drawn in (the first if not given). It says how
-//! many bricks each piece is.
+//! left to right and then front to back. `/set` is which of its sets of
+//! colours it is drawn in (the one its seed picks if not given). It says how
+//! many bricks each piece is. A brick of a colour less than opaque is drawn
+//! seen through, as the editor draws it.
 
 use brickloft_core::report::parse_spec;
 use brickloft_core::DVec3;
@@ -36,7 +36,7 @@ fn main() {
     let (mut next, mut row_deep, mut row_at, mut in_row) = (0.0f64, 0.0f64, 0.0f64, 0);
     let mut all = Vec::new();
     for arg in args[1 + numbers.len()..].iter() {
-        let (arg, set) = arg.split_once('/').map_or((arg.as_str(), 0), |(a, s)| (a, s.parse::<usize>().unwrap_or(0)));
+        let (arg, set) = arg.split_once('/').map_or((arg.as_str(), None), |(a, s)| (a, s.parse::<usize>().ok()));
         let (piece, at) = arg.split_once('@').map_or((arg, None), |(p, at)| (p, Some(at)));
         let mut parts = piece.splitn(3, ',');
         let (kind, size, rest) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next());
@@ -62,7 +62,8 @@ fn main() {
             }
         };
         let sets = brickloft_editor::paint::palettes(spec.furniture.colours());
-        let colours: Vec<[f64; 3]> = sets[set.min(sets.len() - 1)].iter().map(|c| c.map(f64::from)).collect();
+        let chosen = set.map_or_else(|| brickloft_editor::paint::furniture_paint(&spec.furniture), |n| sets[n.min(sets.len() - 1)].clone());
+        let colours: Vec<brickloft_editor::paint::Rgba> = chosen;
         println!("{kind} {}x{}x{}: {} bricks, discrepancy {}", size[0], size[1], size[2], built.bricks.len(), built.error);
         all.push((built, stands, colours));
     }
@@ -72,10 +73,22 @@ fn main() {
     let (turn, tilt) = (numbers[0].to_radians(), numbers[1].to_radians());
     let towards = DVec3::new(turn.cos() * tilt.cos(), turn.sin() * tilt.cos(), tilt.sin());
     let mut canvas = Canvas::new(SIZE, 2, (lo + hi) / 2.0, SIZE as f64 / (hi - lo).length() / 1.02, towards);
-    for (built, stands, colours) in &all {
-        for (brick, shade) in built.bricks.iter().zip(&built.shades) {
-            canvas.brick = colours[brickloft_core::pattern::colour_of(*shade, colours.len())];
-            canvas.shape(brick.mask, *stands + DVec3::from_array(brick.min.map(|v| v as f64)), DVec3::from_array(brick.ext.map(|v| v as f64)));
+    // Everything solid first, and then each brick of a colour less than
+    // opaque (a Tiffany lamp's glass, a coffee table's pane) seen through
+    // as the editor draws it: as solid as `paint::drawn_alpha` says, its
+    // faces turned away left out (the editor's `Cull::Back`).
+    for see_through in [false, true] {
+        for (built, stands, colours) in &all {
+            for (brick, shade) in built.bricks.iter().zip(&built.shades) {
+                let colour = colours[brickloft_core::pattern::colour_of(*shade, colours.len())];
+                let clear = colour[3] < brickloft_editor::paint::OPAQUE;
+                if clear != see_through {
+                    continue;
+                }
+                (canvas.solid, canvas.cull) = if clear { (brickloft_editor::paint::drawn_alpha(colour[3]) as f64 / 255.0, true) } else { (1.0, false) };
+                canvas.brick = [colour[0], colour[1], colour[2]].map(f64::from);
+                canvas.shape(brickloft_core::special::look(brick), *stands + DVec3::from_array(brick.min.map(|v| v as f64)), DVec3::from_array(brick.ext.map(|v| v as f64)));
+            }
         }
     }
     let file = std::io::BufWriter::new(std::fs::File::create(to).unwrap_or_else(|e| panic!("could not make {to}: {e}")));

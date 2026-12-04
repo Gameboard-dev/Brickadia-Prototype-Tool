@@ -12,9 +12,14 @@
 
 use crate::par::Threads;
 use crate::sdf::FAR_MARGIN;
-use crate::shapes::{all_masks, inside_sampled, least_unshared, shape_info, CellBrick, Kind, CUBE};
+use crate::shapes::{all_masks, inside_sampled, least_unshared, shape_info, CellBrick, Kind, Special, CUBE};
 use glam::DVec3;
 use std::sync::OnceLock;
+
+mod join;
+pub(crate) use join::join_alike;
+pub use join::{ramp_between, slope as ramp_slope, slope_point, split_ramp};
+pub(crate) use join::{room, Grid, Room};
 
 /// Samples per cell, each way: 4 x 4 x 4 fills one u64, so a cell's
 /// disagreement with a candidate is one XOR and one population count.
@@ -28,7 +33,7 @@ pub(crate) const K: usize = 4;
 /// about 60,000 touch the surface, so this is most of the run time saved.
 /// It relies on the solid being a distance function (see `sdf`), which cannot
 /// change faster than 1 per cell.
-const BLOCK: usize = 8;
+pub(crate) const BLOCK: usize = 8;
 
 // "far" answers from `sdf` are only safe to trust across a whole block if a
 // block's half diagonal is less than the margin they are computed with
@@ -108,22 +113,45 @@ pub(crate) fn patterns() -> &'static [(u8, u64)] {
 
 /// Fit the solid `f` (negative inside) over cells `min..max`.
 pub fn fit_volume(f: &(impl Fn(DVec3) -> f64 + Sync), min: [i32; 3], max: [i32; 3], opts: &Opts) -> Fit {
+    fit_volume_with(f, &|cell| cell_bits(f, cell), min, max, opts)
+}
+
+/// [`fit_volume`], with the samples of a cell the surface passes through
+/// found by `bits` (the cell's low corner in, [`cell_bits`]'s answer out)
+/// and not by asking `f` at each. For a solid that can say which of a
+/// cell's samples are inside faster than it can give each one's distance:
+/// a tree (`tree::Model::cell_bits`). `bits` must give exactly what
+/// [`cell_bits`] would, or the bricks change.
+pub fn fit_volume_with(f: &(impl Fn(DVec3) -> f64 + Sync), bits: &(impl Fn(DVec3) -> u64 + Sync), min: [i32; 3], max: [i32; 3], opts: &Opts) -> Fit {
     let n = [0, 1, 2].map(|i| (max[i] - min[i]).max(0) as usize);
     if n.contains(&0) {
         return Fit::default();
     }
-    let (mut shape, sampled, solid, mut error) = classify(f, min, n, opts);
+    // (each step's share of a progress bar, as timed on a large tree: see `progress::part`)
+    use crate::progress::{part, Stage};
+    let (shape, sampled, solid, error) = part(0.0, 0.6, Stage::Fitting, || classify_with(f, bits, min, n, opts));
+    finish(shape, sampled, solid, error, min, n, opts)
+}
+
+/// The passes after each cell has its brick: spikes dropped, ramps
+/// stretched, the rest merged, and the totals made cells. `shape` is the
+/// cells of `min` and `n`'s box, x fastest, and the rest what [`classify`]
+/// returns. Shared with the chunked volume ([`crate::volume`]), which
+/// gives each cell its brick a chunk at a time and must then fit exactly
+/// as this does.
+pub(crate) fn finish(mut shape: Vec<u8>, sampled: Vec<(usize, u64)>, solid: u64, mut error: u64, min: [i32; 3], n: [usize; 3], opts: &Opts) -> Fit {
+    use crate::progress::{part, Stage};
     let max_ext = opts.max_ext.max(1) as usize;
     if opts.wedges {
         error = (error as i64 + drop_spikes(&mut shape, &sampled, n)) as u64;
     }
     let mut bricks = Vec::new();
     if opts.wedges && opts.stretch {
-        let (stretched, saved) = stretch_ramps(&mut shape, &sampled, n, max_ext, opts.threads);
+        let (stretched, saved) = part(0.6, 0.92, Stage::Fitting, || stretch_ramps(&mut shape, &sampled, n, max_ext, opts.threads));
         bricks = stretched;
         error -= saved;
     }
-    bricks.extend(merge(shape, n, max_ext));
+    bricks.extend(part(0.92, 1.0, Stage::Fitting, || merge(shape, n, max_ext)));
     for b in &mut bricks {
         for i in 0..3 {
             b.min[i] += min[i];
@@ -137,24 +165,22 @@ pub fn fit_volume(f: &(impl Fn(DVec3) -> f64 + Sync), min: [i32; 3], max: [i32; 
     }
 }
 
-/// The samples of the cell at `cell` that are inside the form, and which of
-/// its corners are.
-fn cell_bits(f: &(impl Fn(DVec3) -> f64 + Sync), cell: DVec3) -> (u64, u8) {
-    let bits = (0..K * K * K).fold(0u64, |bits, s| {
-        let p = DVec3::new(
-            (s % K) as f64 + 0.5,
-            (s / K % K) as f64 + 0.5,
-            (s / (K * K)) as f64 + 0.5,
-        ) / K as f64;
-        // strictly inside, to agree with the planar fitter on samples
-        // lying exactly on the surface
-        bits | ((f(cell + p) < 0.0) as u64) << s
-    });
-    let corners = (0..8u8).fold(0u8, |m, k| {
-        let corner = cell + DVec3::new((k & 1) as f64, (k >> 1 & 1) as f64, (k >> 2) as f64);
-        m | ((f(corner) <= 0.0) as u8) << k
-    });
-    (bits, corners)
+/// Where sample `s` of a cell is, from the cell's low corner: bit `s` of
+/// [`cell_bits`]. Shared with a solid that finds a cell's samples its own
+/// way (see [`fit_volume_with`]), which must ask at the same points.
+pub(crate) fn sample(s: usize) -> DVec3 {
+    DVec3::new((s % K) as f64 + 0.5, (s / K % K) as f64 + 0.5, (s / (K * K)) as f64 + 0.5) / K as f64
+}
+
+/// The samples of the cell at `cell` that are inside the form.
+///
+/// (Its corners are not asked here: `classify` has them already, from the
+/// lattice of its block. Asking them again was 8 more of every 72 calls
+/// at the surface, for an answer that was thrown away.)
+pub(crate) fn cell_bits(f: &(impl Fn(DVec3) -> f64 + Sync), cell: DVec3) -> u64 {
+    // strictly inside, to agree with the planar fitter on samples lying
+    // exactly on the surface
+    (0..K * K * K).fold(0u64, |bits, s| bits | ((f(cell + sample(s)) < 0.0) as u64) << s)
 }
 
 /// The best unit brick for every cell, as a corner mask (0 for none), with the
@@ -179,6 +205,18 @@ fn cell_bits(f: &(impl Fn(DVec3) -> f64 + Sync), cell: DVec3) -> (u64, u8) {
 /// The two totals are whole numbers of samples, the same in any grouping.
 pub(crate) fn classify(
     f: &(impl Fn(DVec3) -> f64 + Sync),
+    min: [i32; 3],
+    n: [usize; 3],
+    opts: &Opts,
+) -> (Vec<u8>, Vec<(usize, u64)>, u64, u64) {
+    classify_with(f, &|cell| cell_bits(f, cell), min, n, opts)
+}
+
+/// [`classify`], with the samples of a surface cell found by `samples` (see
+/// [`fit_volume_with`]).
+pub(crate) fn classify_with(
+    f: &(impl Fn(DVec3) -> f64 + Sync),
+    samples: &(impl Fn(DVec3) -> u64 + Sync),
     min: [i32; 3],
     n: [usize; 3],
     opts: &Opts,
@@ -252,7 +290,7 @@ pub(crate) fn classify(
                             continue;
                         }
                         let cell = base + DVec3::new(x as f64, y as f64, z as f64);
-                        let (bits, _) = cell_bits(f, cell);
+                        let bits = samples(cell);
                         let corners = (0..8).fold(0u8, |m, k| m | ((c[k] <= 0.0) as u8) << k);
                         // least disagreement, then the shape whose corners
                         // best match the solid's; see `least_unshared`
@@ -520,7 +558,8 @@ pub(crate) fn stretch_ramps(
     // `par::Threads::map_ranges`). Taking the ramps, largest saving first,
     // goes by what is already taken and stays on one thread.
     let standing: &[u8] = shape;
-    let found = threads.map_ranges(sampled.len(), 400, |range| {
+    // (the finding, shared out, is most of this on a large tree or a thin shell, and the taking, on one thread, the rest: each its share of a progress bar)
+    let found = crate::progress::part(0.0, 0.85, crate::progress::Stage::Fitting, || threads.map_ranges(sampled.len(), 400, |range| {
         let shape = standing;
         let mut cands = Vec::new();
         for &(cell, bits) in &sampled[range] {
@@ -577,7 +616,8 @@ pub(crate) fn stretch_ramps(
             }
         }
         cands
-    });
+    }));
+    let _taking = crate::progress::begin(0.85, 1.0, crate::progress::Stage::Fitting);
     let mut cands: Vec<Cand> = found.into_iter().flatten().collect();
     // the same placement is found from each cell it covers
     cands.sort_unstable_by_key(|c| (c.start, c.which));
@@ -603,7 +643,13 @@ pub(crate) fn stretch_ramps(
     let mut wanted = std::collections::HashMap::new();
     let (mut bricks, mut saved) = (Vec::new(), 0u64);
     let mut i = 0;
+    // (the bar moved on every sixty-fourth of the candidates: see the parts above)
+    let mut told = 0;
     while i < cands.len() {
+        if i >= told {
+            crate::progress::reached(i, cands.len());
+            told = i + cands.len() / 64 + 1;
+        }
         let end = i + cands[i..]
             .iter()
             .take_while(|c| key(c) == key(&cands[i]))
@@ -633,6 +679,7 @@ pub(crate) fn stretch_ramps(
                 ]
                 .map(|v| v as i32);
                 bricks.push(CellBrick {
+                    special: crate::shapes::Special::NONE,
                     mask: st.mask,
                     min,
                     ext,
@@ -672,6 +719,25 @@ pub(crate) fn stretch_ramps(
 
 /// Join cubes into boxes and ramps into longer ramps.
 ///
+/// Loose unit cubes, wherever they are, joined into boxes by [`merge`]: laid
+/// in a grid over their own box, merged, and moved back. A form patched
+/// where points were added, a lifted tube's whole cells and a plant's cells
+/// of one colour are each such a heap. A heap whose box is more than
+/// `most` cells (the build's [`crate::spec::Spec::most_cells`]) is left as
+/// unit cubes, as the grid would then be more memory than a build may take.
+pub(crate) fn merged(cells: &[[i32; 3]], max_ext: i32, most: i64) -> Vec<CellBrick> {
+    let Some(lo) = cells.first().map(|first| cells.iter().fold(*first, |lo, c| [0, 1, 2].map(|k| lo[k].min(c[k])))) else { return Vec::new() };
+    let n = [0, 1, 2].map(|k| (cells.iter().map(|c| c[k]).max().unwrap() + 1 - lo[k]) as usize);
+    if (n[0] * n[1] * n[2]) as i64 > most {
+        return cells.iter().map(|c| CellBrick { special: Special::NONE, mask: CUBE, min: *c, ext: [1; 3] }).collect();
+    }
+    let mut grid = vec![0u8; n[0] * n[1] * n[2]];
+    for c in cells {
+        grid[(c[0] - lo[0]) as usize + n[0] * ((c[1] - lo[1]) as usize + n[1] * (c[2] - lo[2]) as usize)] = CUBE;
+    }
+    merge(grid, n, max_ext.max(1) as usize).into_iter().map(|b| CellBrick { special: Special::NONE, mask: CUBE, min: [b.min[0] + lo[0], b.min[1] + lo[1], b.min[2] + lo[2]], ext: b.ext }).collect()
+}
+
 /// Cubes merge greedily: grow a run along x, then that run along y, then the
 /// slab along z. Finding the fewest boxes is NP-hard; this is the standard
 /// greedy pass, linear in the number of cells, and in practice within a small
@@ -682,6 +748,8 @@ pub(crate) fn merge(mut shape: Vec<u8>, n: [usize; 3], max_ext: usize) -> Vec<Ce
     let index = |x: usize, y: usize, z: usize| x + n[0] * (y + n[1] * z);
     let mut bricks = Vec::new();
     for z in 0..n[2] {
+        // (on one thread: a layer a step of its progress bar)
+        crate::progress::reached(z, n[2]);
         for y in 0..n[1] {
             for x in 0..n[0] {
                 let mask = shape[index(x, y, z)];
@@ -738,6 +806,7 @@ pub(crate) fn merge(mut shape: Vec<u8>, n: [usize; 3], max_ext: usize) -> Vec<Ce
                     }
                 }
                 bricks.push(CellBrick {
+                    special: crate::shapes::Special::NONE,
                     mask,
                     min: at.map(|v| v as i32),
                     ext: ext.map(|v| v as i32),
@@ -934,7 +1003,7 @@ mod tests {
         let n = [28usize; 3];
         let (shape, _, _, _) = classify(&sphere, [-14; 3], n, &Opts::default());
         let flip = |mask: u8, axis: usize| {
-            (0..8u8).fold(0u8, |m, c| m | (mask >> c & 1) << (c ^ (1 << axis)))
+            crate::shapes::mirror_mask(mask, axis)
         };
         for z in 0..28 {
             for y in 0..28 {

@@ -11,12 +11,24 @@
 //! (<https://iquilezles.org/articles/smin/>, the quadratic one):
 //!
 //! ```text
-//! h = max(k - |a - b|, 0)        smin(a, b) = min(a, b) - h * h / (4 * k)
+//! h = max(k - |a - b|, 0)        smin(a, b) = min(a, b) - w * h * h / (4 * k)
+//!
+//! w = s(1 - cos(phi)),   s(t) = 3t^2 - 2t^3 for t in 0..1, 0 below, 1 above
 //! ```
 //!
 //! `k` is the joined form's blend. At 0 this is the plain union, with a sharp
 //! crease. Above 0 the crease is filled by a fillet that leaves each surface
-//! `k` cells from the other. That solid is fitted cell by cell
+//! `k` cells from the other. `phi` is the angle between the two surfaces'
+//! normals in the crease nearest the place, and `w` the share of the fillet
+//! it gets: none where the two faces lie in one plane, all of it where they
+//! meet square or sharper (see [`crease`], which says how `phi` is found and
+//! why there). The smooth minimum alone, `w = 1`, adds material wherever
+//! the two distances are close, whatever the angle: two cubes side by side
+//! with their tops level had a ridge of wedges stood along the seam, up to
+//! `k / 4` proud of both faces; and of two boxes one inside the other,
+//! their tops a cell or two apart, the higher top was raised all over. A
+//! round union of a fixed
+//! radius lifts a level seam the same way. That solid is fitted cell by cell
 //! (`fit_volume`'s method) in a *zone*: the cells near where the two
 //! surfaces meet, and no others (see [`seeds`]). Two passes of the join's
 //! own follow the cell by cell fit: each cell is chosen again so as to make
@@ -94,10 +106,13 @@
 //! is the smooth minimum turned over:
 //!
 //! ```text
-//! smax(a, -b) = -smin(-a, b) = max(a, -b) + h * h / (4 * k)
+//! smax(a, -b) = -smin(-a, b) = max(a, -b) + w * h * h / (4 * k)
 //! ```
 //!
 //! which rounds the rim of the hole as a join's fillet rounds its crease.
+//! It had the mirror of the ridge: a form taken away whose face lay on a
+//! face of the other cut a groove `k / 4` deep along it. Its fillet is
+//! shared out by the same angle, taken between `-a` and `b`.
 //! Three things differ from a form that adds.
 //!
 //! - None of its own bricks are built. Its bricks are still what cuts the
@@ -135,8 +150,11 @@
 
 use crate::par::Threads;
 use crate::fit_volume::{drop_spikes, merge, patterns, stretch_ramps, K};
-use crate::shapes::{least_unshared, shape_info, CellBrick, Kind, CUBE};
-use crate::spec::{Built, Probe, Spec, MAX_CELLS};
+use crate::shapes::{least_unshared, shape_info, CellBrick, Kind, Special, CUBE};
+use crate::spec::{Built, Probe, Spec};
+use crease::{Shares, PAIRS};
+#[cfg(test)]
+use crease::blended;
 use glam::DVec3;
 use std::collections::{HashMap, HashSet};
 
@@ -260,6 +278,7 @@ fn fillet(a: f64, b: f64, k: f64) -> f64 {
     if h > 0.0 { h * h / (4.0 * k) } else { 0.0 }
 }
 
+
 type Box3 = ([i32; 3], [i32; 3]);
 
 fn meet(a: &Box3, b: &Box3) -> bool {
@@ -293,10 +312,16 @@ pub fn union_with(members: &[Member], threads: Threads) -> Vec<Piece> {
     let boxes: Vec<Option<Box3>> = members.iter().map(|m| m.built.bricks.iter().map(|b| in_units(b, m.place)).reduce(|a, b| ([0, 1, 2].map(|k| a.0[k].min(b.0[k])), [0, 1, 2].map(|k| a.1[k].max(b.1[k]))))).collect();
     let order = order(members, &boxes);
     let mut pieces: Vec<Vec<Piece>> = members.iter().enumerate().map(|(member, m)| m.built.bricks.iter().enumerate().map(|(n, brick)| Piece { brick: *brick, member, from: Some(n), loose: false }).collect()).collect();
-    for cluster in clusters(members, &boxes, &order) {
-        refit(members, &cluster, &mut pieces, threads);
+    // Half of a progress bar for fitting the joins afresh, shared evenly
+    // among the groups of joined forms, and half for giving up the room:
+    // which is the longer goes by how the forms meet, and either was
+    // seconds in a large join (docs/performance.md, "Progress").
+    let clusters = clusters(members, &boxes, &order);
+    for (k, cluster) in clusters.iter().enumerate() {
+        let share = 0.5 / clusters.len() as f64;
+        crate::progress::part(k as f64 * share, (k + 1) as f64 * share, crate::progress::Stage::Joining, || refit(members, cluster, &mut pieces, threads));
     }
-    give_up_room(members, &order, &mut pieces);
+    crate::progress::part(0.5, 1.0, crate::progress::Stage::Joining, || give_up_room(members, &order, &mut pieces));
     // What is taken away has done its cutting, and none of it is built.
     for (member, pieces) in members.iter().zip(&mut pieces) {
         if carves(member.spec) {
@@ -331,7 +356,7 @@ fn order(members: &[Member], boxes: &[Option<Box3>]) -> Vec<usize> {
 
 /// Whether a form is a patch of grass, which gives way to every other form (see [`order`]).
 fn is_grass(spec: &Spec) -> bool {
-    spec.form == crate::spec::Form::Tree && spec.tree.kind == crate::tree::Kind::Grass
+    spec.form == crate::spec::Form::Landscape
 }
 
 /// How far from its bricks a form can matter to a join with blend `k`, in
@@ -446,14 +471,19 @@ fn clusters(members: &[Member], boxes: &[Option<Box3>], order: &[usize]) -> Vec<
 pub fn settled(members: &[Member], which: usize, lean: [i32; 3]) -> [i32; 3] {
     let me = &members[which];
     let all_of = |m: &Member| m.built.bricks.iter().map(|b| in_units(b, m.place)).reduce(|a, b| ([0, 1, 2].map(|k| a.0[k].min(b.0[k])), [0, 1, 2].map(|k| a.1[k].max(b.1[k]))));
-    let (Some(mine), true, true) = (all_of(me), me.spec.blend.is_some(), me.built.shades.is_empty()) else { return me.place };
+    // (the cheap tests first: a box is a pass over every brick, a lawn's 1.4 M of them, and this runs for each form every frame)
+    if me.spec.blend.is_none() || !me.built.shades.is_empty() {
+        return me.place;
+    }
+    let Some(mine) = all_of(me) else { return me.place };
     // how far each form's box reaches into this one's, along the axis it reaches least: less than nothing for a gap
     let mut best: Option<(i32, [i32; 3], i32)> = None;
     for (at, other) in members.iter().enumerate() {
-        let (Some(theirs), Some(k)) = (all_of(other), blend_of(me.spec, other.spec)) else { continue };
         if at == which || other.grid != me.grid || !other.built.shades.is_empty() {
             continue;
         }
+        let Some(k) = blend_of(me.spec, other.spec) else { continue };
+        let Some(theirs) = all_of(other) else { continue };
         let shared = (0..3).map(|k| mine.1[k].min(theirs.1[k]) - mine.0[k].max(theirs.0[k])).min().unwrap();
         if shared > -(2.0 * reach(k)).ceil() as i32 && best.is_none_or(|b| shared > b.0) {
             best = Some((shared, other.place, if other.built.grain == me.built.grain { me.built.grain.max(1) } else { 1 }));
@@ -493,6 +523,16 @@ struct Joined {
     carve: [Option<f64>; MOST],
     /// how many of the forms' cells one cell of the join's lattice is, each way (see [`common_size`])
     size: f64,
+    /// The fillets weighed by [`crease`]: two parts that add, `(i, j)` with
+    /// `i < j` and a blend above 0, or a part taken away and what is left of
+    /// the others, `(i, i)`. Their shares are in this order.
+    pairs: Vec<(usize, usize)>,
+    /// which of `pairs` two parts are, by `slot[i][j]` (0 for two that have no fillet)
+    slot: [[usize; MOST]; MOST],
+    /// shares with every join's fillet whole and every hole's rim sharp (see [`surely`])
+    adding: Shares,
+    /// the deepest a rim of a hole is rounded: a quarter of the largest blend of a part taken away
+    rim: f64,
 }
 
 impl Joined {
@@ -514,10 +554,11 @@ impl Joined {
         d
     }
 
-    /// The joined solid's distance where its parts' own distances are `d`:
-    /// negative inside.
+    /// The joined solid's distance where its parts' own distances are `d`
+    /// and its fillets' shares `w`: negative inside.
     ///
-    /// For two forms it is their smooth minimum. For more, each form's
+    /// For two forms it is their smooth minimum, its fillet scaled by its
+    /// share (see [`crease`]). For more, each form's
     /// distance is lowered by the largest of its fillets with the others,
     /// and the least of those is taken. Folding the smooth minimum over
     /// the forms one after another, the usual way, gives a result that
@@ -528,19 +569,19 @@ impl Joined {
     /// once for the same reason: the result is raised to the largest of
     /// their negated distances, and by the largest of its fillets with
     /// them.
-    fn together(&self, d: &[f64; MOST]) -> f64 {
+    fn together(&self, d: &[f64; MOST], w: &Shares) -> f64 {
         let n = self.parts.len();
         let adds = |i: &usize| self.carve[*i].is_none();
         let mut least = f64::INFINITY;
         for i in (0..n).filter(adds) {
-            let most = (0..n).filter(|j| *j != i && adds(j)).map(|j| fillet(d[i], d[j], self.k[i][j])).fold(0.0, f64::max);
+            let most = (0..n).filter(|j| *j != i && adds(j)).map(|j| fillet(d[i], d[j], self.k[i][j]) * w[self.slot[i][j]]).fold(0.0, f64::max);
             least = least.min(d[i] - most);
         }
         let (mut cut, mut round) = (f64::NEG_INFINITY, 0.0f64);
         for i in 0..n {
             if let Some(k) = self.carve[i] {
                 cut = cut.max(-d[i]);
-                round = round.max(fillet(least, -d[i], k));
+                round = round.max(fillet(least, -d[i], k) * w[self.slot[i][i]]);
             }
         }
         least.max(cut) + round
@@ -694,11 +735,16 @@ const SMOOTH: f64 = 0.05;
 
 /// What a cell holds if its middle is far enough from the joined solid's
 /// surface to say without sampling it: nothing or a cube.
+///
+/// The fillets' shares are not known at the middle, and asking for them at
+/// every cell of the zone would cost more than it saves. The solid's
+/// distance is bounded instead: it is no less than with every join's
+/// fillet whole and every hole's rim sharp, and no more than with no
+/// join's fillet and every rim rounded its deepest.
 fn surely(solid: &Joined, middle: &[f64; MOST]) -> Option<u8> {
-    let whole = solid.together(middle);
-    if whole > SURE {
+    if solid.together(middle, &solid.adding) > SURE {
         Some(0)
-    } else if whole < -SURE {
+    } else if solid.together(middle, &[0.0; PAIRS]) + solid.rim < -SURE {
         Some(CUBE)
     } else {
         None
@@ -772,10 +818,13 @@ fn between_at_samples(v: &[f64; 8]) -> [f64; K * K * K] {
 /// give), that form is asked at every sample as before.
 ///
 /// `middle` is every form's distance at the cell's middle and `at_corner`
-/// gives every form's distance at one of its corners. A corner is shared
-/// by eight cells, so the caller that fits many cells works each corner
-/// out once (see [`refit`]).
-fn fit_cell(solid: &Joined, at: DVec3, wedges: bool, middle: &[f64; MOST], at_corner: impl Fn(usize) -> [f64; MOST]) -> (u8, Option<Crossed>) {
+/// gives every form's distance at one of its corners, and the shares of
+/// the fillets there (see [`crease`]). A corner is shared by eight cells,
+/// so the caller that fits many cells works each corner out once (see
+/// [`refit`]). The shares are worked out between the corners as a form's
+/// distance is: a share changes little across a cell, and asking for it
+/// at a sample is a dozen distances.
+fn fit_cell(solid: &Joined, at: DVec3, middle: &[f64; MOST], at_corner: impl Fn(usize) -> ([f64; MOST], Shares)) -> (u8, Option<Crossed>) {
     let n = solid.parts.len();
     if let Some(sure) = surely(solid, middle) {
         return (sure, None);
@@ -783,11 +832,24 @@ fn fit_cell(solid: &Joined, at: DVec3, wedges: bool, middle: &[f64; MOST], at_co
     // each part's distance at the eight corners, and whether it is smooth across the cell
     let mut corner = [[0.0f64; 8]; MOST];
     let mut smooth = [false; MOST];
+    let pairs = solid.pairs.len();
+    let mut share = [[0.0f64; 8]; PAIRS];
+    let mut shares = [[0.0; PAIRS]; 8];
     for c in 0..8 {
-        let all = at_corner(c);
+        let all;
+        (all, shares[c]) = at_corner(c);
         for i in 0..n {
             corner[i][c] = all[i];
         }
+        for s in 0..pairs {
+            share[s][c] = shares[c][s];
+        }
+    }
+    // (a share the same at all eight corners, as it is far from any crease, is that share at every sample)
+    let shared: Vec<Option<[f64; K * K * K]>> = share[..pairs].iter().map(|v| v.iter().any(|w| *w != v[0]).then(|| between_at_samples(v))).collect();
+    let mut w = [0.0; PAIRS];
+    for s in 0..pairs {
+        w[s] = share[s][0];
     }
     for i in 0..n {
         // (a form that is "far" at any of them is no number to work out between)
@@ -803,19 +865,24 @@ fn fit_cell(solid: &Joined, at: DVec3, wedges: bool, middle: &[f64; MOST], at_co
         for i in 0..n {
             d[i] = own[i][s];
         }
+        for (p, shared) in shared.iter().enumerate() {
+            if let Some(shared) = shared {
+                w[p] = shared[s];
+            }
+        }
         // strictly inside, as the volume fitter has it
-        bits |= ((solid.together(&d) < 0.0) as u64) << s;
+        bits |= ((solid.together(&d, &w) < 0.0) as u64) << s;
     }
     let whole: [f64; 8] = std::array::from_fn(|c| {
         for i in 0..n {
             d[i] = corner[i][c];
         }
-        solid.together(&d)
+        solid.together(&d, &shares[c])
     });
     let corners = (0..8).fold(0u8, |m, c| m | ((whole[c] <= 0.0) as u8) << c);
     // how the solid's distance changes across the cell along each axis: the mean over the four edges that run that way
     let slope = [0, 1, 2].map(|k| (0..8).filter(|c| c >> k & 1 == 0).map(|c| whole[c | 1 << k] - whole[c]).sum::<f64>() / 4.0);
-    let patterns = if wedges { patterns() } else { &patterns()[..2] };
+    let patterns = patterns();
     let mut scores = [(0u32, 0u32); 30];
     for (score, (mask, pattern)) in scores.iter_mut().zip(patterns) {
         *score = ((bits ^ pattern).count_ones(), (corners ^ mask).count_ones());
@@ -865,9 +932,9 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
             let probe = Probe::new(m.spec, m.built.grain).ok()?;
             // (counted from where the first form stands, which the others are whole bricks from)
             let off = [0, 1, 2].map(|k| if size == 1 { (m.place[k] - parity[k]) / 2 } else { ((m.place[k] - parity[k]) / 2 - first[k]) / size });
-            let bricks: Vec<CellBrick> = m.built.bricks.iter().map(|b| CellBrick { mask: b.mask, min: b.min.map(|v| v / size), ext: b.ext.map(|v| v / size) }).collect();
-            let low = [0, 1, 2].map(|k| bricks.iter().map(|b| b.min[k]).min().unwrap_or(0) + off[k]);
-            let high = [0, 1, 2].map(|k| bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap_or(0) + off[k]);
+            let bricks: Vec<CellBrick> = m.built.bricks.iter().map(|b| CellBrick { special: b.special, mask: b.mask, min: b.min.map(|v| v / size), ext: b.ext.map(|v| v / size) }).collect();
+            let (low, high) = crate::shapes::bounds(&bricks).unwrap_or(([0; 3], [0; 3]));
+            let (low, high) = ([0, 1, 2].map(|k| low[k] + off[k]), [0, 1, 2].map(|k| high[k] + off[k]));
             let wide = reach(MAX_BLEND);
             let near = (DVec3::new(low[0] as f64, low[1] as f64, low[2] as f64) - wide, DVec3::new(high[0] as f64, high[1] as f64, high[2] as f64) + wide);
             Some(Part { member, probe, off, low, high, near, bricks })
@@ -890,12 +957,30 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
         let spec = members[part.member].spec;
         *carve = carves(spec).then(|| blend_of(spec, &Spec::default()).unwrap_or(0.0) / size as f64);
     }
-    let solid = Joined { parts, k, carve, size: size as f64 };
+    // the fillets to weigh, and where each one's share is kept (see `crease`)
+    let (mut pairs, mut slot, mut adding) = (Vec::new(), [[0; MOST]; MOST], [0.0; PAIRS]);
+    for i in 0..parts.len() {
+        for j in i..parts.len() {
+            let weighed = if i == j { carve[i].is_some_and(|k| k > 0.0) } else { carve[i].is_none() && carve[j].is_none() && k[i][j] > 0.0 };
+            if weighed {
+                (slot[i][j], slot[j][i], adding[pairs.len()]) = (pairs.len(), pairs.len(), (i != j) as u8 as f64);
+                pairs.push((i, j));
+            }
+        }
+    }
+    let rim = carve.iter().flatten().fold(0.0f64, |most, k| most.max(k / 4.0));
+    let solid = Joined { parts, k, carve, size: size as f64, pairs, slot, adding, rim };
     // (nothing left to take anything away from)
     if solid.carve[..solid.parts.len()].iter().all(|c| c.is_some()) {
         return;
     }
     let parts = &solid.parts;
+    // Each step's share of a progress bar, by how many distances it asks
+    // for: the cells' samples the most. Not timed: in the large join that
+    // was (docs/performance.md, "Progress"), these steps were quick and
+    // giving up room took nearly all of it.
+    use crate::progress::{begin, Stage};
+    let step = begin(0.0, 0.1, Stage::Joining);
     let mut zone: HashSet<[i32; 3]> = seeds(&solid, threads).into_iter().collect();
     if zone.is_empty() {
         return;
@@ -920,7 +1005,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
                     if let Some(a) = along {
                         (min[a], ext[a]) = (min[a] + s, 1);
                     }
-                    let slice = CellBrick { mask: b.mask, min, ext };
+                    let slice = CellBrick { special: Special::NONE, mask: b.mask, min, ext };
                     let inside = cells(&slice).filter(|c| zone.contains(c)).count();
                     if inside > 0 && inside < (ext[0] * ext[1] * ext[2]) as usize {
                         zone.extend(cells(&slice));
@@ -941,7 +1026,9 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     // fitter's own, and they work on a block.
     let origin = low.map(|v| v - 1);
     let n = [0, 1, 2].map(|k| (high[k] - low[k] + 2) as usize);
-    if (n[0] * n[1] * n[2]) as i64 > MAX_CELLS {
+    // (held to the strictest limit of the forms joined: the editor gives each the same, and a join is no larger a build than its forms)
+    let most = cluster.iter().map(|&m| members[m].spec.most_cells).min().unwrap_or(crate::spec::USUAL_MOST_CELLS);
+    if (n[0] * n[1] * n[2]) as i64 > most {
         return;
     }
     let index = |c: [i32; 3]| (c[0] - origin[0]) as usize + n[0] * ((c[1] - origin[1]) as usize + n[1] * (c[2] - origin[2]) as usize);
@@ -952,7 +1039,6 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     for c in &zone {
         mark[index(*c)] = IN;
     }
-    let wedges = parts.iter().all(|p| members[p.member].spec.wedges);
     let max_ext = (parts.iter().map(|p| members[p.member].spec.max_ext).min().unwrap_or(1) / size).max(1) as usize;
     let mut wanted: Vec<usize> = (0..mark.len()).filter(|i| mark[*i] == IN).collect();
     // Each cell by itself, so threads may share them, in three steps:
@@ -961,6 +1047,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     // share the corner; then the cells' samples. Asking at each cell's own
     // eight corners was two thirds of all the distances asked for.
     let place = |i: usize| DVec3::from_array(cell_at(i).map(|v| v as f64));
+    let step = step.then(0.1, 0.3, Stage::Joining);
     let middles: Vec<[f64; MOST]> = threads.map(wanted.len(), 4 * CELLS_A_THREAD, |at| solid.each(place(wanted[at]) + 0.5));
     // (the corners of a block `n` cells a side are numbered as a block one cell larger each way)
     let corner_number = |i: usize, c: usize| {
@@ -970,17 +1057,37 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     let mut corners: Vec<usize> = wanted.iter().zip(&middles).filter(|(_, middle)| surely(&solid, middle).is_none()).flat_map(|(&i, _)| (0..8).map(move |c| corner_number(i, c))).collect();
     corners.sort_unstable();
     corners.dedup();
-    let at_corners: Vec<[f64; MOST]> = threads.map(corners.len(), 4 * CELLS_A_THREAD, |at| {
-        let c = corners[at];
-        solid.each(DVec3::new((origin[0] + (c % (n[0] + 1)) as i32) as f64, (origin[1] + (c / (n[0] + 1) % (n[1] + 1)) as i32) as f64, (origin[2] + (c / ((n[0] + 1) * (n[1] + 1))) as i32) as f64))
-    });
+    let step = step.then(0.3, 0.45, Stage::Joining);
+    let corner_at = |c: usize| DVec3::new((origin[0] + (c % (n[0] + 1)) as i32) as f64, (origin[1] + (c / (n[0] + 1) % (n[1] + 1)) as i32) as f64, (origin[2] + (c / ((n[0] + 1) * (n[1] + 1))) as i32) as f64);
+    let at_corners: Vec<[f64; MOST]> = threads.map(corners.len(), 4 * CELLS_A_THREAD, |at| solid.each(corner_at(corners[at])));
+    // The fillets' shares at the same corners, kept only for the pairs
+    // there are: in a join of two forms, one number a corner.
+    let pairs = solid.pairs.len();
+    let shares: Vec<f64> = if pairs == 0 {
+        Vec::new()
+    } else {
+        threads.map(corners.len(), CELLS_A_THREAD, |at| solid.shares(corner_at(corners[at]), &at_corners[at])[..pairs].to_vec()).concat()
+    };
+    let step = step.then(0.45, 0.75, Stage::Joining);
     let fitted: Vec<(u8, Option<Crossed>)> = threads.map(wanted.len(), CELLS_A_THREAD, |at| {
         let i = wanted[at];
         // (found by halving: the corners are in order, and every one asked for here is among them)
-        fit_cell(&solid, place(i), wedges, &middles[at], |c| at_corners[corners.binary_search(&corner_number(i, c)).expect("a corner of a cell to be sampled")])
+        fit_cell(&solid, place(i), &middles[at], |c| {
+            let at = corners.binary_search(&corner_number(i, c)).expect("a corner of a cell to be sampled");
+            let mut w = [0.0; PAIRS];
+            w[..pairs].copy_from_slice(&shares[at * pairs..(at + 1) * pairs]);
+            (at_corners[at], w)
+        })
     });
+    let _step = step.then(0.75, 1.0, Stage::Joining);
     // (the few cells fitted one at a time below ask at their own corners)
-    let fit_at = |i: usize| fit_cell(&solid, place(i), wedges, &solid.each(place(i) + 0.5), |c| solid.each(corner_of(place(i), c)));
+    let fit_at = |i: usize| {
+        fit_cell(&solid, place(i), &solid.each(place(i) + 0.5), |c| {
+            let at = corner_of(place(i), c);
+            let d = solid.each(at);
+            (d, solid.shares(at, &d))
+        })
+    };
     let mut shape = vec![0u8; mark.len()];
     let mut crossed: Vec<(usize, Crossed)> = Vec::new();
     for (&i, &(mask, found)) in wanted.iter().zip(&fitted) {
@@ -1006,66 +1113,61 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     }
     wanted.extend(&beside);
     crossed.sort_unstable_by_key(|c| c.0);
-    let mut sloped: Vec<CellBrick> = Vec::new();
-    if wedges {
-        let sampled: Vec<(usize, u64, u8)> = crossed.iter().map(|(i, c)| (*i, c.bits, c.corners)).collect();
-        even::even_out(&mut shape, &sampled, n, |i| mark[i] == IN, |i| mark[i] != 0);
-        let sampled: Vec<(usize, u64)> = crossed.iter().map(|(i, c)| (*i, c.bits)).collect();
-        drop_spikes(&mut shape, &sampled, n);
-    }
+    let sampled: Vec<(usize, u64, u8)> = crossed.iter().map(|(i, c)| (*i, c.bits, c.corners)).collect();
+    even::even_out(&mut shape, &sampled, n, |i| mark[i] == IN, |i| mark[i] != 0);
+    let sampled: Vec<(usize, u64)> = crossed.iter().map(|(i, c)| (*i, c.bits)).collect();
+    drop_spikes(&mut shape, &sampled, n);
     for i in wanted.iter().filter(|i| mark[**i] == BESIDE) {
         shape[*i] = 0;
     }
     crossed.retain(|c| mark[c.0] == IN);
-    if wedges {
-        let mut sampled: Vec<(usize, u64)> = crossed.iter().map(|(i, c)| (*i, c.bits)).collect();
-        let slopes: Vec<[f64; 3]> = crossed.iter().map(|c| c.1.slope).collect();
-        // A stretched brick may take the cells of the zone, and cells
-        // beside it that no brick of any of the forms has in its box.
-        // Most of a stretched corner piece's box is empty, and reaches
-        // further from the surface than the zone does: held to the zone
-        // alone, one in seven of those that fit was refused. Its box in a cell
-        // outside the zone is empty air and must stay so (`stretch`
-        // lets no brick into a cell the solid is not known to reach),
-        // and the game minds only that no other brick's box is there.
-        let mut free = vec![true; mark.len()];
-        let block = (origin, [0, 1, 2].map(|k| origin[k] + n[k] as i32));
-        for part in parts {
-            for b in &part.bricks {
-                let (min, max) = own_box(part, b);
-                if !meet(&(min, max), &block) {
-                    continue;
-                }
-                let (from, to) = ([0, 1, 2].map(|k| min[k].max(block.0[k])), [0, 1, 2].map(|k| max[k].min(block.1[k])));
-                for z in from[2]..to[2] {
-                    for y in from[1]..to[1] {
-                        let row = index([from[0], y, z]);
-                        free[row..row + (to[0] - from[0]) as usize].fill(false);
-                    }
+    let mut sampled: Vec<(usize, u64)> = crossed.iter().map(|(i, c)| (*i, c.bits)).collect();
+    let slopes: Vec<[f64; 3]> = crossed.iter().map(|c| c.1.slope).collect();
+    // A stretched brick may take the cells of the zone, and cells
+    // beside it that no brick of any of the forms has in its box.
+    // Most of a stretched corner piece's box is empty, and reaches
+    // further from the surface than the zone does: held to the zone
+    // alone, one in seven of those that fit was refused. Its box in a cell
+    // outside the zone is empty air and must stay so (`stretch`
+    // lets no brick into a cell the solid is not known to reach),
+    // and the game minds only that no other brick's box is there.
+    let mut free = vec![true; mark.len()];
+    let block = (origin, [0, 1, 2].map(|k| origin[k] + n[k] as i32));
+    for part in parts {
+        for b in &part.bricks {
+            let (min, max) = own_box(part, b);
+            if !meet(&(min, max), &block) {
+                continue;
+            }
+            let (from, to) = ([0, 1, 2].map(|k| min[k].max(block.0[k])), [0, 1, 2].map(|k| max[k].min(block.1[k])));
+            for z in from[2]..to[2] {
+                for y in from[1]..to[1] {
+                    let row = index([from[0], y, z]);
+                    free[row..row + (to[0] - from[0]) as usize].fill(false);
                 }
             }
         }
-        for (free, mark) in free.iter_mut().zip(&mark) {
-            *free |= *mark == IN;
-        }
-        sloped = stretch::stretch(&mut shape, &sampled, &slopes, n, max_ext, &|i| free[i], threads);
-        // (the cells those took are no longer the solid's to fit: a ramp may not enter a cell the solid does not reach)
-        for b in &sloped {
-            for c in cells(b) {
-                free[c[0] as usize + n[0] * (c[1] as usize + n[1] * c[2] as usize)] = false;
-            }
-        }
-        sampled.retain(|s| free[s.0]);
-        // Then the volume fitter's ramps stretched one way, over what is
-        // left. They are tried at every length in every place, where the
-        // bricks above are tried only where the slope at one cell puts
-        // them, and so find the runs those miss: on the joins measured
-        // (`tests::seams`) the two together disagreed with the solid by 6
-        // to 13% less than these ramps alone, and by more than that less
-        // than the bricks above alone.
-        // (a stretched ramp never enters a cell the solid does not reach, and so never leaves the zone)
-        sloped.extend(stretch_ramps(&mut shape, &sampled, n, max_ext, threads).0);
     }
+    for (free, mark) in free.iter_mut().zip(&mark) {
+        *free |= *mark == IN;
+    }
+    let mut sloped = stretch::stretch(&mut shape, &sampled, &slopes, n, max_ext, &|i| free[i], threads);
+    // (the cells those took are no longer the solid's to fit: a ramp may not enter a cell the solid does not reach)
+    for b in &sloped {
+        for c in cells(b) {
+            free[c[0] as usize + n[0] * (c[1] as usize + n[1] * c[2] as usize)] = false;
+        }
+    }
+    sampled.retain(|s| free[s.0]);
+    // Then the volume fitter's ramps stretched one way, over what is
+    // left. They are tried at every length in every place, where the
+    // bricks above are tried only where the slope at one cell puts
+    // them, and so find the runs those miss: on the joins measured
+    // (`tests::seams`) the two together disagreed with the solid by 6
+    // to 13% less than these ramps alone, and by more than that less
+    // than the bricks above alone.
+    // (a stretched ramp never enters a cell the solid does not reach, and so never leaves the zone)
+    sloped.extend(stretch_ramps(&mut shape, &sampled, n, max_ext, threads).0);
     // Which brick of each form covers each cell of the zone.
     let mut cover: Vec<HashMap<usize, usize>> = vec![HashMap::new(); parts.len()];
     for (part, cover) in parts.iter().zip(&mut cover) {
@@ -1075,7 +1177,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
                 continue;
             }
             let (from, to) = ([0, 1, 2].map(|k| min[k].max(low[k])), [0, 1, 2].map(|k| max[k].min(high[k])));
-            for c in cells(&CellBrick { mask: CUBE, min: from, ext: [0, 1, 2].map(|k| to[k] - from[k]) }) {
+            for c in cells(&CellBrick { special: Special::NONE, mask: CUBE, min: from, ext: [0, 1, 2].map(|k| to[k] - from[k]) }) {
                 if mark[index(c)] == IN {
                     cover.insert(index(c), at);
                 }
@@ -1092,7 +1194,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
             continue;
         }
         shape[i] = 0;
-        let cell = CellBrick { mask: CUBE, min: cell_at(i), ext: [1; 3] };
+        let cell = CellBrick { special: Special::NONE, mask: CUBE, min: cell_at(i), ext: [1; 3] };
         // (to the first form in the order that has a block there, as in the cutting that follows: the form that gives way to nobody is then never cut where it is solid)
         // (and never to a form that is taken away, none of whose bricks are built)
         if let Some(home) = (0..parts.len()).find(|&p| solid.carve[p].is_none() && cover[p].get(&i).is_some_and(|at| parts[p].bricks[*at].mask == CUBE)) {
@@ -1124,7 +1226,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
                 left.push(whole);
                 continue;
             }
-            let on_lattice = CellBrick { mask: b.mask, min, ext: b.ext };
+            let on_lattice = CellBrick { special: Special::NONE, mask: b.mask, min, ext: b.ext };
             let back_home = |c: &CellBrick| CellBrick { min: [0, 1, 2].map(|k| c.min[k] - part.off[k]), ..*c };
             if b.mask != CUBE {
                 // whole, or the slices of it the zone left, each run of them one brick
@@ -1139,7 +1241,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
                             .map(|s| {
                                 let (mut min, mut ext) = (min, b.ext);
                                 (min[a], ext[a]) = (min[a] + s, 1);
-                                !cells(&CellBrick { mask: b.mask, min, ext }).any(gone)
+                                !cells(&CellBrick { special: Special::NONE, mask: b.mask, min, ext }).any(gone)
                             })
                             .collect();
                         let mut s = 0;
@@ -1169,13 +1271,13 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
                     if end > start {
                         let (mut min, mut ext) = (lo, [0, 1, 2].map(|j| hi[j] - lo[j]));
                         (min[k], ext[k]) = (start, end - start);
-                        left.push(Piece { brick: back_home(&CellBrick { mask: CUBE, min, ext }), ..whole });
+                        left.push(Piece { brick: back_home(&CellBrick { special: Special::NONE, mask: CUBE, min, ext }), ..whole });
                     }
                 }
                 (lo[k], hi[k]) = (from[k], to[k]);
             }
-            for c in cells(&CellBrick { mask: CUBE, min: lo, ext: [0, 1, 2].map(|k| hi[k] - lo[k]) }).filter(|c| !gone(*c)) {
-                left.push(Piece { brick: back_home(&CellBrick { mask: CUBE, min: c, ext: [1; 3] }), loose: true, ..whole });
+            for c in cells(&CellBrick { special: Special::NONE, mask: CUBE, min: lo, ext: [0, 1, 2].map(|k| hi[k] - lo[k]) }).filter(|c| !gone(*c)) {
+                left.push(Piece { brick: back_home(&CellBrick { special: Special::NONE, mask: CUBE, min: c, ext: [1; 3] }), loose: true, ..whole });
             }
         }
         left.extend(fresh);
@@ -1260,7 +1362,17 @@ impl Room {
 /// up nothing, since none of it is built.
 fn give_up_room(members: &[Member], order: &[usize], pieces: &mut [Vec<Piece>]) {
     let all_of = |pieces: &[Piece], place: [i32; 3]| pieces.iter().map(|p| in_units(&p.brick, place)).reduce(|a, b| ([0, 1, 2].map(|k| a.0[k].min(b.0[k])), [0, 1, 2].map(|k| a.1[k].max(b.1[k]))));
+    // A progress bar's share for each form in proportion to the cells its
+    // bricks fill, and moved on by the cells gone through: this is on one
+    // thread, and a block cut where another form reaches into it is gone
+    // through cell by cell, so a count of bricks moved the bar unevenly.
+    let volume = |pieces: &[Piece]| pieces.iter().map(|p| p.brick.ext.iter().map(|e| *e as u64).product::<u64>()).sum::<u64>();
+    let volumes: Vec<u64> = order.iter().map(|&i| volume(&pieces[i])).collect();
+    let whole = volumes.iter().sum::<u64>().max(1) as f64;
+    let mut before_mine = 0;
     for (rank, &i) in order.iter().enumerate() {
+        let _form = crate::progress::begin(before_mine as f64 / whole, (before_mine + volumes[rank]) as f64 / whole, crate::progress::Stage::Joining);
+        before_mine += volumes[rank];
         let me = &members[i];
         if carves(me.spec) {
             continue;
@@ -1278,7 +1390,13 @@ fn give_up_room(members: &[Member], order: &[usize], pieces: &mut [Vec<Piece>]) 
         }
         let room = Room::new(before);
         let mut left: Vec<Piece> = Vec::with_capacity(pieces[i].len());
+        let (mut gone_through, step) = (0u64, volumes[rank] / 64 + 1);
         for piece in &pieces[i] {
+            let cells_in = piece.brick.ext.iter().map(|e| *e as u64).product::<u64>();
+            if (gone_through + cells_in) / step > gone_through / step {
+                crate::progress::reached(gone_through as usize, volumes[rank] as usize);
+            }
+            gone_through += cells_in;
             let whole = in_units(&piece.brick, me.place);
             let hits = room.hits(&whole);
             if hits.is_empty() {
@@ -1300,16 +1418,35 @@ fn give_up_room(members: &[Member], order: &[usize], pieces: &mut [Vec<Piece>]) 
                     if end > start {
                         let (mut min, mut ext) = (low, [0, 1, 2].map(|j| high[j] - low[j]));
                         (min[k], ext[k]) = (start, end - start);
-                        left.push(Piece { brick: CellBrick { mask: CUBE, min, ext }, ..*piece });
+                        left.push(Piece { brick: CellBrick { special: Special::NONE, mask: CUBE, min, ext }, ..*piece });
                     }
                 }
                 (low[k], high[k]) = (from, to);
             }
-            for c in cells(&CellBrick { mask: CUBE, min: low, ext: [0, 1, 2].map(|k| high[k] - low[k]) }) {
-                let cell = CellBrick { mask: CUBE, min: c, ext: [1; 3] };
-                let room = in_units(&cell, me.place);
-                if !hits.iter().any(|hit| meet(hit, &room)) {
-                    left.push(Piece { brick: cell, loose: true, ..*piece });
+            // Which of those cells the other bricks take, marked brick by
+            // brick, and then each cell looked up once. Each cell was
+            // compared with every brick that reaches the block before: in a
+            // sphere of radius 150 in an oak's crown that was thousands of
+            // bricks for each of millions of cells, 3 to 13 s of the join
+            // (docs/performance.md, "Large forms, and the chunked volume").
+            // A cell spans units `2c + place` to `2c + 2 + place`, so a box
+            // reaches the cells from `from` up to `to` as worked out above.
+            let n = [0, 1, 2].map(|k| (high[k] - low[k]) as usize);
+            let mut taken = vec![false; n[0] * n[1] * n[2]];
+            for hit in &hits {
+                let from = [0, 1, 2].map(|k| ((hit.0[k] - me.place[k]).div_euclid(2).max(low[k]) - low[k]) as usize);
+                let to = [0, 1, 2].map(|k| ((hit.1[k] - me.place[k] + 1).div_euclid(2).min(high[k]) - low[k]).max(0) as usize);
+                for z in from[2]..to[2] {
+                    for y in from[1]..to[1] {
+                        let row = n[0] * (y + n[1] * z);
+                        taken[row + from[0]..row + to[0]].fill(true);
+                    }
+                }
+            }
+            // (in the order the cells were gone through before, x fastest)
+            for (c, taken) in cells(&CellBrick { special: Special::NONE, mask: CUBE, min: low, ext: n.map(|v| v as i32) }).zip(taken) {
+                if !taken {
+                    left.push(Piece { brick: CellBrick { special: Special::NONE, mask: CUBE, min: c, ext: [1; 3] }, loose: true, ..*piece });
                 }
             }
         }
@@ -1324,9 +1461,13 @@ pub fn holds(brick: &CellBrick, p: DVec3) -> bool {
     if t.iter().any(|v| !(0.0..=1.0).contains(v)) {
         return false;
     }
+    if brick.is_special() {
+        return brick.special.inside(t);
+    }
     shape_info(brick.mask).is_some_and(|info| crate::shapes::inside_shape(info, t[0], t[1], t[2]))
 }
 
+mod crease;
 mod even;
 mod stretch;
 #[cfg(test)]

@@ -37,7 +37,7 @@
 //! and needs `n >= 2` for every box to hold a single brick. A dome or segment
 //! is cut off flat at one of the cuts across z.
 
-use crate::shapes::{shape_info, CellBrick, Kind, CUBE};
+use crate::shapes::{shape_info, CellBrick, Kind, Special, CUBE};
 use crate::par::Threads;
 use glam::DVec3;
 
@@ -52,6 +52,12 @@ pub struct Round {
     pub lo: f64,
     pub hi: f64,
     pub max_ext: i32,
+    /// How far the ellipsoid's two halves are pulled apart along each axis,
+    /// in whole cells to each side of the middle: a vaulted sphere (see
+    /// `rotunda::Plan`). The boxes across the middle of that axis are
+    /// stretched across the gap, every corner of them numbered as the
+    /// middle's, so the gap is the middle section pushed straight along it.
+    pub straight: [i32; 3],
 }
 
 /// How much further out than the true surface the corners may be aimed, in
@@ -239,6 +245,44 @@ pub(crate) fn through(center: f64, t: &[f64]) -> Vec<(i32, usize)> {
     all
 }
 
+/// One axis's cuts with the halves pulled `apart` cells to each side of
+/// the centre: the cuts below it moved down, those above it moved up, a
+/// cut on the centre itself made two, and the gap between laid with cuts
+/// numbered 0, as the centre's are, so that every box across it has the
+/// middle's corners at both ends and is that section pushed straight
+/// across. Cuts are laid in the gap at `also` (a flat cut that falls
+/// there) and no further apart than `longest`, the longest a brick may
+/// be. Unchanged where `apart` is 0.
+fn vaulted(line: Vec<(i32, usize)>, center: f64, apart: i32, also: &[i32], longest: i32) -> Vec<(i32, usize)> {
+    if apart <= 0 {
+        return line;
+    }
+    let mut out: Vec<(i32, usize)> = Vec::new();
+    for &(at, n) in line.iter().filter(|(at, _)| (*at as f64) <= center) {
+        out.push((at - apart, n));
+    }
+    let from = out.last().map_or(center.floor() as i32 - apart, |l| l.0);
+    let above: Vec<(i32, usize)> = line.iter().filter(|(at, _)| (*at as f64) >= center).map(|&(at, n)| (at + apart, n)).collect();
+    let to = above.first().map_or(center.ceil() as i32 + apart, |l| l.0);
+    // (the gap: the flat cuts in it and enough more that no box is longer than a brick)
+    let mut gap: Vec<i32> = also.iter().copied().filter(|z| (from + 1..to).contains(z)).collect();
+    let mut at = from;
+    gap.push(to);
+    gap.sort_unstable();
+    for next in gap {
+        while next - at > longest {
+            at += longest;
+            out.push((at, 0));
+        }
+        if next < to {
+            out.push((next, 0));
+        }
+        at = next;
+    }
+    out.extend(above);
+    out
+}
+
 /// The solid left when a brick is taken out of its box.
 pub(crate) fn rest_of_box(mask: u8) -> u8 {
     let info = shape_info(mask).expect("a brick");
@@ -301,12 +345,17 @@ pub fn fit_round_on(round: &Round, threads: Threads) -> Option<Vec<CellBrick>> {
     // each cut outwards would make it a cell taller.
     let plane = |z: f64| if z.is_finite() { (z + 0.5).floor() } else { z };
     let (lo_z, hi_z) = (plane(round.lo), plane(round.hi));
-    // as distances from the centre, which is how the cuts along z are counted
+    // As distances from the centre, which is how the cuts along z are
+    // counted; along a vault's straight walls, less their length. A cut
+    // within the walls needs no cut of the round part: a line of its own
+    // is laid there among the walls' (see `vaulted`).
+    let walls = round.straight[2] as f64;
     let flat: Vec<f64> = [lo_z, hi_z]
         .into_iter()
-        .filter(|z| z.is_finite())
-        .map(|z| (z - c[2]).abs())
+        .filter(|z| z.is_finite() && (z - c[2]).abs() >= walls)
+        .map(|z| (z - c[2]).abs() - walls)
         .collect();
+    let within: Vec<i32> = [lo_z, hi_z].into_iter().filter(|z| z.is_finite() && (z - c[2]).abs() < walls).map(|z| z as i32).collect();
     let true_radii = round.radii.to_array();
     let least = true_radii.iter().copied().fold(f64::INFINITY, f64::min);
     // the hollow, as `sdf::Field::Ellipsoid` has it: the same shape, smaller
@@ -430,7 +479,7 @@ pub fn fit_round_on(round: &Round, threads: Threads) -> Option<Vec<CellBrick>> {
         return None;
     }
 
-    let lines = [0, 1, 2].map(|k| through(c[k], &t[k]));
+    let lines = [0, 1, 2].map(|k| vaulted(through(c[k], &t[k]), c[k], round.straight[k], if k == 2 { &within } else { &[] }, round.max_ext.max(1)));
     let n = [0, 1, 2].map(|k| lines[k].len() - 1);
     // what each box holds, x fastest
     let mut held = vec![0u8; n[0] * n[1] * n[2]];
@@ -515,7 +564,7 @@ pub(crate) fn bricks_of(mut held: Vec<u8>, lines: [Vec<i32>; 3], max_ext: i32) -
                 if ext.iter().any(|e| *e > limit) {
                     return None; // one box is longer than a brick may be
                 }
-                bricks.push(CellBrick { mask, min: [lines[0][x], lines[1][y], lines[2][z]], ext });
+                bricks.push(CellBrick { special: Special::NONE, mask, min: [lines[0][x], lines[1][y], lines[2][z]], ext });
             }
         }
     }
@@ -536,6 +585,7 @@ mod tests {
             lo: f64::NEG_INFINITY,
             hi: f64::INFINITY,
             max_ext: 80,
+            straight: [0; 3],
         }
     }
 

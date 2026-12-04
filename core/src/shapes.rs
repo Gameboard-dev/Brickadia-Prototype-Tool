@@ -423,6 +423,62 @@ pub fn inside_sampled(info: ShapeInfo, u: f64, v: f64, w: f64) -> bool {
     (p + q - 1.0).abs() < 1e-9 && (p - 0.5).abs() < 0.25
 }
 
+/// Whether every sample [`inside_sampled`] could take in the box `lo..hi`
+/// (each in the shape's own 0..1 across its box) is in the shape,
+/// `Some(true)`, none is, `Some(false)`, or it cannot say, `None`.
+///
+/// For the shapes cut by flat faces alone, each face one sum or difference
+/// of the corner-relative coordinates: the tetrahedron, the cut cube, the
+/// ramp and the hip. A sum over a box is least and greatest at two of its
+/// corners, so one sum each way settles a face for the whole box. The
+/// other shapes, and a box a face passes through, are left to the samples.
+///
+/// It is the samples' answer exactly, and not near it: the samples a caller
+/// takes lie an eighth of a cell or more inside the box, and so a whole
+/// sample's width (an eighth of a cell, over a brick at most
+/// [`crate::bricks::MOST`] cells long) beyond any face that only touches
+/// it. Rounding in working out a sum is a millionth of that, and no sample
+/// is on a face, where [`inside_sampled`] counts some in and some out.
+/// (`the_samples_of_a_box_are_as_box_within_says`)
+///
+/// Measuring a fit asks this of every cell a sloped brick holds before its
+/// 64 samples (`report::scan`). A large pyramid is four hips, each holding
+/// half a million cells, nearly all wholly in or wholly out of it.
+pub fn box_within(info: ShapeInfo, lo: [f64; 3], hi: [f64; 3]) -> Option<bool> {
+    if !info.kind.by_corner() || info.kind == Kind::Cube {
+        return None;
+    }
+    // each coordinate's range measured from the shape's corner, as `inside_shape` measures it
+    let c = info.corner;
+    let range = |k: usize| if c >> k & 1 != 0 { (1.0 - hi[k], 1.0 - lo[k]) } else { (lo[k], hi[k]) };
+    let (a, b, d) = (range(0), range(1), range(2));
+    // (least, greatest) of a sum of two or three of them, or of one less another
+    let sum = |r: &[(f64, f64)]| (r.iter().map(|r| r.0).sum::<f64>(), r.iter().map(|r| r.1).sum::<f64>());
+    let less = |p: (f64, f64), t: (f64, f64)| (p.0 - t.1, p.1 - t.0);
+    // in where the greatest is under `edge` and out where the least is at or over it, for "under" faces
+    let under = |(least, most): (f64, f64), edge: f64| if most < edge { Some(true) } else if least >= edge { Some(false) } else { None };
+    let over = |(least, most): (f64, f64), edge: f64| if least > edge { Some(true) } else if most <= edge { Some(false) } else { None };
+    match info.kind {
+        Kind::Tet => under(sum(&[a, b, d]), 1.0),
+        Kind::Cut => over(sum(&[a, b, d]), 1.0),
+        Kind::Ramp => over(sum(&[[b, d], [a, d], [a, b]][(info.axis as usize).min(2)]), 1.0),
+        Kind::Hip => {
+            let (t, p, q) = match info.axis {
+                0 => (a, b, d),
+                1 => (b, a, d),
+                _ => (d, a, b),
+            };
+            // in both faces' insides, or out past either face
+            match (under(less(p, t), 0.0), under(less(q, t), 0.0)) {
+                (Some(true), Some(true)) => Some(true),
+                (Some(false), _) | (_, Some(false)) => Some(false),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Of several candidates' scores, the index of the lowest that no other
 /// candidate shares.
 ///
@@ -456,18 +512,60 @@ pub(crate) fn least_unshared(scores: &[(u32, u32)], plain: usize) -> usize {
 }
 
 /// A brick in cell space: `min` is its lowest cell, `ext` its size in cells.
+///
+/// `special` is none for every brick a fitter lays. Otherwise the brick
+/// is a pole, a round or octagonal brick or a rounded microbrick, turned
+/// as it says, filling the box; its mask is then [`CUBE`], so that code
+/// that knows nothing of such bricks sees the box they stand in (see
+/// [`crate::special`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CellBrick {
     pub mask: u8,
+    pub special: Special,
     pub min: [i32; 3],
     pub ext: [i32; 3],
 }
 
+pub use crate::special::Special;
+
 impl CellBrick {
     pub fn volume(&self) -> f64 {
         let v = (self.ext[0] * self.ext[1] * self.ext[2]) as f64;
+        if let Some(piece) = self.special.piece() {
+            return piece.profile().share() * v;
+        }
         shape_info(self.mask).map_or(0.0, |s| s.kind.volume() * v)
     }
+
+    /// Whether it is a brick of its own kind that no cut may shorten: one
+    /// of `special`'s. (A pole is the same all along, but the user asked
+    /// that blends and joins leave these whole, 2026-11-18.)
+    pub fn is_special(&self) -> bool {
+        !self.special.is_none()
+    }
+
+    /// Every cell the brick's box covers, x fastest, then y, then z: the
+    /// order the callers that were each written out by hand all used, which
+    /// some of them depend on (a cell's place in this order is zipped with
+    /// a list made in the same order).
+    pub fn cells(&self) -> impl Iterator<Item = [i32; 3]> {
+        let (m, e) = (self.min, self.ext);
+        (0..e[2]).flat_map(move |z| (0..e[1]).flat_map(move |y| (0..e[0]).map(move |x| [m[0] + x, m[1] + y, m[2] + z])))
+    }
+}
+
+/// The box of some bricks: their lowest cell along each axis, and one past
+/// their highest. `None` for no bricks.
+pub fn bounds(bricks: &[CellBrick]) -> Option<([i32; 3], [i32; 3])> {
+    let first = bricks.first()?;
+    Some(bricks.iter().fold((first.min, first.min), |(lo, hi), b| ([0, 1, 2].map(|k| lo[k].min(b.min[k])), [0, 1, 2].map(|k| hi[k].max(b.min[k] + b.ext[k])))))
+}
+
+/// A brick's mask mirrored along `axis`: corner `c` goes to the corner
+/// across the brick's middle that way, which is `c` with bit `axis` turned
+/// over (corner `c` is at `(c & 1, c >> 1 & 1, c >> 2)`).
+pub fn mirror_mask(mask: u8, axis: usize) -> u8 {
+    (0..8u8).fold(0u8, |m, c| m | (mask >> c & 1) << (c ^ (1 << axis)))
 }
 
 #[cfg(test)]
@@ -558,7 +656,7 @@ mod tests {
             }
         }
         // a half inner corner and its mirror image are different bricks
-        let mirrored = |mask: u8| (0..8u8).fold(0u8, |m, c| m | (mask >> c & 1) << (c ^ 1));
+        let mirrored = |mask: u8| mirror_mask(mask, 0);
         assert_eq!(shape_info(mirrored(0x47)).unwrap().kind, Kind::HalfInnerInv);
         assert_eq!(shape_info(mirrored(0x07)).unwrap().kind, Kind::Inner);
         // and a hip with the inner corner that lacks it fills the box
@@ -654,5 +752,45 @@ mod tests {
                 "mask {mask:#x}: {volume}"
             );
         }
+    }
+
+    /// Where `box_within` answers for a cell of a brick, each of the cell's
+    /// 64 samples answers the same, for every shape it answers for, in
+    /// bricks from one cell to the game's longest; and it answers for most
+    /// of the cells, though a third of the bricks are a few cells across
+    /// and nearly every cell of those is on a face.
+    #[test]
+    fn the_samples_of_a_box_are_as_box_within_says() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        let (mut answered, mut asked) = (0, 0);
+        for mask in all_masks() {
+            let info = shape_info(mask).unwrap();
+            for _ in 0..3000 {
+                // (sizes of every kind: one cell, a few, and up to the game's longest)
+                let ext = [0, 1, 2].map(|_| match next(3) { 0 => 1 + next(3) as i32, 1 => 1 + next(40) as i32, _ => 1 + next(crate::bricks::MOST as u64) as i32 });
+                let min = [0, 1, 2].map(|_| next(200) as i32 - 100);
+                let corner = [0, 1, 2].map(|k| (min[k] + next(ext[k] as u64) as i32) as f64);
+                // (as `report::scan` works them out)
+                let lo = [0, 1, 2].map(|k| (corner[k] - min[k] as f64) / ext[k] as f64);
+                let hi = [0, 1, 2].map(|k| (corner[k] + 1.0 - min[k] as f64) / ext[k] as f64);
+                let Some(within) = box_within(info, lo, hi) else { continue };
+                answered += 1;
+                for s in 0..64 {
+                    let p = [s % 4, s / 4 % 4, s / 16].map(|i| (i as f64 + 0.5) / 4.0);
+                    let u = [0, 1, 2].map(|k| (corner[k] + p[k] - min[k] as f64) / ext[k] as f64);
+                    assert_eq!(inside_sampled(info, u[0], u[1], u[2]), within, "{mask:#x} {info:?}, ext {ext:?}, cell {corner:?} of {min:?}, sample {s}");
+                }
+            }
+            if matches!(info.kind, Kind::Tet | Kind::Cut | Kind::Ramp | Kind::Hip) {
+                asked += 3000;
+            }
+        }
+        assert!(answered * 2 > asked, "box_within answered for {answered} cells of {asked}");
     }
 }

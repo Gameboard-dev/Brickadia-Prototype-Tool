@@ -525,15 +525,13 @@ fn settle(state: &mut crate::state::State) {
 #[test]
 fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name() {
     use crate::paint::Mode;
-    use crate::state::{State, IMPORTED};
+    use crate::state::{Menu, State};
     let from = scratch("editor");
     let path = from.join("painted ball.glb");
     std::fs::write(&path, glb(&made::painted_ball(16).parts(30.0))).unwrap();
     let mut state = State::new();
-    state.form = IMPORTED;
+    state.form = Menu::Imported;
     state.preset();
-    // (at single microbricks, where a smaller size is fewer bricks: left to the budget, a larger model is fitted in larger bricks)
-    state.spec.grain = 1;
     settle(&mut state);
     // no file yet: nothing is drawn, and the form says why
     assert!(state.built.bricks.is_empty() && state.problem.as_deref() == Some(MeshError::NoFile.to_string().as_str()), "{:?}", state.problem);
@@ -552,13 +550,13 @@ fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name(
     settle(&mut state);
     let first = state.built.bricks.len();
     assert!(first > 50 && state.built.shades.len() == first && state.problem.is_none(), "{first} bricks, {:?}", state.problem);
-    let colours: std::collections::HashSet<[u8; 3]> = state.painted().iter().filter_map(|brick| brick.1).collect();
+    let colours: std::collections::HashSet<crate::paint::Rgba> = state.painted().iter().filter_map(|brick| brick.1).collect();
     assert!(colours.len() >= 3 && colours.iter().all(|c| state.paint.colours.contains(c)));
     // its dot is at the end of its longest side, half way up (a ball is as long each way, and the first way is x); it stands on the floor
     let (handle, dot) = *state.handles().iter().find(|h| h.0 == crate::state::Handle::Radius).unwrap();
     let (low, high) = state.bounds.unwrap();
     assert!((dot.x - high[0] as f64).abs() <= 1.0 && dot.z == 24.0 && low[2] == 0, "the dot is at {dot} and the bricks reach from {low:?} to {high:?}");
-    // a change of size or of brick size builds it again from the mesh in hand: the file is not read or indexed again
+    // a change of size builds it again from the mesh in hand: the file is not read or indexed again
     let mesh = state.spec.import.mesh.clone().unwrap();
     // the dot dragged half way in halves its size
     let eye = dot + brickloft_core::DVec3::new(0.0, -200.0, 0.0);
@@ -568,10 +566,9 @@ fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name(
     // and it stands where it stood
     assert_eq!(state.bounds.map(|b| (b.0[2], b.1[2])), Some((0, 24)));
     let smaller = state.built.bricks.len();
-    state.spec.grain = 2;
-    settle(&mut state);
-    assert!(smaller < first && state.built.bricks.len() < smaller && state.built.grain == 2, "{first} bricks, then {smaller}, then {} at brick size {}", state.built.bricks.len(), state.built.grain);
-    assert!(Arc::ptr_eq(&mesh, state.spec.import.mesh.as_ref().unwrap()) && Arc::ptr_eq(&mesh, &open(&name, state.spec.import.up, state.spec.import.smooth).unwrap()));
+    assert!(smaller < first, "{first} bricks, then {smaller}");
+    // (the form's own mesh, not the shared list of meshes in hand: tests run side by side open meshes of their own and can push this one off that list, so asking `open` again here failed one run in three)
+    assert!(Arc::ptr_eq(&mesh, state.spec.import.mesh.as_ref().unwrap()));
     // fewer colours asked for are the mesh's own again, as many as asked
     state.spec.import.colours = 3;
     state.paint = paint_of(&state.spec).unwrap();
@@ -597,7 +594,7 @@ fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name(
     let mut state = State::new();
     let before = state.others.len();
     state.open_mesh(&path.display().to_string(), true);
-    assert_eq!((state.form, state.others.len(), state.spec.import.name.as_str()), (IMPORTED, before + 1, name.as_str()));
+    assert_eq!((state.form, state.others.len(), state.spec.import.name.as_str()), (Menu::Imported, before + 1, name.as_str()));
     // (and built behind the window like any mesh, though the form it took the place of was quick to build)
     assert!(state.built.bricks.is_empty() && !state.refresh_behind(|| 0.0) && state.fitting());
     settle(&mut state);
@@ -612,7 +609,7 @@ fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name(
 #[test]
 fn a_program_driving_the_editor_names_a_mesh_in_the_folder_and_can_name_nothing_else() {
     use crate::mcp::apply;
-    use crate::state::{State, IMPORTED};
+    use crate::state::{Menu, State};
     let from = scratch("mcp");
     let path = from.join("lumpy.ply");
     std::fs::write(&path, ply(&made::rainbow_ball(12).parts(20.0), true)).unwrap();
@@ -635,7 +632,7 @@ fn a_program_driving_the_editor_names_a_mesh_in_the_folder_and_can_name_nothing_
     assert!(state.others.is_empty());
     // by its name it is added, at the size the editor opens one at, filled, in its own colours, and built
     let added: Value = serde_json::from_str(&apply(&mut state, "add_form", &json!({ "settings": { "form": "imported", "import": name } }), || 0.0).unwrap()).unwrap();
-    assert_eq!((state.form, state.spec.radius, state.spec.fill, state.others.len()), (IMPORTED, crate::state::USUAL_MESH_RADIUS, true, 1));
+    assert_eq!((state.form, state.spec.radius, state.spec.fill, state.others.len()), (Menu::Imported, crate::state::USUAL_MESH_RADIUS, true, 1));
     assert!(added["forms"][0]["bricks"].as_u64() > Some(100) && added["forms"][0]["settings"]["import"] == format!("{name},z,smoothed,0,12,0").as_str(), "{}", added["forms"][0]);
     assert_eq!((state.paint.mode, state.paint.colours.len(), state.built.shades.len()), (crate::paint::Mode::Pattern, 12, state.built.bricks.len()));
     // changed: cubes alone, four colours, and its paint follows
@@ -663,4 +660,24 @@ fn which_way_is_up_is_told_from_a_mesh_a_network_made_and_else_from_what_it_stan
     // a ball stands on nothing, and goes by its file's kind
     let ball = made::sphere(12).parts(10.0);
     assert_eq!((guess_up(&ball), up_of(&ball, Kind::Glb), up_of(&ball, Kind::Ply)), (None, Up::Y, Up::Z));
+}
+
+#[test]
+fn a_mesh_dropped_or_pasted_is_a_new_form_whichever_form_is_edited_and_another_file_is_refused() {
+    use crate::state::{Menu, State};
+    let from = scratch("take");
+    let path = from.join("ball.ply");
+    std::fs::write(&path, ply(&ball(), true)).unwrap();
+    let mut state = State::new();
+    state.form = Menu::Cube;
+    state.preset();
+    state.take_file(&path);
+    // the cube stays, and the mesh is a form beside it, being edited
+    assert_eq!((state.form, state.others.len()), (Menu::Imported, 1));
+    assert!(state.alert.is_none() && !state.spec.import.name.is_empty());
+    let text = from.join("notes.txt");
+    std::fs::write(&text, "not a mesh").unwrap();
+    state.take_file(&text);
+    assert!(state.alert.as_ref().is_some_and(|(title, _)| *title == "Cannot open the file") && state.others.len() == 1);
+    let _ = std::fs::remove_dir_all(&from);
 }

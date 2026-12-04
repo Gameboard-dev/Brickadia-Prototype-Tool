@@ -2,7 +2,7 @@
 //! the editor's Imported form builds it, and print the six things the
 //! fitter is judged on, as one row of a table:
 //!
-//!   cargo run --release -p brickloft-editor --example mesh_measure -- <mesh> <size> [smoothed|blocks] [key=value ...] [picture.png turn tilt]
+//!   cargo run --release -p brickloft-editor --example mesh_measure -- <mesh> <size> [smoothed|blocks|regions] [planes] [key=value ...] [picture.png turn tilt]
 //!
 //! - closeness: the volume where bricks and mesh disagree, as a share of
 //!   the mesh's volume; how far the bricks' outer faces stand from the
@@ -22,9 +22,10 @@
 //!   PeakWorkingSet64 on Windows, and the script that makes the tables in
 //!   docs/algorithm.md runs each row as a process of its own and reads it.
 //!
-//! `key=value` sets `simplify`, `loose`, `shell` (a thickness), `colours`
+//! `key=value` sets `loose`, `shell` (a thickness), `colours`
 //! or, for a file, `smooth` (the bricks are then fitted to the smoothed
 //! surface and measured against the surface as the file has it). With `header` as the mesh, the table's heading is printed.
+//! `planes`, with the regions fitter, prints the planes it found to the error stream.
 
 use brickloft_core::mesh::{made, Fitter, Import, Mesh, Stood};
 use brickloft_core::par::Threads;
@@ -43,6 +44,8 @@ fn mesh(name: &str) -> Option<Mesh> {
         "torus" => made::torus(24),
         "gem" => made::gem(),
         "house" => made::house(),
+        "rough" => made::rough_house(96, 0.1),
+        "rougher" => made::rough_house(96, 0.25),
         "lumpy" => made::lumpy(64),
         "scattered" => made::scattered(),
         "figure" => made::figure(96),
@@ -69,11 +72,11 @@ fn main() {
         return;
     }
     let (Some(name), Some(size)) = (args.first(), args.get(1).and_then(|a| a.parse::<f64>().ok())) else {
-        eprintln!("usage: mesh_measure <mesh> <size> [smoothed|blocks] [simplify=0.25 loose=8 shell=2 colours=12] [picture.png turn tilt]");
+        eprintln!("usage: mesh_measure <mesh> <size> [smoothed|blocks|regions] [planes] [loose=8 shell=2 colours=12] [picture.png turn tilt]");
         std::process::exit(2);
     };
     let setting = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)?.strip_prefix('=')?.parse::<f64>().ok());
-    let fitter = if args.iter().any(|a| a == "blocks") { Fitter::Blocks } else { Fitter::Smoothed };
+    let fitter = if args.iter().any(|a| a == "blocks") { Fitter::Blocks } else if args.iter().any(|a| a == "regions") { Fitter::Regions } else { Fitter::Smoothed };
     // (a mesh made by rule by its name, or a file by its path, stood the way `up=x|y|z` says or the way it is guessed to stand)
     let mesh = Arc::new(mesh(name).unwrap_or_else(|| {
         let kind = brickloft_editor::import::Kind::of(name).unwrap_or_else(|e| panic!("{e}"));
@@ -96,23 +99,22 @@ fn main() {
     eprintln!("{} triangles, {} open edges", mesh.triangles(), mesh.open_edges);
     let megabytes = mesh.bytes() as f64 / 1e6;
     let import = Import { mesh: Some(mesh), fitter, loose: setting("loose").unwrap_or(0.0) as i32, colours: setting("colours").unwrap_or(0.0) as i32, ..Import::default() };
-    let stood = Stood::new(&import, DVec3::new(0.5, 0.5, 0.5), size / 2.0, setting("shell")).unwrap_or_else(|e| panic!("{e}"));
-    let price = setting("simplify").unwrap_or(0.0);
+    let stood = Stood::new(&import, DVec3::new(0.5, 0.5, 0.5), size / 2.0, setting("shell"), brickloft_core::spec::USUAL_MOST_CELLS).unwrap_or_else(|e| panic!("{e}"));
     let start = std::time::Instant::now();
-    let single = stood.built(true, 80, price, Threads::ONE);
+    let single = stood.built(brickloft_core::bricks::MOST, brickloft_core::spec::REACH, Threads::ONE);
     let one = ms(start);
     let start = std::time::Instant::now();
-    let laid = stood.built(true, 80, price, all);
+    let laid = stood.built(brickloft_core::bricks::MOST, brickloft_core::spec::REACH, all);
     let many = ms(start);
     assert_eq!((&single.bricks, &single.shades), (&laid.bricks, &laid.shades), "the bricks differ with the number of threads");
     let m = match &given {
-        Some(given) => Stood::new(&Import { mesh: Some(given.clone()), ..import.clone() }, DVec3::new(0.5, 0.5, 0.5), size / 2.0, setting("shell")).unwrap_or_else(|e| panic!("{e}")).measured(&laid, all),
+        Some(given) => Stood::new(&Import { mesh: Some(given.clone()), ..import.clone() }, DVec3::new(0.5, 0.5, 0.5), size / 2.0, setting("shell"), brickloft_core::spec::USUAL_MOST_CELLS).unwrap_or_else(|e| panic!("{e}")).measured(&laid, all),
         None => stood.measured(&laid, all),
     };
     println!(
         "| {} | {size} | {} | {} | {:.2}% | {:.2} | {:.2} | {:.2}% | {:.3} | {} | {:.0} | {:.0} | {:.0}% | {:.1} |",
         std::path::Path::new(name).file_name().map_or(name.clone(), |n| n.to_string_lossy().into_owned()),
-        if fitter == Fitter::Blocks { "Blocks" } else { "Smoothed" },
+        match fitter { Fitter::Blocks => "Blocks", Fitter::Regions => "Regions", Fitter::Smoothed => "Smoothed" },
         m.bricks,
         100.0 * m.wrong / m.solid.max(1e-9),
         m.worst_gap,
@@ -125,6 +127,14 @@ fn main() {
         100.0 * one / (many * all.count() as f64).max(1e-9),
         megabytes
     );
+    if let Some(found) = laid.regions.as_ref().filter(|_| args.iter().any(|a| a == "planes")) {
+        eprintln!("{} regions grown, {} with a plane; of {} cells of surface {} are in one; {} cells' samples replaced, {} claimed and refused", found.grown, found.planes.len(), found.surface, found.labelled, found.replaced, found.refused);
+        let mut planes = found.planes.clone();
+        planes.sort_by_key(|p| std::cmp::Reverse(p.cells));
+        for p in planes.iter().take(40) {
+            eprintln!("  {:5} cells  normal {:?}  offset {} (surface at {:.2}, moved {:.2} of a cell)  rough {:.2}  noise {}", p.cells, p.n, p.d, p.real, (p.d as f64 - p.real) / p.n.iter().map(|v| (v * v) as f64).sum::<f64>().sqrt(), p.rough, p.noise);
+        }
+    }
     if args.iter().any(|a| a == "stages") {
         for ((stage, took), (_, alone)) in laid.stages.iter().zip(&single.stages) {
             println!("  {stage}: {alone:.0} ms on one thread, {took:.0} ms on {}", all.count());
@@ -145,7 +155,7 @@ fn main() {
                 None if brick.mask == 0xff => [214.0, 196.0, 150.0],
                 None => [242.0, 170.0, 60.0],
             };
-            canvas.shape(brick.mask, DVec3::from_array(brick.min.map(|v| v as f64)), DVec3::from_array(brick.ext.map(|v| v as f64)));
+            canvas.shape(brickloft_core::special::look(brick), DVec3::from_array(brick.min.map(|v| v as f64)), DVec3::from_array(brick.ext.map(|v| v as f64)));
         }
         let file = std::io::BufWriter::new(std::fs::File::create(&args[at]).unwrap_or_else(|e| panic!("could not make {}: {e}", args[at])));
         let mut encoder = png::Encoder::new(file, SIDE as u32, SIDE as u32);

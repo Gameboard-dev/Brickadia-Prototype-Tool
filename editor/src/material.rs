@@ -58,8 +58,15 @@ impl Material for BrickMaterial {
         program.use_uniform_if_required("roughness", self.roughness);
     }
 
+    /// The back of every face left undrawn. A brick is closed and its
+    /// faces are wound to look outward (`mesh::shape_mesh`, and the test
+    /// that every shape is closed), so a face looking away from the camera
+    /// is always behind another face of the same brick and is never seen.
+    /// Drawn anyway, as three-d's default draws both sides, it was half of
+    /// every brick's triangles rasterised for the depth test to throw away.
+    /// https://docs.rs/three-d/latest/three_d/core/enum.Cull.html
     fn render_states(&self) -> RenderStates {
-        RenderStates::default()
+        RenderStates { cull: Cull::Back, ..Default::default() }
     }
 
     fn material_type(&self) -> MaterialType {

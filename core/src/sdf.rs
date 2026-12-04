@@ -181,6 +181,24 @@ impl Stroke {
         }
     }
 
+    /// The nearest point of the path to `p`, as [`PolyDist::query`] gives
+    /// it, with the ends run on as `new` ran them. For whatever needs to
+    /// know how far along the band a place is, and not only how far from
+    /// it: the bars of an arch's glazing (see `glass`).
+    pub fn nearest(&self, p: DVec3) -> Hit {
+        self.pd.query(p)
+    }
+
+    /// The path's pieces, from end to end, with the ends run on.
+    pub fn pieces(&self) -> &[(DVec3, DVec3)] {
+        &self.pd.segs
+    }
+
+    /// Half the band's width.
+    pub fn half(&self) -> f64 {
+        self.half
+    }
+
     pub fn eval(&self, p: DVec3) -> f64 {
         let hit = self.pd.query(p);
         if hit.seg == usize::MAX {
@@ -207,55 +225,6 @@ impl Stroke {
         }
         g
     }
-
-    /// The path as a band of rectangular section: `half_thick` to each side
-    /// across the path and across `axis`, and `half_deep` to each side the
-    /// third way, which is along `axis` wherever the path is level. The
-    /// rectangle stands square to the path, so a band that climbs keeps its
-    /// thickness, as a tube does.
-    ///
-    /// The other choice was to keep the rectangle upright and slide it
-    /// along the axis with the path, which is what moving a flat band's
-    /// bricks up and down gives. Measured square to itself such a band is
-    /// thinner the steeper it climbs, by nearly half at one and a half
-    /// cells up per cell along, and what is left of a band two cells deep
-    /// there is too thin to lay out.
-    pub fn rail(&self, p: DVec3, axis: usize, half_thick: f64, half_deep: f64) -> f64 {
-        let hit = self.pd.query(p);
-        if hit.seg == usize::MAX {
-            return f64::INFINITY;
-        }
-        let (a, e) = self.pd.segs[hit.seg];
-        let (across, upward) = rail_frame((e - a).normalize_or_zero(), axis);
-        let off = p - (a + (e - a) * hit.t);
-        let mut g = (off.dot(across).abs() - half_thick).max(off.dot(upward).abs() - half_deep);
-        if let Some(caps) = &self.caps {
-            // (as in `eval`)
-            const AT_END: f64 = 1e-9;
-            if hit.seg == 0 && hit.t <= AT_END {
-                g = g.max((p - caps[0].0).dot(caps[0].1));
-            } else if hit.seg + 1 == self.pd.segments() && hit.t >= 1.0 - AT_END {
-                g = g.max((p - caps[1].0).dot(caps[1].1));
-            }
-        }
-        g
-    }
-}
-
-/// The two directions across a band that runs along `way` and lay flat
-/// across `axis`: the one in the plane it lay in, and the one square to
-/// both that and the path. A path running straight along the axis has no
-/// first direction of its own, and is given one of the plane's.
-pub fn rail_frame(way: DVec3, axis: usize) -> (DVec3, DVec3) {
-    let mut normal = DVec3::ZERO;
-    normal[axis.min(2)] = 1.0;
-    let mut across = way.cross(normal);
-    if across.length_squared() < 1e-12 {
-        across = DVec3::ZERO;
-        across[(axis.min(2) + 1) % 3] = 1.0;
-    }
-    let across = across.normalize();
-    (across, across.cross(way).normalize_or_zero())
 }
 
 /// The inside of a closed polygon in the plane.
@@ -321,6 +290,13 @@ pub enum Region {
     /// only where the path is smooth: round a corner its outer edge is an
     /// arc, and a rectangle's corners are square.
     Frame(Fill, Fill),
+    /// An arch's band standing on its legs (see `spec::legs`): the band,
+    /// run on down as plain piers or not, with the rectangles that square
+    /// its ends above the legs, and nothing below `floor` (the springing,
+    /// where a column carries it; `-inf` where the band runs down to the
+    /// ground). The band is kept apart for whatever needs to know how far
+    /// along it a place is: a glazed arch's purlins.
+    Legs { band: Stroke, squares: Vec<Fill>, floor: f64 },
 }
 
 impl Region {
@@ -330,6 +306,7 @@ impl Region {
             Region::Fill(f) => f.eval(p),
             Region::Both(s, f) => s.eval(p.extend(0.0)).min(f.eval(p)),
             Region::Frame(outer, hole) => outer.eval(p).max(-hole.eval(p)),
+            Region::Legs { band, squares, floor } => squares.iter().map(|f| f.eval(p)).fold(band.eval(p.extend(0.0)), f64::min).max(floor - p.y),
         }
     }
 }
@@ -347,13 +324,17 @@ pub enum Field {
         normal: DVec3,
         half_depth: f64,
     },
-    /// An ellipsoid, optionally hollow, optionally cut to `lo <= z <= hi`.
+    /// An ellipsoid, optionally hollow, optionally cut to `lo <= z <= hi`;
+    /// its halves pulled `straight` apart along each axis to each side of
+    /// its middle, the gap filled by its middle section (a vaulted sphere,
+    /// see `rotunda::Plan`), or not at all where `straight` is nothing.
     Ellipsoid {
         center: DVec3,
         radii: DVec3,
         shell: Option<f64>,
         lo: f64,
         hi: f64,
+        straight: DVec3,
     },
     /// a region of the (distance from a vertical axis, height) plane, spun about the axis
     Revolve { axis: DVec2, region: Region },
@@ -378,19 +359,6 @@ pub enum Field {
     Either(Box<Field>, Box<Field>),
     /// the first solid with the second taken out of it
     Without(Box<Field>, Box<Field>),
-    /// `inner` pulled out of shape: at each of `pulls` (a place, and how far
-    /// it is moved) the solid within `reach` of the place goes with it, by
-    /// less the further off it is. `scale` makes up for the stretching, so
-    /// that the value never claims the surface is further off than it is.
-    Warp { inner: Box<Field>, pulls: Vec<(DVec3, DVec3)>, reach: f64, scale: f64 },
-    /// `inner` made its own mirror image along `axis` about `plane`: its
-    /// low side, and that side again on the high side
-    Mirror { inner: Box<Field>, axis: usize, plane: f64 },
-    /// A band along a path that has left the plane across `axis` it lay
-    /// in: `stroke` is the path, and the band reaches `half_thick` to each
-    /// side of it in that plane and `half_deep` to each side square to
-    /// both (see [`Stroke::rail`]).
-    Rail { stroke: Stroke, axis: usize, half_thick: f64, half_deep: f64 },
     /// A pyramid standing on `base`: `half` its base's size along x and y,
     /// `top` half its flat top's, `height` tall.
     Pyramid { base: DVec3, half: [f64; 2], top: [f64; 2], height: f64 },
@@ -418,8 +386,11 @@ impl Field {
                 shell,
                 lo,
                 hi,
+                straight,
             } => {
                 let q = p - *center;
+                // (measured from the nearest place of the straight core: the same place where there is none)
+                let q = q - q.clamp(-*straight, *straight);
                 // exact for a sphere, a close estimate near any ellipsoid's surface
                 let k = (q / *radii).length();
                 let mut g = (k - 1.0) * radii.min_element();
@@ -452,41 +423,6 @@ impl Field {
                 fill.eval(DVec2::new(p[ua], p[va])).max(lo - p[*axis]).max(p[*axis] - hi)
             }
             Field::Either(a, b) => a.eval(p).min(b.eval(p)),
-            Field::Rail { stroke, axis, half_thick, half_deep } => stroke.rail(p, *axis, *half_thick, *half_deep),
-            Field::Warp { inner, pulls, reach, scale } => {
-                // Where this point was before the pulls moved it. A pull
-                // moves a point x to x + by * w(x), with w falling from 1 at
-                // the place pulled to 0 at `reach`; so the point that ended
-                // up here is here less some share t of `by`, where t is w
-                // at that point. Taking w at this point instead, the easy
-                // answer, is far out when the pull is as long as its reach:
-                // a sphere pulled six cells bulged three. The share is
-                // found by halving: it is between 0 and 1, and t - w
-                // changes sign between them.
-                let weight = |x: DVec3, at: DVec3| {
-                    let d = x.distance(at);
-                    if d < *reach { 0.5 * (1.0 + (std::f64::consts::PI * d / reach).cos()) } else { 0.0 }
-                };
-                let mut from = p;
-                // undone last pull first, as they were applied first pull first
-                for (at, by) in pulls.iter().rev() {
-                    if weight(from, *at) == 0.0 && weight(from - *by, *at) == 0.0 {
-                        continue;
-                    }
-                    let (mut low, mut high) = (0.0, 1.0);
-                    for _ in 0..14 {
-                        let t = (low + high) / 2.0;
-                        if t < weight(from - *by * t, *at) { low = t } else { high = t }
-                    }
-                    from -= *by * ((low + high) / 2.0);
-                }
-                inner.eval(from) * scale
-            }
-            Field::Mirror { inner, axis, plane } => {
-                let mut low = p;
-                low[*axis] = plane - (p[*axis] - plane).abs();
-                inner.eval(low)
-            }
             Field::Without(a, b) => a.eval(p).max(-b.eval(p)),
             Field::Pyramid { base, half, top, height } => {
                 let up = p.z - base.z;
@@ -635,6 +571,7 @@ mod tests {
             shell: Some(2.0),
             lo: 0.0,
             hi: f64::MAX,
+            straight: DVec3::ZERO,
         };
         assert!(dome.eval(DVec3::new(0.0, 0.0, 9.0)) < 0.0); // in the shell
         assert!(dome.eval(DVec3::new(0.0, 0.0, 5.0)) > 0.0); // in the hollow

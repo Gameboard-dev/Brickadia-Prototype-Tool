@@ -2,7 +2,7 @@
 //! ([`Import`]), the mesh stood in the lattice at a size ([`Stood`]), and
 //! its bricks.
 //!
-//! The bricks come from the scanned route of [`super::trial`], which the
+//! The bricks come from the scanned route, which the
 //! measurements in docs/algorithm.md (section 7.13) chose: the cells the
 //! surface crosses and their samples from the triangles ([`super::scan`]),
 //! stretched pieces laid where the triangles face their way, and the rest
@@ -12,11 +12,12 @@
 
 use super::colour::nearest_in;
 use super::scan::scan;
-use super::trial::{guided, Stand, PAD};
+use super::guided::guided;
+use super::stand::{Stand, PAD};
 use super::{Count, Mesh, MeshError};
 use crate::fit_volume::{drop_spikes, merge, patterns, K};
 use crate::par::Threads;
-use crate::shapes::{shape_info, CellBrick, Kind, CUBE};
+use crate::shapes::{shape_info, CellBrick, Kind, Special, CUBE};
 use glam::DVec3;
 use std::sync::Arc;
 
@@ -66,9 +67,15 @@ pub enum Fitter {
     Smoothed,
     /// cubes alone, joined into boxes
     Blocks,
+    /// as `Smoothed`, with the mesh's flat faces found whole first and each
+    /// given one plane the bricks make exactly (see [`super::regions`]).
+    /// Not the usual one: on the meshes a network made that were measured
+    /// it finds next to no face flat enough, and where it finds them it
+    /// moves them by up to half a cell (docs/algorithm.md, section 7.13)
+    Regions,
 }
 
-pub const FITTERS: [(Fitter, &str); 2] = [(Fitter::Smoothed, "smoothed"), (Fitter::Blocks, "blocks")];
+pub const FITTERS: [(Fitter, &str); 3] = [(Fitter::Smoothed, "smoothed"), (Fitter::Blocks, "blocks"), (Fitter::Regions, "regions")];
 
 /// The largest piece that may be dropped as loose, in microbricks along
 /// its longest side, and the most colours a mesh's bricks may be given
@@ -149,50 +156,6 @@ impl Import {
     pub fn clamped(self) -> Import {
         Import { loose: self.loose.clamp(0, MOST_LOOSE), colours: self.colours.clamp(0, MOST_COLOURS), smooth: self.smooth.clamp(0, MOST_SMOOTH), ..self }
     }
-
-    /// As a save has it: the name (or `none`), which way is up, the
-    /// fitter, the size under which loose pieces are dropped, and how many
-    /// colours, and how many times over it is smoothed (a save from before
-    /// that could be set has no sixth value, and is not smoothed).
-    pub fn text(&self) -> String {
-        let word = |words: &[(u8, &'static str)], which: u8| words.iter().find(|w| w.0 == which).map_or("", |w| w.1);
-        let (ups, fitters) = (UPS.map(|(up, name)| (up as u8, name)), FITTERS.map(|(fitter, name)| (fitter as u8, name)));
-        format!("{},{},{},{},{},{}", if self.name.is_empty() { "none" } else { &self.name }, word(&ups, self.up as u8), word(&fitters, self.fitter as u8), self.loose, self.colours, self.smooth)
-    }
-
-    /// The reverse of [`Import::text`]: the name, and then as many of the
-    /// rest as are given. The mesh is not found here (see [`Import`]).
-    pub fn read(text: &str) -> Result<Import, MeshError> {
-        let bad = |why: &str| MeshError::Malformed { kind: "import setting", why: why.to_string() };
-        let parts: Vec<&str> = text.split(',').map(str::trim).collect();
-        if parts.len() > 6 {
-            return Err(bad("expected `name,up,fitter,loose,colours,smooth`, or the first few of them"));
-        }
-        let mut import = Import { colours: USUAL_COLOURS, ..Import::default() };
-        if parts[0] != "none" {
-            Import::named(parts[0])?;
-            import.name = parts[0].to_string();
-            // (which is what it is opened with in the editor, where nothing else is said)
-            import.up = Up::usual_for(parts[0]);
-        }
-        if let Some(up) = parts.get(1) {
-            import.up = UPS.iter().find(|u| u.1 == *up).ok_or_else(|| bad("up is x, y or z"))?.0;
-        }
-        if let Some(fitter) = parts.get(2) {
-            import.fitter = FITTERS.iter().find(|f| f.1 == *fitter).ok_or_else(|| bad("the fitter is smoothed or blocks"))?.0;
-        }
-        let whole = |text: &str| text.parse::<i64>().map(|v| v.clamp(0, 100_000) as i32).map_err(|_| bad("expected a whole number"));
-        if let Some(loose) = parts.get(3) {
-            import.loose = whole(loose)?;
-        }
-        if let Some(colours) = parts.get(4) {
-            import.colours = whole(colours)?;
-        }
-        if let Some(smooth) = parts.get(5) {
-            import.smooth = whole(smooth)?;
-        }
-        Ok(import.clamped())
-    }
 }
 
 /// A mesh stood in the lattice, ready to be built or asked where it is.
@@ -219,6 +182,8 @@ pub struct Laid {
     pub error: f64,
     /// how long each part took, in milliseconds
     pub stages: Vec<(&'static str, f64)>,
+    /// the flat regions found and what was done with them, if the fitter looks for any
+    pub regions: Option<super::regions::Found>,
 }
 
 impl Stood {
@@ -237,7 +202,7 @@ impl Stood {
     /// below it, upwards): a mesh drawn in whole units, at a size equal to
     /// its longest side, then has every one of its flat faces on the
     /// lattice, wherever it is dragged.
-    pub fn new(import: &Import, foot: DVec3, radius: f64, shell: Option<f64>) -> Result<Stood, MeshError> {
+    pub fn new(import: &Import, foot: DVec3, radius: f64, shell: Option<f64>, most_cells: i64) -> Result<Stood, MeshError> {
         let Some(mesh) = import.mesh.clone() else {
             return Err(if import.name.is_empty() { MeshError::NoFile } else { MeshError::Missing { name: import.name.clone() } });
         };
@@ -245,8 +210,8 @@ impl Stood {
         let low = [0, 1, 2].map(|k| if k == 2 { foot.z.floor() as i32 } else { (foot[k] - mesh.half[k] * size).round() as i32 } - PAD as i32);
         let stood = Stood { mesh, size, low, fitter: import.fitter, loose: import.loose, colours: import.colours.max(0) as usize, shell };
         let cells: u64 = stood.stand().cells().iter().map(|v| *v as u64).product();
-        if cells > crate::spec::MAX_CELLS as u64 {
-            return Err(MeshError::TooMany { what: Count::Cells, found: cells, most: crate::spec::MAX_CELLS as u64 });
+        if cells > most_cells.max(0) as u64 {
+            return Err(MeshError::TooMany { what: Count::Cells, found: cells, most: most_cells.max(0) as u64 });
         }
         Ok(stood)
     }
@@ -269,11 +234,11 @@ impl Stood {
     }
 
     /// What a build of it measures as against the form itself, from its
-    /// bricks alone (see [`super::trial::measure`]).
-    pub fn measured(&self, laid: &Laid, threads: Threads) -> super::trial::Measured {
+    /// bricks alone (see [`super::measure::measure`]).
+    pub fn measured(&self, laid: &Laid, threads: Threads) -> super::measure::Measured {
         let low = DVec3::from_array(self.low.map(|v| v as f64));
         let local: Vec<CellBrick> = laid.bricks.iter().map(|b| CellBrick { min: [0, 1, 2].map(|k| b.min[k] - self.low[k]), ..*b }).collect();
-        super::trial::measure(&|p| self.distance(p + low), self.stand().cells().map(|v| v as usize), &local, threads)
+        super::measure::measure(&|p| self.distance(p + low), self.stand().cells().map(|v| v as usize), &local, threads)
     }
 
     /// The share of the mesh's surface that a build of it leaves bare:
@@ -326,18 +291,21 @@ impl Stood {
         self.mesh.palette(self.colours)
     }
 
-    /// Its bricks. `wedges` off builds it of cubes whatever its fitter;
-    /// `price` is what a brick is worth in cells of disagreement (see
-    /// [`guided`]).
-    pub fn built(&self, wedges: bool, max_ext: i32, price: f64, threads: Threads) -> Laid {
+    /// Its bricks, as close to the mesh as they can be laid (see [`guided`]).
+    pub fn built(&self, max_ext: i32, reach: i32, threads: Threads) -> Laid {
         let stand = self.stand();
         let n = stand.cells().map(|v| v as usize);
         let max_ext = max_ext.max(1) as usize;
-        let smooth = wedges && self.fitter == Fitter::Smoothed;
-        let found = scan(&stand, n, smooth, threads);
-        let (mut shape, mut sampled, mut facing, mut nearest, kept, mut stages) = (found.shape, found.sampled, found.facing, found.nearest, found.kept, found.stages);
+        let smooth = self.fitter != Fitter::Blocks;
+        let by_regions = smooth && self.fitter == Fitter::Regions;
+        // (each stage's share of a progress bar, from a large mesh's times, where the scan and the stretched pieces were nearly all of it: see `scan`; the stages a mesh may not have are given a few percent each)
+        use crate::progress::{begin, part, Stage};
+        let found = part(0.0, 0.6, Stage::Fitting, || scan(&stand, n, smooth, threads));
+        let (mut shape, mut sampled, mut facing, mut nearest, kept, mut stages, pairs) = (found.shape, found.sampled, found.facing, found.nearest, found.kept, found.stages, found.pairs);
+        // (each cell with the triangles in it, which only the regions are found from: let go at once for any other fitter)
+        let pairs = if by_regions { pairs } else { Vec::new() };
         let (mut solid, mut error) = (found.solid as i64, found.error as i64);
-        let mut lap = super::trial::clock();
+        let mut lap = super::stand::clock();
         if smooth {
             error += drop_spikes(&mut shape, &sampled, n);
         }
@@ -352,6 +320,7 @@ impl Stood {
             crossed[cell / 64] |= 1 << (cell % 64);
         }
         if self.loose > 0 {
+            let _part = begin(0.6, 0.63, Stage::Fitting);
             let part = |i: usize| shape[i] != 0 || crossed[i / 64] >> (i % 64) & 1 == 1;
             let mut gone = loose(&part, n, self.loose as usize, None);
             // And the pieces that hang on the rest by a neck (see `necked`): what is left once the loose pieces are out,
@@ -389,22 +358,63 @@ impl Stood {
             }
             stages.push(("loose pieces dropped", lap()));
         }
+        // The flat faces, each as one plane (see `super::regions`). After the loose pieces are out, so that no region is
+        // grown over a scrap that is not built, and before the inside is emptied, which goes by the cells the surface
+        // crosses as they are once the planes are written.
+        let mut settled = None;
+        if by_regions {
+            let _part = begin(0.63, 0.72, Stage::Fitting);
+            let found = super::regions::settle(&stand, n, &mut shape, &mut sampled, &mut facing, &mut nearest, &pairs, &kept, true, threads);
+            drop_spikes(&mut shape, &sampled, n);
+            crossed.fill(0);
+            for &(cell, _) in &sampled {
+                crossed[cell / 64] |= 1 << (cell % 64);
+            }
+            settled = Some(found);
+            stages.push(("flat regions found", lap()));
+        }
+        drop(pairs);
         if let Some(thick) = self.shell {
+            let _part = begin(0.72, 0.74, Stage::Fitting);
             solid -= per_cell * hollowed(&mut shape, &crossed, n, thick) as i64;
             stages.push(("hollowed", lap()));
         }
+        // (which cells hold a cube before the stretched pieces are laid over some of them: what those cells were, for
+        // counting what is wrong against the mesh once regions have been written; see `regions::Settled::error`)
+        let full: Vec<u64> = match settled {
+            Some(_) => {
+                let mut full = vec![0u64; shape.len().div_ceil(64)];
+                for i in (0..shape.len()).filter(|i| shape[*i] == CUBE) {
+                    full[i / 64] |= 1 << (i % 64);
+                }
+                full
+            }
+            None => Vec::new(),
+        };
         let mut bricks = Vec::new();
         if smooth {
             let surface = |k: usize, _: DVec3| facing[k];
-            let (stretched, saved, sought, laid) = guided(&surface, &mut shape, &sampled, n, max_ext, (price.max(0.0) * per_cell as f64).round().min(1e6) as u32, &kept, threads);
+            let _part = begin(0.74, 0.94, Stage::Fitting);
+            let (stretched, saved, sought, laid) = guided(&surface, &mut shape, &sampled, n, max_ext, reach.max(1) as usize, &kept, threads);
             error -= saved;
             bricks = stretched;
             stages.push(("stretched pieces found", sought));
             stages.push(("stretched pieces laid", laid));
             lap();
         }
+        let mut regions = None;
+        if let Some(found) = settled {
+            error = found.error(&bricks, &shape, &full, n);
+            // (and each cell's colour is read where the mesh's own surface is, not on the plane)
+            for (to, from) in facing.iter_mut().zip(&found.seen) {
+                to.0 = from.0;
+            }
+            regions = Some(found.found);
+            stages.push(("measured against the mesh", lap()));
+        }
         let palette = self.palette();
         let mut shades = Vec::new();
+        let _part = begin(0.94, 1.0, if palette.is_empty() { Stage::Fitting } else { Stage::Colouring });
         if palette.is_empty() {
             bricks.extend(merge(shape, n, max_ext));
         } else {
@@ -425,7 +435,7 @@ impl Stood {
         for b in &mut bricks {
             b.min = [0, 1, 2].map(|k| b.min[k] + self.low[k]);
         }
-        Laid { bricks, shades, solid: solid as f64 / per_cell as f64, error: error as f64 / per_cell as f64, stages }
+        Laid { bricks, shades, solid: solid as f64 / per_cell as f64, error: error as f64 / per_cell as f64, stages, regions }
     }
 }
 
@@ -786,7 +796,7 @@ fn merge_coloured(mut shape: Vec<u8>, tones: Vec<u8>, n: [usize; 3], max_ext: us
                 if colour == ANY {
                     colour = deep(DVec3::from_array([0, 1, 2].map(|k| at[k] as f64 + ext[k] as f64 / 2.0)));
                 }
-                bricks.push(CellBrick { mask, min: at.map(|v| v as i32), ext: ext.map(|v| v as i32) });
+                bricks.push(CellBrick { special: Special::NONE, mask, min: at.map(|v| v as i32), ext: ext.map(|v| v as i32) });
                 shades.push(colour);
             }
         }
@@ -802,7 +812,7 @@ mod tests {
     fn stood(mesh: Mesh, radius: f64, import: Import, shell: Option<f64>) -> Stood {
         // (on the floor: its box from 0 upwards, and about cell 0 across)
         let _ = radius;
-        Stood::new(&Import { mesh: Some(Arc::new(mesh)), ..import }, DVec3::new(0.5, 0.5, 0.5), radius, shell).unwrap()
+        Stood::new(&Import { mesh: Some(Arc::new(mesh)), ..import }, DVec3::new(0.5, 0.5, 0.5), radius, shell, crate::spec::USUAL_MOST_CELLS).unwrap()
     }
 
     fn no_two_share_a_cell(bricks: &[CellBrick]) {
@@ -820,18 +830,19 @@ mod tests {
         for bad in ["", "none", "../0123456789abcdef.glb", "0123456789abcdef.glb/..", "0123456789abcdef.exe", "0123456789ABCDEF.glb", "0123456789abcde.glb", "0123456789abcdef0.glb", "C:\\0123456789abcdef.glb", "0123456789abcdef.glb.glb", "0123456789abcdef", "con.glb", "0123456789abcde/.glb", "0123456789abcdef.glb\0"] {
             assert_eq!(Import::named(bad), Err(MeshError::NotAnImport { name: bad.to_string() }), "{bad:?}");
         }
-        // and what a save says of a mesh is read back as it was written, with its numbers brought within bounds
+        // and what a save says of a mesh is read back as it was written, with its numbers brought within bounds (the line is read in `report::fields`)
+        use crate::report::{parse_spec, spec_text, ReadError};
+        let read = |text: &str| parse_spec(&format!("import = {text}")).map(|spec| spec.import);
         let import = Import { name: "0123456789abcdef.ply".into(), mesh: None, up: Up::X, fitter: Fitter::Blocks, loose: 7, colours: 5, smooth: 9 };
-        assert_eq!(Import::read("0123456789abcdef.ply,x,blocks,7,5").unwrap(), Import { smooth: 0, ..import.clone() });
-        assert_eq!(Import::read(&import.text()).unwrap(), import);
-        assert_eq!(Import::read("none").unwrap(), Import { colours: USUAL_COLOURS, ..Import::default() });
+        assert_eq!(read("0123456789abcdef.ply,x,blocks,7,5").unwrap(), Import { smooth: 0, ..import.clone() });
+        assert_eq!(parse_spec(&spec_text(&crate::spec::Spec { import: import.clone(), ..crate::spec::Spec::default() })).unwrap().import, import);
+        assert_eq!(read("none").unwrap(), Import { colours: USUAL_COLOURS, ..Import::default() });
         // a name alone is the mesh as the editor opens it: a PLY file with z up, the others with y
-        assert_eq!((Import::read("0123456789abcdef.ply").unwrap().up, Import::read("0123456789abcdef.obj").unwrap().up, Import::read("0123456789abcdef.ply,y").unwrap().up), (Up::Z, Up::Y, Up::Y));
-        assert_eq!(Import::read("none,z,smoothed,99999,99999").unwrap(), Import { up: Up::Z, loose: MOST_LOOSE, colours: MOST_COLOURS, ..Import::default() });
-        assert!(matches!(Import::read("../../secret.glb"), Err(MeshError::NotAnImport { .. })));
-        for bad in ["none,w", "none,y,round", "none,y,blocks,many", "none,y,blocks,1,2,3,4"] {
-            assert!(matches!(Import::read(bad), Err(MeshError::Malformed { .. })), "{bad}");
-        }
+        assert_eq!((read("0123456789abcdef.ply").unwrap().up, read("0123456789abcdef.obj").unwrap().up, read("0123456789abcdef.ply,y").unwrap().up), (Up::Z, Up::Y, Up::Y));
+        assert_eq!(read("none,z,smoothed,99999,99999").unwrap(), Import { up: Up::Z, loose: MOST_LOOSE, colours: MOST_COLOURS, ..Import::default() });
+        assert!(matches!(read("../../secret.glb"), Err(ReadError::Mesh { error: MeshError::NotAnImport { .. }, .. })));
+        assert!(matches!(read("none,w"), Err(ReadError::UnknownWord { field: "up", .. })) && matches!(read("none,y,round"), Err(ReadError::UnknownWord { field: "fitter", .. })));
+        assert!(matches!(read("none,y,blocks,many"), Err(ReadError::NotA { field: "loose", .. })) && matches!(read("none,y,blocks,1,2,3,4"), Err(ReadError::WrongCount { .. })));
     }
 
     #[test]
@@ -845,14 +856,14 @@ mod tests {
 
     #[test]
     fn a_form_with_no_mesh_or_one_too_large_is_refused_by_name() {
-        assert_eq!(Stood::new(&Import::default(), DVec3::ZERO, 20.0, None).err(), Some(MeshError::NoFile));
+        assert_eq!(Stood::new(&Import::default(), DVec3::ZERO, 20.0, None, crate::spec::USUAL_MOST_CELLS).err(), Some(MeshError::NoFile));
         // made larger, it stands where it stood
-        let ball = |radius| Stood::new(&Import { mesh: Some(Arc::new(made::sphere(8))), ..Import::default() }, DVec3::new(3.5, 3.5, 7.5), radius, None).unwrap().bounds();
+        let ball = |radius| Stood::new(&Import { mesh: Some(Arc::new(made::sphere(8))), ..Import::default() }, DVec3::new(3.5, 3.5, 7.5), radius, None, crate::spec::USUAL_MOST_CELLS).unwrap().bounds();
         assert_eq!((ball(10.0).0[2], ball(30.0).0[2], ball(30.0).1[2] - ball(10.0).1[2]), (7 - PAD as i32, 7 - PAD as i32, 40));
         let named = Import { name: "0123456789abcdef.glb".into(), ..Import::default() };
-        assert_eq!(Stood::new(&named, DVec3::ZERO, 20.0, None).err(), Some(MeshError::Missing { name: named.name.clone() }));
+        assert_eq!(Stood::new(&named, DVec3::ZERO, 20.0, None, crate::spec::USUAL_MOST_CELLS).err(), Some(MeshError::Missing { name: named.name.clone() }));
         let ball = Import { mesh: Some(Arc::new(made::sphere(8))), ..Import::default() };
-        assert!(matches!(Stood::new(&ball, DVec3::ZERO, 400.0, None), Err(MeshError::TooMany { what: Count::Cells, .. })));
+        assert!(matches!(Stood::new(&ball, DVec3::ZERO, 400.0, None, crate::spec::USUAL_MOST_CELLS), Err(MeshError::TooMany { what: Count::Cells, .. })));
     }
 
     #[test]
@@ -860,9 +871,9 @@ mod tests {
         // at the size its faces are on the lattice, wherever its foot is asked to be
         for centre in [DVec3::new(0.5, 0.5, 0.5), DVec3::new(10.3, -7.8, 40.6)] {
             let import = Import { mesh: Some(Arc::new(made::house())), ..Import::default() };
-            let stood = Stood::new(&import, centre, 28.0, None).unwrap();
-            let one = stood.built(true, 80, 0.0, Threads::ONE);
-            let many = stood.built(true, 80, 0.0, Threads::forced(5));
+            let stood = Stood::new(&import, centre, 28.0, None, crate::spec::USUAL_MOST_CELLS).unwrap();
+            let one = stood.built(80, 80, Threads::ONE);
+            let many = stood.built(80, 80, Threads::forced(5));
             assert_eq!((&one.bricks, &one.shades), (&many.bricks, &many.shades));
             no_two_share_a_cell(&one.bricks);
             assert!(one.error.abs() < 1e-9 && one.bricks.len() <= 12 && one.shades.is_empty(), "{} bricks, {} wrong", one.bricks.len(), one.error);
@@ -901,34 +912,28 @@ mod tests {
         let all_dropped = Spec { import: Import { loose: 200, ..house.import.clone() }, ..house.clone() };
         assert_eq!(build(&all_dropped).unwrap_err(), MeshError::NothingBuilt.to_string());
         assert!(build(&spec(Some(made::sphere(8)), 400.0)).unwrap_err().contains("too large to build"));
-        // a brick size asked for is the size of every brick, and left to the budget the finest within it is found
-        let ball = spec(Some(made::lumpy(16)), 30.0);
-        let coarse = build(&Spec { grain: 3, ..ball.clone() }).unwrap();
-        assert!(coarse.grain == 3 && coarse.bricks.iter().all(|b| b.min.iter().chain(&b.ext).all(|v| v % 3 == 0)));
-        let fine = build(&Spec { grain: 1, ..ball.clone() }).unwrap();
-        let within = build(&Spec { grain: 0, budget: fine.bricks.len() / 3, ..ball.clone() }).unwrap();
-        assert!(within.grain > 1 && within.bricks.len() <= fine.bricks.len() / 3, "{} bricks at size {} for a budget of {}", within.bricks.len(), within.grain, fine.bricks.len() / 3);
+        // a mesh that fits is fitted at single microbricks
+        assert_eq!(build(&spec(Some(made::lumpy(16)), 30.0)).unwrap().grain, 1);
         // two forms of one name are the same form, whether or not the mesh is in hand
         assert_eq!(spec(None, 28.0), house);
     }
 
     #[test]
-    fn blocks_are_cubes_alone_and_so_is_any_fitter_with_wedges_off() {
+    fn blocks_are_cubes_alone() {
         let ball = |fitter| stood(made::sphere(16), 12.0, Import { fitter, ..Import::default() }, None);
-        let (blocks, smooth) = (ball(Fitter::Blocks).built(true, 80, 0.0, Threads::ONE), ball(Fitter::Smoothed).built(true, 80, 0.0, Threads::ONE));
+        let (blocks, smooth) = (ball(Fitter::Blocks).built(80, 80, Threads::ONE), ball(Fitter::Smoothed).built(80, 80, Threads::ONE));
         assert!(blocks.bricks.iter().all(|b| b.mask == CUBE) && smooth.bricks.iter().any(|b| b.mask != CUBE));
         assert!(smooth.error < 0.6 * blocks.error, "{} smoothed and {} in blocks", smooth.error, blocks.error);
-        assert_eq!(ball(Fitter::Smoothed).built(false, 80, 0.0, Threads::ONE).bricks, blocks.bricks);
     }
 
     #[test]
     fn a_shell_is_as_thick_as_asked_and_a_filled_form_has_no_hollow() {
         let ball = |shell| stood(made::sphere(24), 20.0, Import::default(), shell);
-        let filled = ball(None).built(true, 80, 0.0, Threads::forced(3));
+        let filled = ball(None).built(80, 80, Threads::forced(3));
         let exact = 4.0 / 3.0 * std::f64::consts::PI * 20f64.powi(3);
         assert!((filled.solid / exact - 1.0).abs() < 0.02, "{} against {exact}", filled.solid);
         for thick in [1.0, 3.0, 6.0] {
-            let shell = ball(Some(thick)).built(true, 80, 0.0, Threads::forced(3));
+            let shell = ball(Some(thick)).built(80, 80, Threads::forced(3));
             no_two_share_a_cell(&shell.bricks);
             let volume: f64 = shell.bricks.iter().map(CellBrick::volume).sum();
             // at least a shell that thick measured straight in, and no more than one measured from cell to cell with diagonal steps allowed (thicker along a diagonal)
@@ -945,7 +950,7 @@ mod tests {
     #[test]
     fn loose_pieces_under_the_size_asked_are_dropped_and_no_others() {
         // a ball 0.5 across with three scraps beside it, the largest 0.1 across: at 100 long, 50 and 10, 6 and 3
-        let scattered = |loose| stood(made::scattered(), 50.0, Import { loose, ..Import::default() }, None).built(true, 80, 0.0, Threads::forced(4));
+        let scattered = |loose| stood(made::scattered(), 50.0, Import { loose, ..Import::default() }, None).built(80, 80, Threads::forced(4));
         // how many pieces the bricks are in: cells that share a face are of one piece
         let pieces = |laid: &Laid| {
             let mut cells: std::collections::HashSet<[i32; 3]> = laid.bricks.iter().flat_map(|b| (0..b.ext[0] * b.ext[1] * b.ext[2]).map(move |i| [b.min[0] + i % b.ext[0], b.min[1] + i / b.ext[0] % b.ext[1], b.min[2] + i / (b.ext[0] * b.ext[1])])).collect();
@@ -987,7 +992,7 @@ mod tests {
     fn a_hole_is_closed_by_a_skin_as_close_as_the_rest_of_the_surface() {
         // a ball with a cap and a patch gone, the holes 28 and 12 cells wide at this size
         let ball = stood(made::holed_ball(24), 24.0, Import::default(), None);
-        let (one, many) = (ball.built(true, 80, 0.0, Threads::ONE), ball.built(true, 80, 0.0, Threads::forced(5)));
+        let (one, many) = (ball.built(80, 80, Threads::ONE), ball.built(80, 80, Threads::forced(5)));
         assert_eq!(one.bricks, many.bricks);
         no_two_share_a_cell(&many.bricks);
         // against the mesh asked at every sample, which is the slow way and has no shortcuts to go wrong at a hole
@@ -1006,19 +1011,19 @@ mod tests {
         // a bowl and a leaning plate, each a third of a cell through at this size
         for fitter in [Fitter::Smoothed, Fitter::Blocks] {
             let sheets = stood(made::thin(0.3), 58.5, Import { fitter, ..Import::default() }, None);
-            let laid = sheets.built(true, 80, 0.0, Threads::forced(4));
-            assert_eq!(laid.bricks, sheets.built(true, 80, 0.0, Threads::ONE).bricks);
+            let laid = sheets.built(80, 80, Threads::forced(4));
+            assert_eq!(laid.bricks, sheets.built(80, 80, Threads::ONE).bricks);
             no_two_share_a_cell(&laid.bricks);
             assert!(sheets.bare(&laid) < 0.01, "{:.1}% of the sheets has no brick near it", 100.0 * sheets.bare(&laid));
         }
         // the sharp edge of something thick is no sheet: a roof's eaves stay ramps, and the house is still exact
-        let house = stood(made::house(), 28.0, Import::default(), None).built(true, 80, 0.0, Threads::ONE);
+        let house = stood(made::house(), 28.0, Import::default(), None).built(80, 80, Threads::ONE);
         assert!(house.error.abs() < 1e-9 && house.bricks.len() <= 12);
     }
 
     #[test]
     fn a_lump_hanging_by_a_thread_is_dropped_with_the_loose_pieces_and_one_on_a_thick_neck_is_not() {
-        let built = |neck: f64, loose| stood(made::tethered(neck), 30.0, Import { loose, ..Import::default() }, None).built(true, 80, 0.0, Threads::forced(3));
+        let built = |neck: f64, loose| stood(made::tethered(neck), 30.0, Import { loose, ..Import::default() }, None).built(80, 80, Threads::forced(3));
         let reach = |laid: &Laid| laid.bricks.iter().map(|b| b.min[0] + b.ext[0]).max().unwrap() - laid.bricks.iter().map(|b| b.min[0]).min().unwrap();
         // kept whole when nothing is asked to be dropped; the lump goes when pieces under 20 are, and the ball (40) stays
         let (whole, cut) = (built(1.6, 0), built(1.6, 20));
@@ -1028,7 +1033,7 @@ mod tests {
         // a neck five cells thick is no thread: the lump is part of the thing
         assert!(reach(&built(5.0, 20)) >= 58);
         // and a thing thin all along is not cut off from itself: the bowl and the plate, each one cell thick as built, both stay
-        let sheets = |loose| stood(made::thin(0.3), 58.5, Import { loose, ..Import::default() }, None).built(true, 80, 0.0, Threads::forced(3));
+        let sheets = |loose| stood(made::thin(0.3), 58.5, Import { loose, ..Import::default() }, None).built(80, 80, Threads::forced(3));
         // (but for crumbs at their edges, which are loose and small)
         let (all, kept) = (sheets(0), sheets(20));
         assert!(reach(&kept) == reach(&all) && kept.bricks.len() * 20 > all.bricks.len() * 19, "{} bricks {} long, and {} bricks {} long with pieces dropped", all.bricks.len(), reach(&all), kept.bricks.len(), reach(&kept));
@@ -1040,9 +1045,9 @@ mod tests {
         // (three colours asked for: the band of triangles between two colours shades from one to the other, and more would be spent on those shades)
         let ball = stood(made::painted_ball(24), 20.0, Import { colours: 3, ..Import::default() }, None);
         let palette = ball.palette();
-        let laid = ball.built(true, 80, 0.0, Threads::forced(4));
-        assert_eq!(laid.bricks, ball.built(true, 80, 0.0, Threads::ONE).bricks);
-        assert_eq!(laid.shades, ball.built(true, 80, 0.0, Threads::ONE).shades);
+        let laid = ball.built(80, 80, Threads::forced(4));
+        assert_eq!(laid.bricks, ball.built(80, 80, Threads::ONE).bricks);
+        assert_eq!(laid.shades, ball.built(80, 80, Threads::ONE).shades);
         assert_eq!((palette.len(), laid.shades.len()), (3, laid.bricks.len()));
         no_two_share_a_cell(&laid.bricks);
         let named = |shade: u8| { let [r, _, b] = palette[shade as usize]; if r > 150 && b > 150 { "white" } else if r > 150 { "red" } else { "blue" } };
@@ -1080,7 +1085,7 @@ mod tests {
         }
         assert!(checked > 300, "only {checked} cells were looked at");
         // the same bricks fill the same cells as with no colours, in more pieces: a box is one colour
-        let plain = stood(made::painted_ball(24), 20.0, Import { colours: 0, ..Import::default() }, None).built(true, 80, 0.0, Threads::ONE);
+        let plain = stood(made::painted_ball(24), 20.0, Import { colours: 0, ..Import::default() }, None).built(80, 80, Threads::ONE);
         let volume = |laid: &Laid| laid.bricks.iter().map(CellBrick::volume).sum::<f64>();
         assert!(plain.shades.is_empty() && (volume(&plain) - volume(&laid)).abs() < 1e-9 && laid.bricks.len() >= plain.bricks.len());
         // and not many more: the inside is not cut up by the colours of the skin
@@ -1093,8 +1098,8 @@ mod tests {
         let (points, triangles) = made::sphere_parts(32);
         let colours: Vec<[u8; 3]> = points.iter().enumerate().map(|(i, p)| if i % 23 == 0 || p[2] > 0.3 { [200, 30, 30] } else { [240, 240, 240] }).collect();
         let ball = stood(Mesh::new(&points, &triangles, &colours).unwrap(), 20.0, Import { colours: 2, ..Import::default() }, None);
-        let (palette, laid) = (ball.palette(), ball.built(true, 80, 0.0, Threads::forced(4)));
-        assert_eq!(laid.shades, ball.built(true, 80, 0.0, Threads::ONE).shades);
+        let (palette, laid) = (ball.palette(), ball.built(80, 80, Threads::forced(4)));
+        assert_eq!(laid.shades, ball.built(80, 80, Threads::ONE).shades);
         let red = (0..2u8).find(|shade| palette[*shade as usize][1] < 100).unwrap();
         // red bricks are the cap's and next to none are below it (the cap begins 32 up, and stretched pieces take their colour at their own middle)
         let reds: Vec<&CellBrick> = laid.bricks.iter().zip(&laid.shades).filter(|(_, shade)| **shade == red).map(|(b, _)| b).collect();
@@ -1103,15 +1108,26 @@ mod tests {
     }
 
     #[test]
-    fn a_brick_priced_above_nothing_buys_fewer_bricks_for_a_looser_fit() {
+    fn what_a_mesh_build_says_is_wrong_is_what_is_wrong() {
         let ball = stood(made::lumpy(24), 24.0, Import::default(), None);
-        let (close, loose) = (ball.built(true, 80, 0.0, Threads::forced(4)), ball.built(true, 80, 0.5, Threads::forced(4)));
+        let loose = ball.built(80, 80, Threads::forced(4));
         no_two_share_a_cell(&loose.bricks);
-        assert!(loose.bricks.len() < close.bricks.len() && loose.error > close.error, "{} bricks {} wrong, priced: {} and {}", close.bricks.len(), close.error, loose.bricks.len(), loose.error);
-        // and what it says is wrong is what is wrong
         let stand = ball.stand();
         let local: Vec<CellBrick> = loose.bricks.iter().map(|b| CellBrick { min: [0, 1, 2].map(|k| b.min[k] - ball.low[k]), ..*b }).collect();
-        let measured = super::super::trial::measure(&|p| stand.distance(p), stand.cells().map(|v| v as usize), &local, Threads::forced(4));
+        let measured = super::super::measure::measure(&|p| stand.distance(p), stand.cells().map(|v| v as usize), &local, Threads::forced(4));
         assert!((measured.wrong - loose.error).abs() < 1e-6, "said {} and measured {}", loose.error, measured.wrong);
+    }
+
+    #[test]
+    fn a_roof_at_one_in_two_is_long_ramps_lying_in_it() {
+        let house = stood(made::house(), 28.0, Import::default(), None);
+        let laid = house.built(80, 80, Threads::forced(4));
+        no_two_share_a_cell(&laid.bricks);
+        let measured = house.measured(&laid, Threads::forced(4));
+        // a house of flat faces on the lattice is built exactly, with no step that is not its own
+        assert!(measured.wrong < 1e-9 && measured.steps < 1e-9 && measured.unit_sloped == 0, "{measured:?}");
+        let ramps: Vec<&CellBrick> = laid.bricks.iter().filter(|b| b.mask != CUBE).collect();
+        assert!(ramps.iter().all(|b| shape_info(b.mask).unwrap().kind == Kind::Ramp && b.ext[1] == 2 * b.ext[2]), "{ramps:?}");
+        assert!(ramps.len() <= 16, "{} ramps on two slopes", ramps.len());
     }
 }

@@ -1,0 +1,93 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+// The spike's whole-box bricks (see vulkan_spike.rs), built on the card
+// from each brick's numbers with no shared mesh.
+//
+// A box seen from outside shows at most three faces, one along each axis:
+// the low end of an axis when the eye is below the box along it, the high
+// end when above, and neither when between. So a workgroup takes ten
+// bricks, a lane for each brick's axis (thirty of its thirty-two lanes),
+// and each lane emits that axis's face if it looks towards the eye and its
+// visible-face bit is set: four corners and two triangles. Today's cube is
+// 24 triangles, four a face, cut from the face's middle so that the edge
+// line can be drawn from one number a corner; here the fragment shader
+// works the line out from where on its face the pixel is (faceUv).
+//
+// Ten bricks of three faces is 120 corners and 60 triangles, inside what
+// NVIDIA advises for a meshlet (64 corners and 126 triangles is the
+// classic; 128 and 256 are the limits on Turing and later):
+// https://developer.nvidia.com/blog/introduction-turing-mesh-shaders/
+
+layout(local_size_x = 32) in;
+layout(triangles, max_vertices = 120, max_primitives = 60) out;
+
+struct Brick { vec3 at; uint colour; vec3 size; uint faces; };
+layout(std430, set = 0, binding = 0) readonly buffer Bricks { Brick bricks[]; };
+layout(push_constant) uniform Push { mat4 viewProjection; vec4 eye; uint first; uint count; } pc;
+
+layout(location = 0) out vec3 worldPos[];
+layout(location = 1) out vec2 faceUv[];
+layout(location = 2) flat out vec4 colour[];
+
+const uint EACH = 10u;
+shared uint emitted;
+
+// sRGB to linear light, as three-d converts a colour (Srgba::to_linear_srgb)
+vec3 linear(vec3 c)
+{
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+
+// Whether any part of the box can be in view: not wholly beyond one side
+// of the clip volume, tested with its eight corners.
+bool inView(vec3 at, vec3 size)
+{
+    bvec4 out_low = bvec4(true), out_high = bvec4(true);
+    for (int k = 0; k < 8; k++) {
+        vec3 p = at + size * vec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+        vec4 c = pc.viewProjection * vec4(p, 1.0);
+        out_low = bvec4(out_low.x && c.x < -c.w, out_low.y && c.y < -c.w, out_low.z && c.z < 0.0, out_low.w && c.w <= 0.0);
+        out_high = bvec4(out_high.x && c.x > c.w, out_high.y && c.y > c.w, out_high.z && c.z > c.w, false);
+    }
+    return !any(out_low) && !any(out_high);
+}
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    if (lane == 0u) emitted = 0u;
+    barrier();
+    uint axis = lane % 3u;
+    uint index = gl_WorkGroupID.x * EACH + lane / 3u;
+    bool emit = false;
+    uint side = 0u;
+    Brick b;
+    if (lane < 3u * EACH && index < pc.count) {
+        b = bricks[pc.first + index];
+        float eye = pc.eye[axis], low = b.at[axis], high = low + b.size[axis];
+        side = eye < low ? 0u : 1u;
+        emit = (eye < low || eye > high) && (b.faces & (1u << (2u * axis + side))) != 0u && inView(b.at, b.size);
+    }
+    uint slot = 0u;
+    if (emit) slot = atomicAdd(emitted, 1u);
+    barrier();
+    uint n = emitted;
+    SetMeshOutputsEXT(4u * n, 2u * n);
+    if (emit) {
+        uint u = (axis + 1u) % 3u, v = (axis + 2u) % 3u;
+        vec4 c = vec4(linear(unpackUnorm4x8(b.colour).rgb), 1.0);
+        for (uint k = 0u; k < 4u; k++) {
+            vec2 uv = vec2(k == 1u || k == 2u ? 1.0 : 0.0, k >= 2u ? 1.0 : 0.0);
+            vec3 p = b.at;
+            p[axis] += float(side) * b.size[axis];
+            p[u] += uv.x * b.size[u];
+            p[v] += uv.y * b.size[v];
+            gl_MeshVerticesEXT[4u * slot + k].gl_Position = pc.viewProjection * vec4(p, 1.0);
+            worldPos[4u * slot + k] = p;
+            faceUv[4u * slot + k] = uv;
+            colour[4u * slot + k] = c;
+        }
+        gl_PrimitiveTriangleIndicesEXT[2u * slot] = uvec3(4u * slot, 4u * slot + 1u, 4u * slot + 2u);
+        gl_PrimitiveTriangleIndicesEXT[2u * slot + 1u] = uvec3(4u * slot, 4u * slot + 2u, 4u * slot + 3u);
+    }
+}

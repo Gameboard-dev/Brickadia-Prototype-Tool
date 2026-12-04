@@ -27,7 +27,7 @@ left for the design.
 
 Brickloft lets you work on the shape and leaves the bricks to the program.
 You edit a form through a few dots and settings: drag a foot of an arch,
-pull one point of a ring outwards, mirror it, turn it, colour it. The
+widen a ring, mirror it, turn it, colour it. The
 bricks are refitted as you go, so you see the real result at every step and
 can keep refining it. A tool that only converts a finished model into
 bricks gives you one answer at the end and no say in between. Here the
@@ -60,25 +60,28 @@ build while you watch (see [docs/mcp.md](docs/mcp.md)).
 
 | Form | Shaped by |
 |---|---|
-| Arch | two feet and a height (round, pointed, triangular, elliptical, parabolic, catenary) |
+| Arch | two feet and a height (round, pointed, triangular, elliptical, catenary), or two feet and a weighted control point (conic) |
 | Circle | a centre and a radius: a ring, a disc, or, as a round tube, a torus |
-| Spline | a smooth curve through any number of points |
-| Bézier | a curve pulled towards weighted points |
+| Spline | a smooth curve through any number of points, or a Bézier curve pulled towards weighted points |
 | Sphere | a centre and a radius: solid or a hollow shell, stretched to an ellipsoid, cut to a dome or a segment |
 | Revolve | a profile spun about an upright axis: vases, bells, bowls |
 | Pyramid | a base and a height: solid, or a hollow tent |
 | Cube | a box with a length along each axis: a block, a floor, a wall, or a hollow room |
-| Plant | a tree, a bush or a flower grown from a seed: a pine, a palm, an oak, a beech, a boxwood, a hedge, a hydrangea, peonies, sunflowers, tulips, petunias, daisies, daffodils, a mixed bed, a single rose, water lily or gerbera, a birch, a willow, a cherry in blossom, a Scots pine, a date palm, a cypress, a yucca, reeds, grass with ponds and streams |
-| Furniture | pieces that rebuild themselves at any size, in five styles, from a seed: a bookcase with its books, cupboards, tables, chairs and sofas, lamps that light in the game, a bed, plants in pots, a trellis with a climber, and framed paintings and portraits |
+| Plant | a tree, a bush or a flower grown from a seed: a pine, a palm, an oak, a beech, a boxwood, a hedge, a hydrangea, peonies, sunflowers, tulips, petunias, daisies, daffodils, a mixed bed, a single rose, water lily or gerbera, a birch, a willow, a cherry in blossom, a Scots pine, a date palm, a cypress, a yucca, reeds; in its Potted category, a plant in a pot, a hanging basket, a window box, or a trellis with a climber |
+| Landscape | a lawn whose ground a brush shapes, with ponds, streams, waterfalls, cliffs and reeds; Randomize makes it a landscape with trees, bushes and flowers |
+| Furniture | pieces that rebuild themselves at any size, in five styles, from a seed: a bookcase with its books, cupboards, tables, chairs and sofas, lamps that light in the game, a bed, and framed paintings and portraits |
 | Maze | a maze to walk through, in rings or in squares, grown from a seed: one way in, a room in the middle, walls plain, of brick, stone or planks, or of hedge |
 | Imported | a 3D model from a `.glb`, `.obj` or `.ply` file, at any size, in its own colours |
 
 Curves are built as a flat band or as a round tube. Every form can be
-stretched, mirrored, turned, pulled out of shape at any point, coloured, and
-combined with others in one workspace.
+stretched, mirrored, turned, coloured, and combined with others in one
+workspace.
 
 A cube or a curve can be laid as a pattern in place of plain brick:
-stepping stones, medallions, a rug, planks, bricks or cobblestone.
+stepping stones, medallions, a rug, planks, bricks or cobblestone. A
+sphere, an arch, a cube or a circle can be glazed instead: a geodesic
+dome, a greenhouse, a window grid or a round window of the game's glass
+in a frame.
 Stepping stones cut a flat form into separate stones. The other five
 colour the form and leave its shape as it was, except that bricks can
 have their tops bevelled. Each pattern is generated from a seed and takes
@@ -103,15 +106,6 @@ and not stairs, and each brick takes the colour of the model's surface
 at it (see [docs/features.md](docs/features.md#meshes-from-files)).
 
 <img src="docs/images/mesh/figure-12-colours.png" width="345" alt="A figure with brown hair, a red shirt and blue trousers on a green disc, built from a mesh of 124,000 triangles in twelve colours"> <img src="docs/images/mesh/house.png" width="345" alt="A house built from a mesh in ten bricks, its roof two slopes of long ramps">
-
-A rule program grows a building on a grid, a little each turn, and you
-can watch it: a block of flats, a tower, a house, a villa over the sea.
-Its stairs are built as slopes. The language and the programs are from
-[MarkovJunior](https://github.com/mxgmn/MarkovJunior) by Maxim Gumin, and
-a program of your own can be imported from its `.xml` file (see
-[docs/features.md](docs/features.md#rule-programs)).
-
-<img src="docs/images/rule-program-flats.png" width="345" alt="A block of flats built of bricks, with red wall panels, thin columns and stairs built as slopes"> <img src="docs/images/rule-program-growing.gif" width="345" alt="The same block of flats growing a tile at a time">
 
 <img src="docs/images/stepping-stones.png" width="345" alt="A curved path laid as stepping stones"> <img src="docs/images/pattern-box-sides.png" width="345" alt="A box laid as bricks: the top of each brick on its upper face is bevelled down to the mortar, and the four sides carry the same pattern flat">
 
@@ -157,7 +151,7 @@ by hand.
 3. In Brickadia, paste.
 
 [docs/features.md](docs/features.md) covers everything else: the workspace,
-grids at an angle, joining forms, added points, mirroring, patterns,
+grids at an angle, joining forms, mirroring, patterns,
 colours, saved forms, the camera and every key.
 
 ## Documentation
@@ -170,8 +164,7 @@ colours, saved forms, the camera and every key.
 | [docs/web-page.md](docs/web-page.md) | The optional browser page and how it works |
 | [docs/development.md](docs/development.md) | Building, running, testing, inspecting a fit |
 | [docs/mcp.md](docs/mcp.md) | Letting Claude drive the editor: setting up, the tools, security |
-| [docs/generate.md](docs/generate.md) | The generator, a separate program not yet used by the editor: a mesh from a picture or a prompt, with models run on this computer |
-| [docs/future-work.md](docs/future-work.md) | Planned additions: more for Claude to do, and what remains for joined forms, the patterns, the plants, the furniture and rule programs |
+| [docs/future-work.md](docs/future-work.md) | Planned additions: more for Claude to do, and what remains for joined forms, the patterns, the plants and the furniture |
 
 ## Layout
 
@@ -179,7 +172,6 @@ colours, saved forms, the camera and every key.
 |---|---|
 | `core/` | The geometry: curves, solids as distance functions, the fitters, the measurements. No game or interface code, and one dependency (`glam`). |
 | `editor/` | The program: the 3D view, the panel, the workspace, and the `.brz` file it copies. |
-| `generate/` | The generator: a program of its own, built apart from the other two (see [docs/generate.md](docs/generate.md)). |
 
 The project began as omegga-arcs, an omegga plugin that placed arcs of
 bricks on a running server. The plugin was removed, because copy and paste
@@ -190,15 +182,6 @@ smooth curves out at full size before anything is cut.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
-
-The rule programs that come with the editor, their tilesets and their
-palette are copied unchanged from
-[MarkovJunior](https://github.com/mxgmn/MarkovJunior) by Maxim Gumin,
-which is also under the MIT licence. They are in
-[core/models/markov/](core/models/markov/), with the original's licence
-file and a note of the commit they were taken from, and they are
-compiled into the program. The language those programs are written in
-is MarkovJunior's, and the interpreter in `core/src/rewrite/` was
-written from the original's source. CarmaTower is credited in the
-original as "a proceduralization of a voxel scene by Antoine Lendrevie".
+MIT. See [LICENSE](LICENSE). The Canvas's Geometrize style is translated
+from geometrize-lib, also MIT; its notice is in
+[THIRD-PARTY.md](THIRD-PARTY.md).

@@ -3,7 +3,8 @@
     {
       "name": "get_workspace",
       "title": "Read the workspace",
-      "description": "Every form in the editor's workspace, the one being edited first. Each has its index (its place in this list, which the other tools take), its settings as names and values, its grid's angle in degrees, its colour, where it stands in microbricks, the box its bricks fill (`box_in_grid`: low and high corners and size within its own grid; `box_in_world`: the same box's extent and centre in the world, which differs when the grid is at an angle), how many bricks it was fitted with, and its discrepancy: the volume where the bricks and the true form disagree, as a percentage of the form's volume. A form's `points` are measured from where it stands (`place`), so a point's position in its grid is the point plus `place`. Call this first, and again whenever the player may have changed something by hand.",
+      "annotations": { "readOnlyHint": true },
+      "description": "Every form in the editor's workspace, the one being edited first. Each has its index (its place in this list, which the other tools take), its settings as names and values, its grid's angle in degrees, its colour, where it stands in microbricks, the box its bricks fill (`box_in_grid`: low and high corners and size within its own grid; `box_in_world`: the same box's extent and centre in the world, which differs when the grid is at an angle), how many bricks it was fitted with and how many of those are the game's poles, round or octagonal bricks (`round_bricks`), and its discrepancy: the volume where the bricks and the true form disagree, as a percentage of the form's volume. For the landscape being edited, `landscape_edge` gives how far lowering its ground grew it past its points (`grown_past_points`) and where its edge is at each point (`dots`, as the editor draws its yellow dots: out by the growth, in where Curviness rounds a corner), and `depth_held_because` says, while the brush digs deeper than its Max depth, that the ground stops there; `river_set_because` says why its River width is more than was asked (a plated style's rivers are 150 wide at the least); `off_studs_because`, why a plated landscape is off the world's stud grid; and `colours_set_because`, that its colours of the player's own were replaced by its new climate's; and `plants_held_because`, while it is still the landscape randomize_lawn last made, that a bound on its plants' bricks left some out: how many, about how many bricks, and which bound (the lawn's share by its size, or the most this computer gives); and `size_set_because`, that the form was built in bricks larger than a microbrick, because at single microbricks it would span more cells than `most_cells_in_one_form` (or be more hedge than may be built); and `detail_held_because`, what a stained picture leaves out at the window's size (a Cathedral rose's parts too small to read there, such as its rim's foils, its second ring or its spandrels' roundels, a grisaille's foliage) and from what size across it has them all; a Cathedral rose's note names the control and the value that give it all its parts, such as `Set Radius to 144 or more`, which `update_form`'s `radius` sets. For a Canvas being edited, `canvas_picture` gives its `detail` and `transparency`, its `prompt` and `seed`, its `picture` (pixels, the face it was made for and, for a generated one, the prompt and seed it was made from; null with none yet), what a generated picture `needs` at the face's size (`nothing`, `extend` or `simpler`), `keeps_all_shapes_from` (the size across the face keeps all the picture's shapes from) and `coarser_because` (the note with the control to set when the face is smaller), and the generator's job (`generation`); `canvas_set_because` says why a Canvas was taken off a form with no flat face, or a ring's `fill` set to true for one; `texture_set_because` says why bricks were taken off a curved form (a sphere, a pyramid, a turned or imported form, a round tube), whose faces are not flat for courses, and what to set for them. For an arch with legs being edited, `pillar_height` is how high its feet stand above the floor its pillars reach, in microbricks, which set_pillar_height changes; null for any other form. A form's `points` are measured from where it stands (`place`), so a point's position in its grid is the point plus `place`. Beside the forms, `most_cells_in_one_form` is the editor's setting of that name: the most cells a form may span at its brick size: past it a form is built in larger bricks, and a change is refused as too large only where the largest size it may be built in is over too. And `most_plant_bricks` is the editor's setting Most plant bricks: the most bricks randomize_lawn gives a landscape's plants (set in the panel). It is the player's, kept on this computer, and no tool sets it. A form set down without bricks and still being built behind the window (a landscape's plants, after randomize_lawn) has `still_building` true, and no bricks or box yet; while any is, `forms_still_building` counts them and `building` says so. This waits for none of them. Call this first, and again whenever the player may have changed something by hand.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -13,7 +14,7 @@
     {
       "name": "add_form",
       "title": "Add a form",
-      "description": "Add a form to the workspace. It becomes the form being edited (index 0) and is set down beside the forms already there unless `place` is given. The camera flies to face it. Returns the workspace afresh. All lengths are in microbricks (a fifth of a stud); a point or a size may end in a half.\n\nSettings (give `form` and whichever others are not to keep their usual values; a form given no `points` is set down where the editor would start one):\n- form: one of `arch round`, `arch pointed`, `arch triangular`, `arch elliptical`, `arch parabolic`, `arch catenary`, `circle`, `spline`, `bezier`, `sphere`, `revolve`, `pyramid`, `cube`, `tree` (a tree, a bush or a flower), `furniture` (a bookcase, cupboards, tables, seating, lamps, a bed, plants in pots, pictures), `maze`, `imported` (a mesh from a file the player has opened: see `import`), `program` (a rule program: a building grown on a grid by rewrite rules).\n- points: a list of [x, y, z]. An arch: its two feet. A circle, sphere or pyramid: its centre. A cube: its middle. A tree: the foot of its trunk or stem. Furniture: the middle of the box it fills. A maze: the middle of its floor. A rule program: the middle of its floor. A spline or bezier: the points it is drawn through or pulled towards, in order. A revolve: its profile, from the top down, as points in the plane y = the first point's, x being the distance out from the upright axis through x = 0.\n- radius: of a circle or sphere; half the width of a pyramid's base; half the side of a cube; how far a tree reaches to each side (a pine's longest boughs, a palm's fronds, an oak's crown, a bush's half width; for a sunflower or tulip half the width of its head or cup).\n- rise: an arch's height above its feet, a pyramid's height or a plant's, or `natural` for the height the shape gives.\n- tree: which plant a `tree` form is, as text `kind,seed,fullness,count,bend,extras`, of which only the kind is needed. Kinds: `pine` (a spruce, the Christmas tree), `palm` (a coconut palm), `oak`, `beech`, `boxwood` (a dense rounded bush), `hedge` (boxwood clipped to a wall), `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `grass`, `birch`, `willow` (weeping), `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed` (mixed flowers), `cherry` (a Japanese cherry in blossom), `flower` (a single flower head with no plant under it: see `bloom`) (`rose` is read as `peony`). seed: any whole number, each a different plant of the kind. fullness, 0 to 100: foliage, petals or leaves. count: a pine's tiers of boughs (4 to 40), a palm's fronds (5 to 40), the limbs an oak's (2 to 7) or beech's (3 to 9) trunk divides into, a boxwood's stems (2 to 12), the plants along a hedge (1 to 40), a hydrangea's flower heads (1 to 24), the stems in a clump of peonies (1 to 9), the flowers in a clump of sunflowers or tulips (1 to 12), a petunia's flowers (3 to 80), a stand of reeds' stems (1 to 120). bend, 0 to 100: how far a pine's boughs droop, a palm's trunk leans, an oak's or beech's limbs are crooked, a boxwood's, hedge's or hydrangea's outline is uneven, how open a peony's bloom is (0 a round bud, 100 full blown) or a tulip's cup, a sunflower's head nods, petunias trail, reeds sway. extras, 1 or 0: a pine's star and baubles, a palm's coconuts, an oak or beech bare of leaves (with twigs), berries on a boxwood or hedge, feathery plumes on reeds in place of a bulrush's brown heads. `oak,3` is the third oak; `beech,1,65,6,30,1` a bare beech; `peony,2,60,5,0` five peonies in bud. A hedge, a stand of reeds or a patch of `grass` lies along a line: give two or more `points` and it follows the smooth curve through them (`closed` true makes a ring of a hedge and a filled outline of grass), and `radius` is how far it reaches to each side of the line, which changing leaves its length alone; with one point it is straight along x, `stretch` `[n, 1, 1]` times as long as `radius`, three times if not given. Grass's `rise` is the length of its blades (8 if not given) and its `radius` 20. Its ground is shaped by add_pull_point, each a touch of a brush: `at` is where and `pulled_by` is `[range, flatten, amount]`, flatten 0 to push the ground up by `amount` (down if negative, never below the floor) over a smooth hill `range` wide, or 16 to flatten it to the height `amount`; add 32 to either (32 or 48) for a touch with a sharp edge, which does all it does out to a narrow band at the edge of its range and falls away there, a table or a pit with sides steep enough to be cliffs; at most 240 touches, applied in order. The ground may be dug below the lawn's level, and grass's count is how far below the lawn water stands (0 to 40, 3 if not given, 0 for none): a hollow deeper than that is a pond, with sand at its bank, stones on its bed, water to the level, and reeds round it as thickly as `depth` less 1 says (0 to 10). `protrude` true runs a hedge, reeds or grass straight between its points with a sharp corner at each. `fill` true on grass freezes its pond: the water is written as ice, with collision on. `tube` true on grass gives it raised ponds: a hollow on raised ground holds a pond of its own, each at the height its own rim gives it, and a stream runs downhill from it to the nearest water that stands lower, going over any cliff on the way as a waterfall with white water where it lands (the levels follow the sculpted ground; none is typed). The eighth number of grass's `tree` is how readily steep ground is a cliff, 0 to 3 (0, for none, if not given): past a first steepness the ground is bare soil and past a second it is rock in ledges, at 52 and 68 degrees for 1, 45 and 61 for 2, 36 and 53 for 3. `tube` true on any other plant writes its greenery (leaves, needles, fronds, petals, berries) with collision off in the game and keeps its wood solid. For the new kinds: count is a birch's, willow's or Scots pine's main limbs (3 to 9), a date palm's fronds (8 to 60), a yucca's blades (8 to 80), the flowers in a clump of daisies or daffodils (1 to 20) or in a bed (2 to 40); a cherry's main limbs (3 to 9); a pine is dressed as a Christmas tree by its extras (1 for a star on top) and four more numbers after the trunk width: baubles (0 to 100, how many), tinsel (1 or 0), lights (0 none, 1 a string of lights, 2 candles; 40 at most) and whether the lights shine in the game (1, each with a point light on it, or 0 for glowing bricks alone), and a fifth for how far out the tinsel hangs (40 to 110, a percentage of the way from the stem to the ends of the boughs, 80 if not given), so `pine,1,60,15,50,1,100,60,1,1,1,80` is a fully dressed one; in the game its baubles, tinsel and star are the metallic material and its lights the glowing one; a seventh number is a tree's trunk width as a percentage of what is usual for its kind (50 to 200, 100 if not given; pine, palm, date palm, oak, beech, birch, willow, Scots pine, cypress and cherry, and nothing to a bush or flower), with its limbs thicker or thinner to match; extras is bare for a birch, willow, Scots pine or cherry (`closed` true on a cherry scatters fallen petals under it), dates for a date palm, the flower stalk for a yucca. Grass's extras, 1 or 0: 1 makes its blades solid in the game, 0 (the usual) writes them with collision off so a player walks through them onto the soil. A plant given no radius or rise is its usual size (a pine 140 tall, a palm 120, an oak 110, a beech 140, a boxwood 40, a hedge 36, a hydrangea 46, a peony 56, a sunflower 90, a tulip 64, petunias 20, reeds 84), is thousands to tens of thousands of bricks, and takes up to a second to build; it comes in its own colours (mode `pattern`, eight colours: trunk or stem, leaves, leaves in shade, new growth, limbs, then petals or the top of a pine's boughs, a second petal colour or throats or berries or brown heads or the extras, and the heart of a flower) unless `colour` is given. A plant has no thick, depth, fill, mirror or pulls.\n- hedge: `true` builds an arch as clipped hedge in place of plain brick, `false` (the usual) as brick. The hedge is the `tree` kind `hedge` grown over the arch's own band, so the `tree` setting says how it is grown: `hedge,seed,fullness,count,bend,extras`, fullness its density, bend its looseness, extras 1 for berries; its count is unused. `thick` and `depth` are the band's as for a plain arch, each 6 at the least for a hedge (a thinner arch is built 6). The opening keeps the plain arch's shape to within one microbrick a side. It comes in a hedge's eight colours with the mode `pattern`, is some thousands of bricks, and one too large for single microbricks is built at a larger brick size. Other forms take no notice of it; a maze's hedges are its own `maze` setting.\n- bloom: which flower a `tree` of the kind `flower` is and how it lies, as text `flower,tilt,turn,stem,fallen`, of which only the flower is needed. Flowers: `rose` (a high-centred double rose), `waterlily`, `gerbera` (a large daisy). tilt, 0 to 90: how far the bloom is tipped over from facing straight up, in degrees; 90 lies on its side. turn, 0 to 359: which way round it is tipped, in degrees about the upright, 0 towards +x. stem, 1 or 0: a short length of stem behind it. fallen, 1 or 0: a few loose petals on the floor beside it. The bloom is grown along the slant and set down on whatever part of it is lowest, so it is never below the floor of its point. For this kind the `tree` setting's fullness is how many petals, its bend how open the bloom is (0 a closed bud, 100 full blown), its extras the sepals under it, and its count is unused; `radius` is half the full-blown bloom's width (24 if not given) and `rise` how deep the bloom is (28). `\"tree\": \"flower\"` alone is a red rose 60% open facing up; with `\"bloom\": \"rose,60,45,1,1\"` it lies tipped over on its stem with petals beside it; `\"tree\": \"flower,1,60,1,0\"` is a bud. Its colour numbers are stem, sepals, a petal's throat, a petal's lip, the swelling under the bloom, two tones of petal, and the stamens or disc.\n- maze: which maze a `maze` form is, as text `kind,rings,divisions,grow,seed,entrance,floor,solution,hedge`, of which only the kind is needed. kind: `theta` (rings of corridors about a round room, the walls arcs and spokes) or `grid` (square cells about a square room). rings, 2 to 40: how many rings, the room in the middle counted as the first; a grid has that many cells from its middle to its edge. divisions, 1 to 64: how many cells the first ring of a theta maze is cut into. grow, 0 to 8: how the number of cells grows outwards in a theta maze, 0 doubling it wherever the cells would otherwise be over twice as wide as a corridor, and any other number doubling it every that many rings (2 is what the old brickmaze generator did). seed: any whole number, each a different maze. entrance: where on the rim the way in is, in degrees round from the x axis. floor, 0 to 8: how thick a floor under the whole maze is, 0 for none. solution, 1 or 0: 1 lays a strip a microbrick high along the ground from the way in to the room. hedge, 1 or 0: 1 makes the walls hedge, grown as a `tree` form's hedge is, whose `tree` settings give its fullness, bend and extras (berries). The form's `radius` is from the middle to the middle of the outside wall, so a corridor with one wall is `radius` divided by `rings` (by `rings` less a half for a grid) and must leave 3 or more between walls; `thick` is the walls' thickness, a whole number (6 at least for hedge); `rise` their height (12 at least for hedge). Left out, they are 120, 4 and 30. `mosaic` wraps a pattern along every wall and not through the maze from above: `bricks` in level courses that bend round the rings, `cobblestone`, `planks` or `medallions`; a `rug` and `stones` are not laid on a maze, and bevel and border do nothing to one. A pattern colours the walls and never moves them. Every maze has one way in and one way to the room, with no loops, and every cell can be reached. It comes in its own colours (mode `pattern`) unless `colour` is given: with plain walls three, the floor, the walls and the way through; with a pattern or hedge eight, the first being the floor and the mortar or stems and the last the way through. `theta,8,4,0,3` is the third maze of 8 rings; `grid,5,4,0,1,90,1,1,0` a grid with a floor and its way through marked, entered from +y. A maze is refused, with what to change, if its corridors are too narrow, its walls over 40,000 microbricks long in all, or its hedge too much to build; plain it is hundreds to a few thousand bricks, patterned or hedge tens of thousands. A maze has no depth, fill, tube, mirror or pulls.\n- program: which rule program a `program` form runs and how far, as text `name,x,y,z,cell,seed,finish,limit,stop`, of which only the name is needed. name: one that comes with the editor (`Apartemazements`, a block of flats; `CarmaTower`, a tower; `ModernHouse`; `SeaVilla`; `PillarsOfEternity`; `Escher`; `StrangeDungeon`), or `imported:` and the name of a program the user has brought in through the panel (list_programs gives the names). A path is never taken: a program is brought in by the person at the editor. The programs and their language are MarkovJunior's, by Maxim Gumin. x, y, z, 1 to 128 each: the cells of the grid the program starts on; a program may build several cells for each (given none, the size the program was written for). cell, 1 to 20: microbricks to a cell of the finished grid. seed: any whole number, each a different building; the same program, size and seed are the same bricks on every computer. A seed that cannot be finished is passed over for the next, and `program_run` in the answer says so. finish: `wedges` (ramps in the notches of flights of steps, so that stairs are slopes) or `plain` (cubes alone). limit, up to 5000000: the most turns a run may take; a run that reaches it keeps what it made and `program_run.stopped_early` says so. stop: how many turns the run has taken, or `end` for a run taken to its end. A form's bricks are those of the grid at that turn, so `0` adds the form at once with nothing built, and run_program then plays it while the editor goes on answering; `end`, which is the usual, runs the whole program before this call answers, which takes from a tenth of a second (Apartemazements) to ten seconds (CarmaTower). Its colours are the program's own, a colour to each letter of its grid, unless `colour` is given. `radius`, `thick`, `fill`, `mirror`, `flip` and the patterns are not its settings; `turned` turns it.\n- thick: the thickness of a band, a tube or a hollow form's wall.\n- A cube is a box of whole bricks, for a floor, a wall, a slab or a room: `radius` is half its side and `stretch` scales that along x, y and z, so a floor 40 by 30 and 2 deep is radius 20 with stretch [1, 0.75, 0.05]. Each length is rounded to a whole microbrick, 1 at least. `fill` true is solid; false is hollow with walls `thick` on every side, or a frame where the box is too short to have a hollow inside. `mosaic` and `stones` are laid through its shortest length, so they show on its largest face. `depth`, `tube` and `plane` do nothing to it.\n- furniture: which piece a `furniture` form is, as text `kind,seed,board,shelves,spacing,bay,plinth,back,moulding,books,style,count,choice,second,extra,shine`, of which only the kind is needed. Kinds: `bookcase`; `cupboard`, `drawers` (a chest of them), `sideboard`, `kitchen` (a cabinet under a worktop); `dining`, `coffee`, `side` (tables), `desk`; `chair`, `armchair`, `stool`, `bench`, `sofa`; `tablelamp`, `floorlamp`, `pendant`, `chandelier`, `sconce`, `candlestick`; `bed`; `potted` (a plant in a pot), `basket` (a hanging one), `windowbox`, `trellis` (in a planter, with a climber); `painting`, `portrait` (framed, to hang on a wall). Every piece fills the box a cube of the same `radius` and `stretch` would fill and is laid out afresh at any size; its one point is the middle of that box, its front is on the low y side (use `turned` to face it another way), and a pendant or chandelier hangs from the top of its box while a sconce, a trellis and a picture are against its high y side. Given no radius or stretch a piece is its usual size (a dining table 44 by 24 by 19, a chair 11 by 11 by 23, a cupboard 30 by 14 by 50, a sofa 50 by 21 by 21, a bookcase 36 by 10 by 60), and given no points it stands on the floor. seed: any whole number. style: `modern`, `farmhouse`, `classical`, `rustic`, `industrial`, or `random` (the seed picks). Pieces with the same style and the same seed are a set, with the same legs, weight and woods: to furnish a room give every piece the same two. count, 0 for as many as the size has room for: a cupboard's doors, a chest's or desk's drawers, a kitchen's units, a sofa's seats, a pot's height in tenths of the whole, the microbricks between a trellis's slats. choice, 0 for the style's: table legs (1 square, 2 tapered, 3 turned, 4 trestle, 5 pedestal), a chair's or bench's back (1 slats, 2 ladder, 3 panel, 4 spindles), a stool's seat (1 square, 2 round), a sofa's arms (1 square, 2 rolled), cupboard handles (1 knobs, 2 bars, 3 none), a lamp's shade (1 drum, 2 cone, 3 globe), a headboard (1 panel, 2 slats, 3 rails), a pot (1 terracotta, 2 glazed, 3 square planter, 4 tall planter), a lattice (1 square, 2 diamond, 3 arched), a painting's subject (1 sunset, 2 landscape, 3 abstract), what a portrait's sitter wears (1 nothing, 2 glasses, 3 a hat, 4 a beard). second, 0 for the style's or the seed's: a table top (1 rectangular, 2 round), a seat (1 bare, 2 cushion), what a sofa stands on (1 legs, 2 a skirt) or a cupboard (1 a plinth, 2 feet), a chandelier's arms (1 two, 2 four, 3 eight candles), a candlestick (1 one candle, 2 three), pillows (1 or 2), the plant in a pot (1 yucca, 2 boxwood, 3 hydrangea, 4 peonies, 5 tulips, 6 daffodils, 7 daisies, 8 petunias, 9 cypress, 10 palm, 11 cherry), a climber (1 ivy, 2 clematis, 3 rose, 4 wisteria, 5 none). extra, 1 or 0: stretchers on a dining table, a shelf under a coffee table, a side table's drawer, a desk's second pedestal, a chair's arms, a bench's back, a drawer row under a cupboard's doors, two small top drawers on a chest, drawers in a sideboard's middle, a drawer over each kitchen door, a footboard, a picture's mount, and for a plant in a pot whether its leaves are walked through in the game. shine, 1 or 0: whether a lamp's bulb or flames carry a real light in the game as well as glowing (one to a lamp, one to each candle, eight at most). A bookcase reads only seed and the eight values after it: board, how thick its boards are (1 to 8); shelves, how many between bottom and top, or 0 for as many as fit at `spacing`, the clear height between shelves (3 to 200); bay, the widest an opening may be before an upright divides it (4 to 400, 0 for none); plinth (0 to 20); back, 1 or 0, a back panel; moulding, 1 or 0, a cornice and skirting; books, 0 to 100, how full its shelves are. The other kinds read none of those, but a trellis reads books as how much of it its climber covers. `chair,4,2,0,11,34,3,1,1,85,farmhouse` is the fourth farmhouse chair, and `dining,4,2,0,11,34,3,1,1,85,farmhouse` the table that goes with it. Furniture is exact (no discrepancy), a few dozen to a few hundred bricks, and builds at once; a plant in a pot is the exception, its plant being fitted as plants are: hundreds to a few thousand bricks and a few tenths of a second. A piece comes in its style's own colours (mode `pattern`: wood, a second wood or paint, metal, upholstery, a second cloth, light, linen, a top; a bookcase its wood, its back and six for its books; a plant in a pot the pot, its rim, soil, stems, two greens and two flower colours; a picture its frame, liner, mount and up to twenty-six of its subject's) unless `colour` is given. `thick`, `depth`, `fill`, `tube`, `rise`, `mirror`, `pulls`, `grain`, `mosaic` and `stones` do nothing to it, and it is joined to other forms by cutting alone.\n- depth: how deep a flat band is, a whole number.\n- fill: true for a solid sphere, pyramid, revolve or cube, or to fill the area a curve encloses; false for a shell, or a band along the curve.\n- tube: true builds a curve as a round tube (a circle then becomes a torus); false as a flat band.\n- closed: true joins a spline's last point to its first.\n- plane: the axis a circle faces along, 0 (x), 1 (y) or 2 (z, lying flat).\n- stretch: [x, y, z] factors; 2 makes the form twice as long that way.\n- cut: [low, high] keeps the part of a sphere between two heights measured from its centre (a dome is [0, \"inf\"]); `none` keeps it whole.\n- weights: one number for each point of a bezier; higher draws the curve closer to that point.\n- mirror: [x, y, z] of true or false; makes the form its own mirror image along that axis.\n- flip: [x, y, z] of true or false; mirrors the finished form along that axis.\n- turned: a quarter-turn pose within the brick grid, 0 to 23 (16 is upright).\n- pulls: points added to pull the form out of shape, as text `x,y,z > dx,dy,dz; ...`: where each takes hold, then how far it moves. pull_reach: how far from each the form goes with it.\n- on_grid: the number of the grid the form is on (0 is the world's). Forms sharing a number turn and move together.\n- grid_degrees: [about x, about y, about z], the grid's angle in degrees, turned about x first, then y, then z. Any angle is allowed: the bricks stay as smooth as on a level grid. Give a form its own on_grid number before turning it, or every form on that grid is drawn at the angle of the last one set.\n- grid_at: [x, y, z], where the grid's origin stands in the world.\n- stones: [size, gap, uneven, seed] lays a flat band (or a filled outline) as a path of separate stepping stones in place of solid brick: `size` is about how far apart the stones' middles are, `gap` the space between stones, `uneven` 0 to 1 how much they differ, and `seed` any whole number, each a different scattering. `none` for solid brick. The band's `thick` is the path's width. Colour it with mode `pattern`, which gives each stone one of the colours; with no `colour` it comes in stone colours.\n- mosaic: [style, size, bevel, border, seed] or [style, size, bevel, border, seed, mortar, stagger, upright, uneven_along, uneven_across] or the same with `0, depth` after it lays a flat form as a pattern of coloured tiles a microbrick across, square or cut diagonally into two triangles. `style` is one of `medallions` (ringed figures repeated over the floor), `rug` (a Persian carpet: nested borders, a lobed medallion with pendants, corner pieces, scrolling stems with flowers; it wants a rectangle 100 or more across to show its detail), both mirror-symmetric and set out from the middle of the floor; `planks` (a floor of boards); `bricks` (courses of bricks, every one a rectangle); or `cobblestone` (stones of any shape fitted together). `size` is how large the boards, bricks or cobbles are (2 is usual, 1 to 8); `border` how many microbricks of plain border; `seed` any whole number, each a different pattern. For bricks and cobblestone: `mortar` is 1 for a microbrick of mortar between pieces and 0 for none; the two `uneven` values, 0 to 100, are how unlike one another the pieces are along the courses and across them. For bricks alone: `bevel` is 1 to slope the top microbrick of every brick down to its edge (the form must be 2 or more deep) and 0 for flat, which it must be for every other style; `depth`, the twelfth value after a 0 in the eleventh place, is 1 to groove planks of size 3 or more (each row of boards one microbrick proud of the next) or to lay cobblestone's mortar one microbrick below its stones, in a form 2 or more deep, and 0 for flat; `stagger` is how far each course is moved along from the one before, in hundredths of a brick (50 is the usual bond, 0 stacks them, -1 moves each course by its own amount), and `upright` is 1 for courses running up the floor and 0 for across. Left out, the last five are 1, -1, 0, 0 and 0; give cobblestone about 60 and 60, since cobbles all alike are a grid of squares. `none` for no mosaic. A pattern is laid through a flat form, on the flat faces of a form that is not flat all over, and on the sides of a box; use it with `fill` true on a circle, closed curve or cube, and colour mode `pattern`: the first colour is the ground or the mortar and the rest are shared among the pattern's parts, up to eight. A form has `mosaic` or `stones`, not both.\n- blend: joins the form to the forms it stands in, on the same grid: `0` for a plain union with a sharp crease, up to `6` for a fillet reaching that many microbricks along each form, or `none` for a form that stands apart. Give it together with a `place` that puts the form partly inside another. Forms are otherwise never fitted as one: two forms that overlap without `blend` are sent to the game with bricks missing. Where joined forms meet, the bricks are fitted afresh as one smooth solid, and elsewhere each form keeps its own. A joined form must stand a whole number of microbricks from the form it joins along every axis, so one given a `place` half a microbrick off is moved by that half, and the workspace returned says where it stands. (Two joined forms of one `grain` above 1 are moved to stand whole bricks of that size apart, and are then joined in bricks of that size.) It does nothing to a form laid as a pattern or to a plant, which are joined by cutting alone.\n- carve: `true` takes a joined form away from the forms it is joined to, where `false` (the usual) adds it: a window through a wall, a hole through a sphere. It needs `blend` as well, which is then how far the rim of the hole is rounded, and a `place` that puts the form in what it is to cut. None of the form's own bricks are built, and it is listed with the bricks it would have.\n- import: which mesh an `imported` form is built from and how, as text `name,up,fitter,loose,colours,smooth`, of which only the name is needed. name: one of the names list_meshes gives, which are the files in the editor's imports folder. No other file can be named: a mesh gets there by the player opening it in the editor (typing its path in the panel, or dropping the file on the window). up: which of the file's axes points up, `y` (the usual for .glb and .obj files), `z` or `x`. fitter: `smoothed` (ramps and corner pieces lying in the mesh's faces, the usual) or `blocks` (cubes only). loose: pieces of the build that touch no other piece and are smaller than this many microbricks are left out, 0 to 200, 0 (the usual) for none. colours: how many colours the mesh's own are reduced to, 0 to 32, 12 if not given; 0 leaves them out, and the form is then coloured by `colour`. smooth: how many times over the mesh's surface is smoothed before bricks are fitted to it, 0 to 60, 0 (the usual) for not at all; it takes small bumps off a mesh made by a network and gains a few percent in bricks. For an imported form `radius` is half the length of the mesh's longest side (24 if not given), `points` is the middle of its box, `fill` true (the usual) fills its inside and false leaves a shell `thick` through, and `simplify` above 0 lets a stretched piece stand further from the mesh for each brick it saves. A mesh of many triangles at a large size takes seconds to fit, and `grain` 0 fits it at several sizes.\n- grain: brick size, 0 for automatic or 1, 2, 3, 4, 6, 8; budget: the most bricks automatic may use; simplify: 0 to 1.5, higher for fewer bricks on flat outlines; max_ext: the longest edge a brick may have.",
+      "description": "Add a form to the workspace. It becomes the form being edited (index 0) and is set down beside the forms already there unless `place` is given. The camera flies to face it. Returns the workspace afresh. All lengths are in microbricks (a fifth of a stud); a point or a size may end in a half.\n\nSettings (give `form` and whichever others are not to keep their usual values; a form given no `points` is set down where the editor would start one):\n- form: one of `arch round`, `arch pointed`, `arch triangular`, `arch elliptical`, `arch catenary`, `arch conic` (two feet and a control point between them, pulled towards it by its weight: weight 1 is a parabola, under 1 rounder, over 1 nearer a triangle), `circle`, `spline` (through its points), `spline pulled` (a Bézier curve, pulled towards its points), `sphere`, `revolve`, `pyramid`, `cube`, `tree` (a tree, a bush or a flower), `landscape` (a lawn, with water and ground that a brush shapes), `furniture` (a bookcase, cupboards, tables, seating, lamps, beds, pictures, a staircase), `maze`, `pillar` (a column of one of the classical orders and their kin, or a colonnade of them under one entablature: see `pillar`), `imported` (a mesh from a file the player has opened: see `import`), `bricks` (single game bricks, placed with place_brick and the other brick tools, or given whole in `bricks` as a save writes them; it joins no other form).\n- points: a list of [x, y, z]. An arch: its two feet; a conic arch: a foot, its control point and the other foot (given its feet alone, it is the parabola of its rise). A circle, sphere or pyramid: its centre. A cube: its middle. A tree: the foot of its trunk or stem. A landscape: its line or outline (see `grass`). Furniture: the middle of the box it fills. A maze: the middle of its floor. A spline: the points it is drawn through, or with `pulled` pulled towards, in order, kept as given (the editor adds dots along a long span when a drag ends; points sent here gain none). A revolve: its profile, from the top down, as points in the plane y = the first point's, x being the distance out from the upright axis through x = 0.\n- radius: of a circle or sphere; half the width of a pyramid's base; half the side of a cube; how far a tree reaches to each side (a pine's longest boughs, a palm's fronds, an oak's crown, a bush's half width; for a sunflower or tulip half the width of its head or cup).\n- rise: an arch's height above its feet, a pyramid's height or a plant's, or `natural` for the height the shape gives.\n- tree: which plant a `tree` form is, as text `@tree_names@`, of which only the kind is needed. @tree_values@ `oak,3` is the third oak; `beech,1,65,6,30,1` a bare beech; `peony,2,60,5,0` five peonies in bud. A hedge or a stand of reeds lies along a line: give two or more `points` and it follows the smooth curve through them (`closed` true makes a ring of it), and `radius` is how far it reaches to each side of the line, which changing leaves its length alone; with one point it is straight along x, `stretch` `[n, 1, 1]` times as long as `radius`, three times if not given. `tree` = `grass` is refused: a lawn is the `landscape` form (see `grass`). `protrude` true runs a hedge or reeds straight between its points with a sharp corner at each. `tube` true on a plant writes its greenery (leaves, needles, fronds, petals, berries) with collision off in the game and keeps its wood solid. For the new kinds: count is a birch's, willow's or Scots pine's main limbs (3 to 9), a date palm's fronds (8 to 60), a yucca's blades (8 to 80), the flowers in a clump of daisies or daffodils (1 to 20) or in a bed (2 to 40); a cherry's main limbs (3 to 9); a pine is dressed as a Christmas tree by its extras (1 for a star on top), baubles, tinsel, lights, shine and hang, so `pine,1,60,15,50,1,100,60,1,1,1,80` is a fully dressed one; in the game its baubles, tinsel and star are the metallic material and its lights the glowing one; extras is bare for a birch, willow, Scots pine or cherry (`closed` true on a cherry scatters fallen petals under it), dates for a date palm, the flower stalk for a yucca. For phase 8's kinds: a saguaro's count is its arms (0 to 8), fullness its spines, bend how far its arms droop; an organ pipe's count its stems (3 to 30), bend their splay; a barrel's count its ribs (8 to 40, held to as many as its girth can show), fullness its spine length (0 for none), bend its lean; a candelabra's count its branches (4 to 40), bend how far they run out; a prickly pear's count its pads (3 to 60), fullness their size, bend their sprawl; an agave's or aloe's count its leaves, fullness their width, bend how far the leaves curve back or open; extras is flowers (a saguaro's and prickly pear's with fruit, an agave's on a tall mast). The setting `trunk` (0 to 100, 0 if not given) stands a yucca or an aloe on a trunk that branches into rosettes: a Joshua tree or a quiver tree. A fungus's count is how many grow together (1 to 30): one alone, or a troop that spreads wider than its `radius` if it must, so no two caps touch. Each mushroom's stage is its own; the fly agaric's and porcini's bend is not read, and a chanterelle's is the waviness of its margin; fullness is the fly agaric's warts and the chanterelle's false gills. A single fungus's `radius` is half its cap's width and a group's how far it reaches; built large, any fungus is a giant mushroom with gills, warts and scales in proportion. A bracket fungus's count is its shelves (1 to 12), fullness their thickness and bend their waviness; with extras 1 it grows on a stump of its own, and without, against the high y side of its box, to be set against a tree or wall. A vine's count is its stems from the foot (1 to 12), fullness its leaves, bend how far its stems wander, extras small flowers, and the setting `vine` what it climbs: `wall` (a wall just behind its point, on the high y side) or `post` (a wooden post at its point). A daisy, daffodil, tulip, peony, petunia or bed under 20 cells tall, or a sunflower under 32, is built as small flowers a microbrick or two across, stems one microbrick thick, as the user builds them. A plant given no radius or rise is its usual size (a pine 140 tall, a palm 120, an oak 110, a beech 140, a boxwood 40, a hedge 36, a hydrangea 46, a peony 56, a sunflower 90, a tulip 64, petunias 20, reeds 84, a fungus 6 to 8 at about its real size beside a player 25 tall), is thousands to tens of thousands of bricks, and takes up to a second to build; it comes in its own colours (mode `pattern`, eight colours: trunk or stem, leaves, leaves in shade, new growth, limbs, then petals or the top of a pine's boughs, a second petal colour or throats or berries or brown heads or the extras, and the heart of a flower) unless `colour` is given. A plant has no thick, depth, fill, mirror or pulls.\n- grass: a `landscape` form's own settings, as text `@grass_names@`, of which any left out from the end keep their usual values. `rise` is the length of its blades (5). @grass_values@ Its ground is shaped by add_pull_point, each a touch of a brush: `at` is where and `pulled_by` is `[range, flatten, amount]`, flatten 0 to push the ground up by `amount` (down if negative) over a smooth hill `range` wide, or 16 to flatten it to the height `amount`; add 32 to either (32 or 48) for a touch with a sharp edge, which does all it does out to a narrow band at the edge of its range and falls away there, a table or a pit with sides steep enough to be cliffs; at most 480 touches, applied in order. Ground dug below the lawn's level takes the edge down with it: the bank goes on past the outline down to the deepest bed (with edge 0, the soil at the outline is a wall down to it), so the lawn's lowest brick is the edge's foot, and the landscape grows outward by that bank, (deepest + 2) / slope past its points. The grown ground is landscape like the rest: add_pull_point shapes it, and digging it grows the landscape further; no water stands on it. A landscape of plates is put on the world's stud grid, its place whole studs (10 units) across and plates (4) up. A landscape is the area inside its `points`, which are its edge (give three or more, `closed` true); given one point it is four round it, 216 by 144 (238 by 158 with `curvy` 30 or more, the edge then rounded inside them, so that it builds about 216 by 144). A `radius` given is a reach past them, and the outline is made the area it describes. It comes in grass's sixteen colours (mode `pattern`; the last two a reed's leaf and its foot) unless `colour` is given, and has no thick, depth, fill, tube or mirror.\n- pot: the pot of a `tree` of the kinds `potted`, `basket`, `windowbox` or `trellis`, as text `shape,plant,height,lattice,slats,climber,cover`, any left out from the end keeping their usual values. shape, 0 for the seed's: 1 terracotta, 2 glazed, 3 square planter, 4 tall planter (a potted plant's alone). plant, 0 for the seed's: 1 yucca, 2 boxwood, 3 hydrangea, 4 peonies, 5 tulips, 6 daffodils, 7 daisies, 8 petunias, 9 cypress, 10 palm, 11 cherry, or -1 for none, an empty pot, basket or box. The plant is grown as large as fits within its pot, its basket's bowl or its length of a window box's trough, and no part of it reaches more than 2 microbricks past that. height: the pot's height in tenths of the whole, 0 to 8, 0 for 3 tenths. A trellis reads the last four: lattice (0 the seed's, 1 square, 2 diamond, 3 arched), the microbricks between slats (0 to 8, 0 for a seventh of its width), climber (0 the seed's, 1 ivy, 2 clematis, 3 rose, 4 wisteria, 5 none) and how much of it the climber covers (0 to 100, 60 if not given). Such a plant stands on its point, the middle of its box's floor: `rise` is its height, `radius` half its depth, and `stretch` `[n, 1, 1]` makes it n times as wide as deep; given none, it is the size it starts at (a potted plant 46 tall in a box 26 square, a basket 44 and 28, a window box 26 tall, 52 wide and 14 deep, a trellis 56 tall, 36 wide and 10 deep). `tube` true writes its leaves and flowers to be walked through. It is laid out with its pot, the plant in it fitted as plants are: hundreds to a few thousand bricks and a few tenths of a second. It comes in a pot's colours (mode `pattern`: the pot, its rim or a trellis's lattice, soil, stems, two greens and two flower colours) unless `colour` is given. `furniture` = `potted` (and basket, windowbox, trellis) is refused with a message: they are plants now.\n- hedge: `true` builds an arch as clipped hedge in place of plain brick, `false` (the usual) as brick. The hedge is the `tree` kind `hedge` grown over the arch's own band, so the `tree` setting says how it is grown: `hedge,seed,fullness,count,bend,extras`, fullness its density, bend its looseness, extras 1 for berries; its count is unused. `thick` and `depth` are the band's as for a plain arch, each 6 at the least for a hedge (a thinner arch is built 6). The opening keeps the plain arch's shape to within one microbrick a side. It comes in a hedge's eight colours with the mode `pattern`, is some thousands of bricks, and one too large for single microbricks is built at a larger brick size. Other forms take no notice of it; a maze's hedges are its own `maze` setting.\n- bloom: which flower a `tree` of the kind `flower` is and how it lies, as text `flower,tilt,turn,stem,fallen`, of which only the flower is needed. Flowers: `rose` (a high-centred double rose), `waterlily`, `gerbera` (a large daisy). tilt, 0 to 90: how far the bloom is tipped over from facing straight up, in degrees; 90 lies on its side. turn, 0 to 359: which way round it is tipped, in degrees about the upright, 0 towards +x. stem, 1 or 0: a short length of stem behind it. fallen, 1 or 0: a few loose petals on the floor beside it. The bloom is grown along the slant and set down on whatever part of it is lowest, so it is never below the floor of its point. For this kind the `tree` setting's fullness is how many petals, its bend how open the bloom is (0 a closed bud, 100 full blown), its extras the sepals under it, and its count is unused; `radius` is half the full-blown bloom's width (24 if not given) and `rise` how deep the bloom is (28). `\"tree\": \"flower\"` alone is a red rose 60% open facing up; with `\"bloom\": \"rose,60,45,1,1\"` it lies tipped over on its stem with petals beside it; `\"tree\": \"flower,1,60,1,0\"` is a bud. Its colour numbers are stem, sepals, a petal's throat, a petal's lip, the swelling under the bloom, two tones of petal, and the stamens or disc.\n- maze: which maze a `maze` form is, as text `@maze_names@`, of which only the kind is needed and any left out from the end keep their usual values. @maze_values@ The form's `radius` is from the middle to the middle of the outside wall, so a corridor with one wall is `radius` divided by `rings` (by `rings` less a half for a grid) and must leave 3 or more between walls; `thick` is the walls' thickness, a whole number (6 at least for hedge); `rise` their height (12 at least for hedge). Left out, they are 144, 5 (10 for hedge) and 30. `mosaic` wraps a pattern along every wall and not through the maze from above: `bricks` in level courses that bend round the rings, `cobblestone`, `planks` or `medallions`; a `rug` and `stones` are not laid on a maze, and bevel and border do nothing to one. A pattern colours the walls and never moves them. Every maze has one way in and one way to the room, with no loops, and every cell can be reached. It comes in its own colours (mode `pattern`) unless `colour` is given: with plain walls three, the floor, the walls and the way through; with a pattern eight, the first being the floor and the mortar and the last the way through; with hedge sixteen, the same eight with the stems first, then eight for the footpath's stones. `theta,8,4,0,3` is the third maze of 8 rings; `grid,5,4,0,1,90,1,1,0` a grid with a floor and its way through marked, entered from +y. A maze is refused, with what to change, if its corridors are too narrow, its walls over 40,000 microbricks long in all, or its hedge too much to build; plain it is hundreds to a few thousand bricks, patterned or hedge tens of thousands. A maze has no depth, fill, tube, mirror or pulls.\n- thick: the thickness of a band, a tube or a hollow form's wall.\n- A cube is a box of whole bricks, for a floor, a wall, a slab or a room: `radius` is half its side and `stretch` scales that along x, y and z, so a floor 40 by 30 and 2 deep is radius 20 with stretch [1, 0.75, 0.05]. Each length is rounded to a whole microbrick, 1 at least. `fill` true is solid; false is hollow with walls `thick` on every side, or a frame where the box is too short to have a hollow inside. `mosaic` and `stones` are laid through its shortest length, so they show on its largest face. `depth`, `tube` and `plane` do nothing to it.\n- furniture: which piece a `furniture` form is, as text `@furniture_names@`, of which only the kind is needed. Every piece fills the box a cube of the same `radius` and `stretch` would fill and is laid out afresh at any size; its one point is the middle of that box, its front is on the low y side (use `turned` to face it another way), and a chandelier hangs from the top of its box while a sconce and a picture are against its high y side. Given no radius or stretch a piece is its usual size (a dining table 44 by 24 by 19, a chair 11 by 11 by 23, a cupboard 30 by 14 by 50, a sofa 50 by 21 by 21, a bookcase 36 by 10 by 60), and given no points it stands on the floor. @furniture_values@ A bookcase reads only seed and the eight values after it, and the other kinds read none of those. `chair,4` is a chair, and `dining,4` the table that goes with it. Furniture is exact (no discrepancy), a few dozen to a few hundred bricks, and builds at once. A piece comes in the colours its seed picks (mode `pattern`: wood, a second wood or paint, metal, upholstery, a second cloth, light, linen, a top; a bookcase its wood, its back and six for its books; a picture its frame, liner, mount and up to twenty-six of its subject's) unless `colour` is given. `thick`, `depth`, `fill`, `tube`, `rise`, `mirror`, `pulls`, `mosaic` and `stones` do nothing to it, and it is joined to other forms by cutting alone.\n- depth: how deep a flat band is, a whole number.\n- fill: true for a solid sphere, pyramid, revolve or cube, or to fill the area a curve encloses; false for a shell, or a band along the curve.\n- tube: true builds a curve as a round tube (a circle then becomes a torus); false as a flat band.\n- closed: true joins a spline's last point to its first.\n- plane: the axis a circle faces along, 0 (x), 1 (y) or 2 (z, lying flat).\n- stretch: [x, y, z] factors; 2 makes the form twice as long that way.\n- cut: [low, high] keeps the part of a sphere between two heights measured from its centre (a dome is [0, \"inf\"]); `none` keeps it whole.\n- weights: one number for each point of a `spline pulled`, and for a conic arch three, the second its weight; higher draws the curve closer to that point.\n- mirror: [x, y, z] of true or false; makes the form its own mirror image along that axis.\n- flip: [x, y, z] of true or false; mirrors the finished form along that axis.\n- turned: a quarter-turn pose within the brick grid, 0 to 23 (16 is upright).\n- pulls: a landscape only, the touches of its brush on the ground, as text `x,y,z > range,flatten,amount; ...`: where each touches, then what it does (see add_pull_point). Any other form given pulls is refused: the points that once pulled other forms out of shape were removed. pull_reach: the range of a touch whose own range is 0.\n- on_grid: the number of the grid the form is on (0 is the world's). Forms sharing a number turn and move together.\n- grid_degrees: [about x, about y, about z], the grid's angle in degrees, turned about x first, then y, then z. Any angle is allowed: the bricks stay as smooth as on a level grid. Give a form its own on_grid number before turning it, or every form on that grid is drawn at the angle of the last one set.\n- grid_at: [x, y, z], where the grid's origin stands in the world.\n- stones: [size, gap, uneven, seed] lays a flat band (or a filled outline) as a path of separate stepping stones in place of solid brick: `size` is about how far apart the stones' middles are, `gap` the space between stones, `uneven` 0 to 1 how much they differ, and `seed` any whole number, each a different scattering. `none` for solid brick. The band's `thick` is the path's width. Colour it with mode `pattern`, which gives each stone one of the colours; with no `colour` it comes in stone colours.\n- mosaic: [@mosaic_names@], of which the first five are needed and any left out from the end keep their usual values, lays a flat form as a pattern of coloured tiles a microbrick across, square or cut diagonally into two triangles. @mosaic_values@ `none` for no mosaic. A pattern is laid through a flat form, on the flat faces of a form that is not flat all over, and on the sides of a box; use it with `fill` true on a circle, closed curve or cube, and colour mode `pattern`: the first colour is the ground or the mortar and the rest are shared among the pattern's parts, up to eight. A form has `mosaic` or `stones`, not both.\n- pillar: which pillar a `pillar` form is, as text `@pillar_names@`, of which only the order is needed and any left out from the end keep their usual values. @pillar_values@ Its point is the middle of its foot; radius is half the lower diameter; rise the column's height from the foot of its base to the top of its capital, left out for the order's own (6 to 10 diameters). A pillar too thin for its order is set to the simpler one it is built as (Ionic and Corinthian need 12 across, a cushion 8, and everything under 6 is a pier), and the workspace says why in `order_set_because`; an arch's column is set the same way, to none under 6.\n- legs: an arch's pillars to the ground, as text `ground,impost,plinth,column`, or `none` (the usual). A pier under each foot reaches down to the floor the editor draws (under the other forms, or 0), whatever ground is given: the editor sets it. impost 1: a small ledge where the arch springs. plinth: how tall a block under each pier is, 0 for none. column: `none` for a plain pier, part of the arch's own outline, which its pattern and glass run down; or an order of `pillar`, a column, which needs the arch 6 thick and deep; a deep arch stands on a row of them through its depth, one at each corner and more evenly between as the depth grows. An arch whose feet are at different heights, or on a grid tilted off level, has none; one built as a round tube stands on its tube carried straight down, with no impost, plinth or column (any given are set to none, and `order_set_because` says why). With `fill`, an arch on legs fills down to the floor, and glazed it is the arched window: its band the frame, a sill along the bottom, bars across the opening, and its head barred as a cathedral window's (a head two fifths as tall as the window is wide, or taller) or a round window's (a flatter one). A glazed arch on plain piers has glazed walls; on columns, the columns and plinths are frame. The arched window stands on columns too, glazed down between them; a filled arch without glass, and a hedge, take no column: one given is set to `none`, and `order_set_because` says why.\n- glass: [@glass_names@] glazes a sphere (whole, a dome or a segment), an arch, a cube, a circle or a spline lying flat in one plane (either mode): panes of the game's glass held in a frame, in place of plain brick; `none` (the usual) for none. A sphere becomes a geodesic dome whose windows have `corners` corners at most. A dome too small for windows of so many corners has fewer, stepping down 8, 6, 5, 3 wherever its smallest window would be under 6 across between its bars (with posts of 2: 8 from a radius of about 21.3, 6 from 14.5, 5 from 7.2, and 3 below), and the workspace tells the number used as `glass_corners_used`. A dome or a segment has a rail round its rim, and always a frame. An arch becomes a greenhouse: ribs that follow its curve, one at each end and more between, and purlins along its depth, one at each foot and more between; an arch too shallow for a pane between two ribs has none, and a filled or round-tube arch is built plain. A cube becomes a hollow glass box whatever `fill` says: each of its six faces is a window grid of its own, a wall `thick` deep (3 at the least) with a frame round its edge, bars across it and the panes set into the middle of its depth, and the inside is empty. A box too thin to hold two such walls with a gap between them, some side no longer than twice its wall, is one window through its shortest length. A circle (filled, or a ring; not a round tube) becomes a round window: a rim, a boss at the middle, rings between, and spokes from the boss outwards, a cross of four at the least and doubled outwards as the rings widen; its frame is the circle's `depth` through, and a glazed circle is built at least 3 deep, whatever `depth` says, so that its pane is set into the frame on both faces. A box glazed as one window is likewise built at least 3 through, growing a cell on each face. How see-through the panes are is the alpha of the glass colour, the second (see `colour`). The frame is the form's whole wall, `thick` through (a sphere's wall is a shell `thick` through even with `fill` true), and the pane a sheet at its middle, 2 microbricks thick on a sphere or an arch and 1 or 2 on a box or a circle, so give `thick` 4 on a sphere or an arch for a frame that stands proud of the glass on both faces; a box's walls are built at least 3 whatever `thick` says. A spline's band becomes a greenhouse along it as an arch's does, and its filled outline a window of that outline, a rim with posts and rails across; a spline whose points do not lie in one plane along the grid, or a round tube, cannot be glazed, and its glass is taken off, `glass_set_because` saying why. The settings by name: @glass_values@ Stained, a flat face at least 24 microbricks across in its shorter direction (a filled circle, a filled arch, a spline's filled outline, each face of a glass box) shows a picture, and anything else coloured pieces: a round window's rings and spokes, a box's square quarries, a grid of quarries in an arched window or an outline, pieces three times as long round a greenhouse's curve as along its depth, and on a sphere or a dome the plain geodesic panes, each one colour (there `width`, `height`, `post`, `rail` and `corners` still lay the frame, and `piece`, `lead` and `border` are not read). A picture asked for where none can be drawn is set to `geometric`, and the workspace says why as `glass_set_because`; a ring (a circle not filled) takes no glass, so its `fill` is set to true, said the same way; a band made stained with no `subject` given starts `geometric`, `striped`, `along`, as the panel starts one; `glass_subject_used` tells the subject drawn. Glass is laid at single microbricks, whatever its size: a dome of radius 30 is about 2,600 bricks and one of radius 60 about 10,700, built in under a tenth of a second. It comes in glass's colours (mode `pattern`: the frame, then the glass at an alpha of hex 33, eight tenths clear) unless `colour` is given; stained glass in its own (the lead, then a blue, a red, a green, a gold, a pale glass, a violet, a deep blue and a leaf green, each at an alpha of hex 66, six tenths clear), which a change of `kind` brings as a change of texture does. Glass takes the place of `mosaic`, `stones` and `hedge`, and other forms take no notice of it.\n- canvas: [@canvas_names@] lays a picture on a form's flat faces in bricks, a cell a microbrick, each cell the mean colour of the picture it covers: a cube's sides (one face through its shortest length, or each of a hollow box's six), a filled arch, a circle, or a filled spline lying flat; never a sphere. `none` (the usual) for none. It is laid in a frame a microbrick wide, through a depth held to 3, and takes the place of `glass`, `mosaic`, `stones` and `hedge`. The settings by name: @canvas_values@ A ring (a circle not filled) has its `fill` set to true; an unfilled arch or spline, a round tube or a hedge has its canvas set to `none`, the picture kept with the form; `canvas_set_because` says which and what to set. The picture comes from generate_canvas_picture or open_canvas_image and is saved with the form; with none yet the face is one off-white colour. It comes in a frame's colour and the face's (mode `pattern`), each brick of the picture in its own colour from it; `transparency` sets how see-through those bricks are drawn and written (0 plain bricks, 1 to 10 the game's glass) and builds nothing again.\n- blend: joins the form to the forms it stands in, on the same grid: `0` for a plain union with a sharp crease, up to `6` for a fillet reaching that many microbricks along each form, or `none` for a form that stands apart. Give it together with a `place` that puts the form partly inside another. Forms are otherwise never fitted as one: two forms that overlap without `blend` are sent to the game with bricks missing. Where joined forms meet, the bricks are fitted afresh as one smooth solid, and elsewhere each form keeps its own. A joined form must stand a whole number of microbricks from the form it joins along every axis, so one given a `place` half a microbrick off is moved by that half, and the workspace returned says where it stands. (Two joined forms built at one brick size above 1 are moved to stand whole bricks of that size apart, and are then joined in bricks of that size.) It does nothing to a form laid as a pattern or to a plant, which are joined by cutting alone.\n- carve: `true` takes a joined form away from the forms it is joined to, where `false` (the usual) adds it: a window through a wall, a hole through a sphere. It needs `blend` as well, which is then how far the rim of the hole is rounded, and a `place` that puts the form in what it is to cut. None of the form's own bricks are built, and it is listed with the bricks it would have.\n- import: which mesh an `imported` form is built from and how, as text `name,up,fitter,loose,colours,smooth`, of which only the name is needed. name: one of the names list_meshes gives, which are the files in the editor's imports folder. No other file can be named: a mesh gets there by the player opening it in the editor (dropping the file on the window, or pasting it with Ctrl+V). up: which of the file's axes points up, `y` (the usual for .glb and .obj files), `z` or `x`. fitter: `smoothed` (ramps and corner pieces lying in the mesh's faces, the usual), `blocks` (cubes only) or `regions` (as smoothed, with each flat face that has noise on it found whole and laid as one whole-number plane, moved up to half a microbrick onto the grid; for a model with large flat faces drawn rough). loose: pieces of the build that touch no other piece and are smaller than this many microbricks are left out, 0 to 200, 0 (the usual) for none. colours: how many colours the mesh's own are reduced to, 0 to 32, 12 if not given; 0 leaves them out, and the form is then coloured by `colour`. smooth: how many times over the mesh's surface is smoothed before bricks are fitted to it, 0 to 60, 0 (the usual) for not at all; it takes small bumps off a mesh made by a network and gains a few percent in bricks. For an imported form `radius` is half the length of the mesh's longest side (24 if not given), `points` is the middle of its box, `fill` true (the usual) fills its inside and false leaves a shell `thick` through. A mesh of many triangles at a large size takes seconds to fit.\n\nEvery form is fitted as closely as its bricks can follow it, at single microbricks, and never more coarsely to save bricks. Alike neighbouring cells are joined into bricks as long as the game allows, 4,000 microbricks, which changes no shape. One that would span more cells than `most_cells_in_one_form` there (or be more hedge than may be built) is built in the finest larger brick size that is not, up to 8, and `get_workspace` says so in `size_set_because`.\n- rotunda: how a sphere stretched past round is drawn out, and a round greenhouse's roof, as text `@rotunda_names@`, of which any left out from the end keep their usual values. @rotunda_values@ A dome vaulted and raised taller than it is wide has upright walls under it (a rotunda), and one vaulted and stretched longer one way is a vault with domed ends; with glass these are greenhouses. A filled circle with glass lying flat (plane 2) and deeper than 3 (1.5 times the depth a circle starts at) is a round greenhouse, upright glass walls round it its depth tall, under its roof; at 3 or less it is a round window.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -54,9 +55,9 @@
                 "maxItems": 32,
                 "items": {
                   "type": "string",
-                  "pattern": "^#[0-9a-fA-F]{6}$"
+                  "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
                 },
-                "description": "One to four colours as #rrggbb, or up to 32 for a pattern, a tree or furniture. A pattern has eight numbered parts at most and shares them among the colours given, so more than eight are of use only to a form with more parts."
+                "description": "One to four colours as #rrggbb, or up to 32 for a pattern, a tree or furniture. A pattern has eight numbered parts at most and shares them among the colours given, so more than eight are of use only to a form with more parts. #rrggbbaa gives a colour an alpha, ff opaque and 00 clear: a brick of a colour under ff is written to the game as its Glass material, at an intensity of 0 (opaque) to 10 (clear) from the alpha in eleven steps, and a blend fades the alpha too. The workspace gives an opaque colour as #rrggbb and any other as #rrggbbaa."
               },
               "runs_along": {
                 "type": "string",
@@ -91,10 +92,11 @@
     {
       "name": "update_form",
       "title": "Change a form",
-      "description": "Change one form: any of its settings (the names and values add_form describes), its colour, or where it stands. Only what is given changes. Nothing changes if any part of the request cannot be built, and the reason is returned. Returns the workspace afresh, with the form's new brick count and discrepancy, so the effect of a change can be checked and corrected. The player can take the change back with Ctrl+Z.",
+      "description": "Change one form: any of its settings (the names and values add_form describes), its colour, or where it stands. Only what is given changes, but for the colours a change of form or texture brings when no `colour` is given, as in the editor's panel: a form made a plant, furniture, a maze or a mesh (or a maze given other walls, or another mesh) comes in its own colours, one given glass, a hedge, stones or a mosaic in that texture's, and one that stops being any of these, still in their colours, in the plain colour. Nothing changes if any part of the request cannot be built, and the reason is returned. Returns the workspace afresh, with the form's new brick count and discrepancy, so the effect of a change can be checked and corrected. The player can take the change back with Ctrl+Z.",
       "inputSchema": {
         "type": "object",
         "properties": {
+          "wait": { "type": "boolean", "description": "true (the usual): the change is built before the answer, and refused if it cannot be. false: the answer comes at once and the form is built behind the window with its progress bar, for a change that will take seconds (a large tree, a large mesh). get_jobs then tells how far it has got and cancel_job stops it. Only the form being edited (index 0) is built behind the window: any other is built before the answer. Until it is done, the workspace has the bricks the form had before, and a change that cannot be built says why only in the form's problem." },
           "index": {
             "type": "integer",
             "minimum": 0,
@@ -124,7 +126,7 @@
                 "maxItems": 32,
                 "items": {
                   "type": "string",
-                  "pattern": "^#[0-9a-fA-F]{6}$"
+                  "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
                 }
               },
               "runs_along": {
@@ -155,37 +157,6 @@
         },
         "required": [
           "index"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "run_program",
-      "title": "Play, pause, step or restart a rule program",
-      "description": "Set the run of the rule program being edited (index 0, a form whose `form` is `program`) going or stop it, as the panel's Play, Pause, Step, Restart and To the end do. The turns are taken by the editor's frames after this call answers, a few each frame, and the window shows the grid as it grows; the answer says where the run stands now, and get_workspace says where it has got to since (`program_run`: the turn, whether there are more turns to take, whether it is playing, and which node of the program is next). To record a building growing: start_gif, then `restart`, ask get_workspace until `more_turns_to_take` is false, then stop_gif. Paused, the form's bricks are those of the turn it stands at, and that turn is in its `program` setting, so it can be copied or saved as it is.\n\naction: `play` goes on from where the run stands, or from the first turn if it has ended. `pause` stops it there. `step` takes one turn. `restart` begins again from an empty grid with the same seed, and plays. `finish` takes the run to its end without showing the turns between.\nturns_a_second, 1 to 20000: how fast it plays (it starts at 120). A program takes from about a hundred turns to a few thousand.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "action": {
-            "type": "string",
-            "enum": [
-              "play",
-              "pause",
-              "step",
-              "restart",
-              "finish"
-            ],
-            "description": "What to do with the run."
-          },
-          "turns_a_second": {
-            "type": "number",
-            "minimum": 1,
-            "maximum": 20000,
-            "description": "How many turns are taken each second while it plays."
-          }
-        },
-        "required": [
-          "action"
         ],
         "additionalProperties": false
       }
@@ -231,7 +202,8 @@
     {
       "name": "take_screenshot",
       "title": "Take a screenshot",
-      "description": "A picture of the editor's window as the player sees it now: the 3D view of the bricks and, unless `panel` is false, the settings panel down its left side. Use it to look at what has been built, since a form's brick count and discrepancy do not say how it looks. Returned as a PNG image.",
+      "annotations": { "readOnlyHint": true },
+      "description": "A picture of the editor's window as the player sees it now: the 3D view of the bricks and, unless `panel` is false, the settings panel down its left side. Use it to look at what has been built, since a form's brick count and discrepancy do not say how it looks. Returned as a PNG image. While forms are still being built behind the window (a landscape's plants), the picture waits for them, for up to 20 seconds; past that it is taken without them, and a line of text beside it says how many are missing.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -252,7 +224,7 @@
     {
       "name": "start_gif",
       "title": "Start recording a GIF",
-      "description": "Start recording the editor's window as an animated GIF, to show a change being made or a flight of the camera. The file is written to the editor's pictures folder (Pictures/brickloft in the player's home folder) under a name with the date and time, and the answer says where. Pictures are taken at a fixed rate by the clock; while nothing in the window changes none is written, and the last one is held. Recording goes on until stop_gif, or stops by itself at 60 seconds or 64 MB. One recording at a time.",
+      "description": "Start recording the editor's window as an animated GIF, to show a change being made or a flight of the camera. The file is written to the editor's pictures folder (Pictures/brickloft in the player's home folder) under a name with the date and time, and the answer says where. Pictures are taken at a fixed rate by the clock; while nothing in the window changes none is written, and the last one is held. Recording goes on until stop_gif, or stops by itself at the panel's Longest recording (1 minute unless the player changed it) or 64 MB a minute of it; the answer says which. One recording at a time.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -295,6 +267,7 @@
     {
       "name": "measure_between",
       "title": "Measure between two forms",
+      "annotations": { "readOnlyHint": true },
       "description": "How two forms stand relative to each other: the vector and the distance from the first one's centre to the second's, in the world, and the gap between the boxes their bricks fill along each axis (a negative gap is an overlap of that much). The gap is given in the world, and also within their grid if they share one, which is the one to use for setting forms a whole number of microbricks apart.",
       "inputSchema": {
         "type": "object",
@@ -320,6 +293,7 @@
     {
       "name": "get_camera",
       "title": "Read the camera",
+      "annotations": { "readOnlyHint": true },
       "description": "Where the editor's camera is in the world, in microbricks (z is up), and which way it looks: as a direction of length one, and as a heading (degrees round the upright from +x towards +y) and a tilt (degrees up from level). Also how many legs of a flight it still has to fly.",
       "inputSchema": {
         "type": "object",
@@ -383,7 +357,7 @@
     {
       "name": "set_view",
       "title": "Choose what is drawn",
-      "description": "Switch on or off what is drawn over the bricks: the rulers along each axis, the rings that turn a grid, the arrows that move it, and the dots of the form being edited. Also how far the floor is lowered below the forms, to look at one from underneath. Only what is given changes; nothing that is built is changed. Returns the settings as they now are. Switch all four off for a picture of the bricks alone, and back on afterwards: the player needs the dots to edit.",
+      "description": "Switch on or off what is drawn over the bricks: the rulers along each axis, the rings that turn a grid, the arrows that move it, and the dots of the form being edited. Also how far the floor is lowered below the forms, to look at one from underneath, and what the brick bar's search box holds. Only what is given changes; nothing that is built is changed. Returns the settings as they now are. Switch all four off for a picture of the bricks alone, and back on afterwards: the player needs the dots to edit.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -404,6 +378,11 @@
             "minimum": 0,
             "maximum": 40,
             "description": "How far the floor is lowered below the forms, in microbricks."
+          },
+          "brick_search": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The words in the search box of the bar of bricks to place: the bar shows only the bricks whose name holds every one, as when the player types them. Empty shows every brick."
           }
         },
         "additionalProperties": false
@@ -412,7 +391,7 @@
     {
       "name": "move_point",
       "title": "Move one of a form's points",
-      "description": "Move one of the points a form is drawn through, leaving the others where they are: an arch's foot, a centre, or one point of a spline, a Bezier curve or a revolve's profile. This is the editor's yellow dot. get_workspace lists each form's `points`, numbered from 0, measured from where the form stands. Returns the workspace afresh.",
+      "description": "Move one of the points a form is drawn through, leaving the others where they are: an arch's foot or a conic arch's control, a centre, or one point of a spline or a revolve's profile. This is the editor's yellow dot. get_workspace lists each form's `points`, numbered from 0, measured from where the form stands. Returns the workspace afresh.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -446,8 +425,8 @@
     },
     {
       "name": "add_pull_point",
-      "title": "Add a point that pulls a form out of shape",
-      "description": "Add a point to a form and pull the form out of shape there, as Alt + click and a drag do in the editor (the orange dot). The form moves by `pulled_by` at the place nearest `at`, and by less the further away, out to `reach`. Works on every form; a form takes up to 12. A pull within a flat curve's plane keeps it smooth; a pull out of the plane is built of sloped pieces and is rougher. Returns the workspace afresh.",
+      "title": "Touch a lawn's ground with its brush",
+      "description": "A landscape only: shape a lawn's ground with one touch of its brush, as Alt + click and a drag do in the editor (the orange dot). `at` is where it touches and `pulled_by` what it does, `[range, flatten, amount]` as add_form describes for grass: a smooth hill `range` wide pushed up by `amount` (down if negative), or with flatten 16 the ground brought to the height `amount`, and 32 more for a sharp edge. A lawn takes up to 480 touches. Any other form is refused: points that pulled other forms out of shape were removed, because they gave bad results there. Returns the workspace afresh.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -463,7 +442,7 @@
             "items": {
               "type": "number"
             },
-            "description": "A place on the form, [x, y, z] in microbricks measured as the form's points are."
+            "description": "Where the brush touches the lawn, [x, y, z] in microbricks measured as the form's points are."
           },
           "pulled_by": {
             "type": "array",
@@ -472,12 +451,12 @@
             "items": {
               "type": "number"
             },
-            "description": "How far the form moves there, [dx, dy, dz] in microbricks."
+            "description": "What the touch does: [range, flatten, amount], range and amount in microbricks, flatten 0 to push, 16 to flatten, plus 32 for a sharp edge."
           },
           "reach": {
             "type": "number",
             "minimum": 1,
-            "description": "How far from the point the form goes with it, in microbricks. This is one setting for all of a form's added points; left out, it stays as it is."
+            "description": "The range given to a touch whose own range is 0, in microbricks. One setting for the whole lawn; left out, it stays as it is."
           }
         },
         "required": [
@@ -490,8 +469,8 @@
     },
     {
       "name": "move_pull_point",
-      "title": "Pull an added point further or less",
-      "description": "Change how far one of a form's added points pulls it. get_workspace lists each form's `added_points`, numbered from 0. Returns the workspace afresh.",
+      "title": "Change one touch of a lawn's brush",
+      "description": "A landscape only: change what one touch of a lawn's brush does, or move it. get_workspace lists each form's `added_points`, numbered from 0; only grass has any. `to` moves it over the ground as dragging its dot does: a river's control point (flatten 4194304, or 4194305 for a river's first) bends the river through it; a point of a pond's shore (8388608, the 16 after a pond's touch of 2097152 and more) goes out or in along its own way from the pond's middle; a pond's touch moves the pond and its shore. A river that ran into a pond still does: moved out of it, the pond's shore comes out to meet it; the pond moved or its shore brought in, the river's end comes with it. Returns the workspace afresh.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -503,7 +482,7 @@
           "added_point": {
             "type": "integer",
             "minimum": 0,
-            "description": "Which added point, counted from 0."
+            "description": "Which touch, its number among the lawn's added points, counted from 0."
           },
           "pulled_by": {
             "type": "array",
@@ -512,21 +491,29 @@
             "items": {
               "type": "number"
             },
-            "description": "How far the form now moves there, [dx, dy, dz] in microbricks from where it was before any pull."
+            "description": "What the touch now does, [range, flatten, amount], as add_pull_point takes it."
+          },
+          "to": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            },
+            "description": "Where the touch now is, [x, y, z] in microbricks measured as the form's points are; z is not read. Give this, pulled_by, or both."
           }
         },
         "required": [
           "index",
-          "added_point",
-          "pulled_by"
+          "added_point"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "remove_pull_point",
-      "title": "Take an added point off",
-      "description": "Take one added point off a form, which goes back to its own shape there. The added points after it each move up one number. Returns the workspace afresh.",
+      "title": "Take a touch off a lawn",
+      "description": "A landscape only: take one touch of the brush off a lawn, whose ground is then as the other touches leave it. The touches after it each move up one number. Returns the workspace afresh.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -538,12 +525,56 @@
           "added_point": {
             "type": "integer",
             "minimum": 0,
-            "description": "Which added point, counted from 0."
+            "description": "Which touch, its number among the lawn's added points, counted from 0."
           }
         },
         "required": [
           "index",
           "added_point"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "level_arch_feet",
+      "title": "Level an arch's feet",
+      "description": "Sets an arch's two feet (its first and last points) at one height, the mean of their two heights on the half-microbrick grid, each where it is across, so the span is unchanged; a Conic's middle point stays. As the panel's Level feet button. Refused where the feet are level already. One step to undo. The form becomes the one being edited (index 0). Returns the workspace afresh.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The form's place in the list get_workspace gives."
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_pillar_height",
+      "title": "Set how high an arch stands on its pillars",
+      "description": "Raises or lowers an arch with legs (its `legs` setting not none) so that its feet, where its band springs, stand `height` microbricks above the floor its pillars reach; the pillars fill the space between. The whole arch moves, its place changed and its points left as they are, as a drag of it in the editor does. Feet at different heights keep their difference, the lower one set at `height`. As the panel's Pillar height. get_workspace gives the height now as `pillar_height` of the form being edited. One step to undo. The form becomes the one being edited (index 0). Returns the workspace afresh.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The form's place in the list get_workspace gives."
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "description": "How high the arch's feet stand above the floor, in microbricks, to the nearest half."
+          }
+        },
+        "required": [
+          "index",
+          "height"
         ],
         "additionalProperties": false
       }
@@ -568,18 +599,9 @@
       }
     },
     {
-      "name": "list_programs",
-      "title": "List the rule programs that can be run",
-      "description": "The rule programs a `program` form may name (see add_form): the seven that come with the editor, each with what it makes and the grid it is usually run on, and those the player has brought in through the panel, whose names begin `imported:`. A program is brought in by the person at the editor, from a file they choose; no tool takes a path, and a program anywhere else on the computer cannot be listed, read or run through these tools.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "list_meshes",
       "title": "List the mesh files that can be built",
+      "annotations": { "readOnlyHint": true },
       "description": "The mesh files in the editor's imports folder: each one's name, which is what an `imported` form's `import` setting takes (see add_form), and its size in bytes. A file gets there when the player opens it in the editor, which copies it in under a name made from its content, so the names are sixteen hexadecimal digits and `.glb`, `.obj` or `.ply`. Files anywhere else on the computer cannot be listed, opened or named through these tools.",
       "inputSchema": {
         "type": "object",
@@ -590,17 +612,375 @@
     {
       "name": "randomize_lawn",
       "title": "Make a lawn a landscape",
-      "description": "Make a patch of grass a landscape, composed from a seed. Its ground is sculpted afresh, in place of any touches it has: a table of raised ground with a sharp edge, a pond on it and a waterfall over its cliff to a pond below; a river from that pond to the low edge; a broad tilt that gives the patch a high side and a low side; a ridge of two or three hills; one mound for every 6,000 microbricks squared of the patch (1 to 7); and ponds, one for every 9,000 and one more, 2 to 6, the others by turns a pond on a hill of its own with a stream down from it and a pond in the low ground. Raised ponds are turned on, cliffs set to 2 if they were lower, and water set to stand 3 below the lawn if it had none. Trees, bushes and flowers are then set where each belongs, as forms of their own on the lawn's grid and joined into it: willows by water, pines and birches on high ground, oaks, beeches, birches and cherries on the rest, bushes and flowers at the edges of the clearings, none in water, on a cliff or on steep ground; 40 plants at the most, each with a seed and a size of its own and colours that go with the lawn's set (bare trees and no flowers in Winter). The plants the last randomize_lawn made are taken away first, unless they have been changed since. The lawn becomes the form being edited. The same seed on the same lawn always gives the same landscape. Returns the workspace afresh, with `landscape`: the seed, how many touches and ponds, `waterfall_height` in microbricks (null if the patch is too small for one: under about 28 across), and each plant's kind, place, height and spread.",
+      "description": "Make a lawn (form `landscape`) a landscape, composed from a seed. Its waterfall faces the way given as `facing`, or else the way the lawn's last landscape faced, or else the way the editor's camera looks, so that it is seen. Its ground is sculpted afresh, in place of any touches it has: first a terrain from the seed, as its first touch (hills, ridges and valleys of noise as broad as the landscape, with gently sloping lowlands, as high as the lawn's Terrain height says: about 26 microbricks at 100% on a lawn 216 by 144, 103 at 1000 by 800, gentler for its size on a smaller lawn); then a table of raised ground with a sharp edge, a pond on it and a waterfall over its cliff to a pond below, where the terrain is lowest; a river from that pond along the valleys to the edge and over it; and ponds, one for every 9,000 microbricks squared and one more, 2 to 6, the others by turns a pond on a shelf high in the hills with a stream down from it and a pond in the lowlands, the terrain brought down round each. Raised ponds are turned on, cliffs set to 2 if they were lower, and water set to stand 3 below the lawn if it had none. Trees, bushes and flowers are then set where each belongs, as forms of their own on the lawn's grid and joined into it: willows by water, pines and birches on high ground, oaks, beeches, birches and cherries on the rest, bushes and flowers at the edges of the clearings, none in water, on a cliff or on steep ground; 80 plants and about 260,000 bricks at the most on a lawn of 50,000 cells, and in proportion on a larger one, every group thinned alike where the plants found would be more, and never more than the most bricks this computer gives a landscape's plants (a share of its memory and its card's, 4 million at most unless the editor was started with --most-plant-bricks): get_workspace's `plants_held_because` says what a bound left out. Each with a seed and a size of its own and colours that go with the lawn's set (bare trees and no flowers in Winter). The plants the last randomize_lawn made are taken away first, unless they have been changed since. The lawn becomes the form being edited. The same seed on the same lawn always gives the same landscape. Returns the workspace afresh, with `landscape`: the seed, how many touches and ponds, `waterfall_height` in microbricks (null if the patch is too small for one: under about 28 across), `facing` in degrees, each plant's kind, place, height and spread, and `plants_still_building`. It answers as soon as the plants are set down: their bricks are built behind the window, many at once, as the panel's Randomize builds them (seconds for a usual lawn, up to about twenty for 4 million bricks). Until then each is `still_building` in get_workspace, get_jobs shows how far they have got, and take_screenshot waits for them.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "index": { "type": "integer", "minimum": 0, "description": "The lawn's place in the list get_workspace gives." },
-          "seed": { "type": "integer", "minimum": 0, "description": "Which landscape: any whole number. One more than the last, if not given." },
-          "foliage": { "type": "integer", "minimum": 0, "maximum": 100, "description": "How thickly it is planted, 0 for no plants to 100. 50, or what was last used, if not given." }
+          "seed": { "type": "integer", "minimum": 0, "description": "Which landscape: any whole number. One more than the lawn's last, if not given." },
+          "foliage": { "type": "integer", "minimum": 0, "maximum": 100, "description": "How thickly it is planted, 0 for no plants to 100: given, the density of every group (trees, bushes, flowers and fungi); not given, each group as the lawn's own settings say (50 at first). Which plants grow goes by the lawn's climate (see `grass`)." },
+          "facing": { "type": "integer", "minimum": 0, "maximum": 359, "description": "The way the waterfall faces, in degrees round from the x axis; it is kept for the next call. The lawn's last facing, or the camera's heading at the first call, if not given." }
         },
         "required": ["index"],
         "additionalProperties": false
       }
-    }
+    },
+    {
+      "name": "clear_plants",
+      "title": "Take away a landscape's plants",
+      "description": "Take away every plant randomize_lawn set on a landscape (form `landscape`), those changed since among them; plants added by hand stay. A plant randomize_lawn set keeps its mark through any change, and is known by it and by standing on the lawn. Plants still being built stop. One step to undo. The lawn becomes the form being edited. Returns the workspace afresh, with `plants_cleared`, how many went.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "index": { "type": "integer", "minimum": 0, "description": "The lawn's place in the list get_workspace gives." }
+        },
+        "required": ["index"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_brick_assets",
+      "title": "List the bricks that can be placed",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "description": "Every brick a Bricks form can hold: its game asset name, what the palette calls it, the size it is placed at, and its sizes: `fixed` for a basic brick of one size, or `least` and `step` along its own x, y and z (a step of 0 is an axis it is not resized along).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_bricks",
+      "title": "List a Bricks form's bricks",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "description": "Each brick of a Bricks form, by number: its asset, orientation (0 to 23; 16 is upright), low corner in microbricks of the form (whole, or ending in .5 for a brick half a microbrick off the grid), size along its own axes, extent along the world's, colour and material.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The Bricks form's place in the list get_workspace gives."
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "place_brick",
+      "title": "Place a brick",
+      "description": "Put one brick into a Bricks form (add one first with add_form and `form = bricks`). Refused, saying why, if the game has no such size of the asset or the brick would overlap another brick on the form's grid. Bricks on other grids may overlap it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The Bricks form's place in the list get_workspace gives."
+          },
+          "asset": {
+            "type": "string",
+            "description": "The game's asset name, from list_brick_assets."
+          },
+          "at": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "The low corner of its box, in microbricks of the form. Each number is whole or ends in .5: a brick stands on half microbricks, as the game places bricks, so 2.5 is half a microbrick past 2. A 1x1 round brick (5 across) is centred on a 2x2 plate at 0,0 by at = [2.5, 2.5, 2]."
+          },
+          "size": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "Its size along its own x, y and z; the asset's usual size if left out."
+          },
+          "orientation": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 23,
+            "description": "One of the game's 24 orientations; 16, upright, if left out."
+          },
+          "colour": {
+            "type": "string",
+            "description": "#rrggbb, or #rrggbbaa where an alpha under ff is the game's glass."
+          }
+        },
+        "required": [
+          "index",
+          "asset",
+          "at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "move_bricks",
+      "title": "Move bricks",
+      "description": "Move bricks of a Bricks form by whole or half microbricks. Refused whole, saying why, if any would overlap a brick on the form's grid.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The Bricks form's place in the list get_workspace gives."
+          },
+          "bricks": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 1,
+            "description": "Brick numbers, as list_bricks gives them."
+          },
+          "by": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "How far along x, y and z, in microbricks; each number whole or ending in .5."
+          }
+        },
+        "required": [
+          "index",
+          "bricks",
+          "by"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "resize_brick",
+      "title": "Resize a brick",
+      "description": "Give one brick of a Bricks form a new size along its own axes, its low corner kept. Only as the game resizes the asset: a basic brick not at all, a plate across but not in thickness, every microbrick shape and the pole along all three axes, the studded brick (PB_DefaultBrick), the ramp and the ramp inner corner by studs (5) across and plates (2) up from their least, which list_brick_assets gives. A ramp keeps one stud of flat top at its high end however long it is made, so a longer ramp is gentler. Refused, saying why, if the size is not one the game makes or the brick would overlap another on its grid.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The Bricks form's place in the list get_workspace gives."
+          },
+          "brick": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The brick's number from list_bricks."
+          },
+          "size": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "Its new size along its own x, y and z, in microbricks."
+          }
+        },
+        "required": [
+          "index",
+          "brick",
+          "size"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "turn_bricks",
+      "title": "Turn bricks",
+      "description": "Turn bricks of a Bricks form a quarter turn about x, y or z, together, about the middle of the box round them. Refused if they would overlap a brick on their grid.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The Bricks form's place in the list get_workspace gives."
+          },
+          "bricks": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 1,
+            "description": "Brick numbers, as list_bricks gives them."
+          },
+          "axis": {
+            "type": "string",
+            "enum": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "back": {
+            "type": "boolean",
+            "description": "Turn the other way."
+          }
+        },
+        "required": [
+          "index",
+          "bricks",
+          "axis"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "delete_bricks",
+      "title": "Delete bricks",
+      "description": "Take bricks out of a Bricks form. A form left empty is taken away too, unless it is the only form. The bricks after those taken are numbered afresh.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The Bricks form's place in the list get_workspace gives."
+          },
+          "bricks": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 1,
+            "description": "Brick numbers, as list_bricks gives them."
+          }
+        },
+        "required": [
+          "index",
+          "bricks"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pointer",
+      "title": "Use the mouse in a hidden editor",
+      "description": "For testing the editor's own handling of the mouse: press, move and let go of a mouse button at pixels of the window, as the player would, or press and let go of one of a few keys (the rotation keys R, Numpad7 and Numpad9, and their neighbours), one step a frame, through the same handling as the player's mouse (the panel, the brick bar, the view's dots, arrows and bricks, and the camera). Pixels count from the window's top left; a take_screenshot of the whole width (max_width at least the window's width) has the same pixels. Answered once every step has been given. Only an editor started with --hidden takes it: a window's mouse is the player's.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 400,
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": ["press", "move", "release", "key_down", "key_up"],
+                  "description": "Press the button, move the mouse (holding the button if it is pressed), or let go of it; or press or let go of `key`, with the mouse at x, y."
+                },
+                "key": {
+                  "type": "string",
+                  "enum": ["R", "X", "Y", "Z", "Escape", "7", "9", "Numpad7", "Numpad9"],
+                  "description": "For key_down and key_up: which key. 7 and 9 are the top row's, Numpad7 and Numpad9 the number pad's."
+                },
+                "x": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Pixels from the window's left."
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Pixels from the window's top."
+                },
+                "button": {
+                  "type": "string",
+                  "enum": ["left", "right"],
+                  "description": "Which button. Left if not given."
+                },
+                "ctrl": {
+                  "type": "boolean"
+                },
+                "shift": {
+                  "type": "boolean"
+                },
+                "alt": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["action", "x", "y"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["steps"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_jobs",
+      "title": "List the work under way",
+      "annotations": { "readOnlyHint": true },
+      "description": "The editor's long work under way, each job with its `name` (\"Building the oak\"), its `stage` (shaping, fitting, measuring, texturing, colouring...; null where it has none), `fraction` done from 0 to 1 (null where it is not measured), the `seconds` it has run, and `cancel`, the word cancel_job takes to stop it (null where it cannot be stopped). A form the player changes in the panel, the plants of a landscape and a search for the best fit are built behind the window; while this lists them, the bricks on screen and in get_workspace are not yet theirs, so wait until it lists nothing before take_screenshot. A tool call that changes the workspace builds what it changes before it answers (but not a landscape's plants, which are built behind the window), and is listed here as `Carrying out <tool>` for as long as it runs: this tool is answered even while another call is being carried out, so it can be asked on a second connection how long that call has run. An empty list means nothing is under way.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "cancel_job",
+      "title": "Stop a job under way",
+      "description": "Stop one of the jobs get_jobs lists, by the word it gives as that job's `cancel`, leaving the workspace as it was before the job began. `build` stops a build of the form being edited and puts the form back to what its bricks on screen show, with its colours and place then; the change is not kept as a step to undo. `plants` stops building the plants of a Randomize at once and takes nothing back: its ground and the plants built so far stay, the plants not yet built are left out, and one undo still takes back the whole Randomize. `search` stops a search for the best fit and leaves the form as it was. `mesh`, `report`, `copy` and `world` stop a mesh file being opened, a report being written, a copy to the clipboard and a world being saved from the panel, leaving the workspace, the imports folder, the clipboard and the worlds folder as they were. Refused if no such job is under way. Returns the workspace afresh.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job": { "type": "string", "enum": ["build", "plants", "search", "mesh", "report", "copy", "world"], "description": "Which job: the word get_jobs gives as its `cancel`." }
+        },
+        "required": ["job"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "save_world",
+      "title": "Save as a Brickadia world",
+      "annotations": { "destructiveHint": true },
+      "description": "Save the bricks Copy to Clipboard would copy (the form being edited and any picked with it) as a Brickadia world, a .brdb file, in the game's worlds folder (%LOCALAPPDATA%\\Brickadia\\Saved\\Worlds on Windows), where the game lists it with the player's other worlds. For builds too large for the game to paste as a prefab. The same bricks as the prefab, grids at an angle and the forms included, so the editor can read its forms back. The file is the name with the characters Windows does not allow left out, and .brdb. A world of that name already there is refused, naming it, unless `replace` is true: ask the player before replacing one. If the game's folder is not there (or not known on this system), the world is saved in Documents/brickloft/worlds instead, and `outside_the_games_folder` says so and what to do; the variable BRICKLOFT_WORLDS names another folder. The world is lifted (or lowered) whole so that its lowest brick rests on the game's ground (z = 0 in the world file), and then raised by `z_offset` microbricks if given. Returns the file's path, the bricks, the bytes, the z_offset and `raised`: how many microbricks every brick was moved up from its height in the editor, the lift to the ground and the offset together. Waits for any plants still being built.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "The world's name, as the game lists it, and its file's." },
+          "replace": { "type": "boolean", "description": "True to replace a world of that name already in the folder. False if not given." },
+          "z_offset": { "type": "number", "description": "Microbricks to raise the world above the game's ground, or sink it into the ground if less than 0, whole or ending in a half (a game unit, the finest step a brick is placed by). 0 if not given: the lowest brick on the ground." }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "quit",
+      "title": "Close the editor",
+      "annotations": { "destructiveHint": true },
+      "description": "Close the editor, once this answer has been sent. Only an editor started with --hidden closes, which is one an agent started for its own tests; an editor with a window is the player's, and the call is refused. Call it when a test is done, so that no hidden editor is left running. Nothing is saved.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {"name": "generate_canvas_picture", "title": "Generate a picture for a Canvas", "description": "Draw a picture for the Canvas being edited (select_form it first: a cube, a filled arch, a circle or a filled spline whose `canvas` is set) with the picture generator on this computer, and lay it on the Canvas. A local text-to-image model draws `prompt` (a few words of what it shows: \"a peacock with its tail spread\") as a flat picture seen from directly in front, filling the face's shape edge to edge, evenly lit, in flat areas of clear colour with dark outlines, its subject in the middle (the guidance put round every prompt is in docs/generator.md); it is laid as the canvas's `style` says: square blocks of its colours (`pixels`, the default) or flat-colour shapes cut on the slant (`geometrize`), as fine as `detail` says. With the canvas's `per_face` on, it is drawn for one face (`face`, or the face picked last; get_workspace's `canvas_picture` lists the faces). The picture is saved with the form, so reopening never generates again. Returns at once with \"Started\": the picture takes from seconds to a minute, and get_workspace's `canvas_picture` tells the job's stage and share done, then the picture. Reshaped later so that covering it crops over a fifth of its picture, or shrunk well below the size it was made for, the Canvas asks the generator for the picture extended or made simpler by itself. Refused, saying what to do, on a form that is not a Canvas, when the generator is not running (it is started by the player, see docs/generator.md), when a picture is being made already, on a face under 20 microbricks across, or with no prompt. Nothing leaves the computer. Not in the browser page.", "inputSchema": {"type": "object", "properties": {"prompt": {"type": "string", "description": "What the Canvas shows, one line of at most 500 characters; left out, the form's prompt as it is."}, "seed": {"type": "integer", "minimum": 0, "maximum": 4294967295, "description": "The seed, for the same picture again from the same prompt; left out, the form's (which moves on by one after each picture)."}, "cancel": {"type": "boolean", "description": "true stops the picture being made, and the Canvas keeps the picture it had."}, "face": {"type": "string", "enum": ["front", "back", "left", "right", "top", "bottom"], "description": "With the canvas's per_face on, the face the picture is for: one get_workspace's canvas_picture faces lists now. Left out, the face picked last (the first listed), or with per_face off the form's own picture. Refused with per_face off."}}, "additionalProperties": false}},
+    {"name": "open_canvas_image", "title": "Give a Canvas a picture file", "description": "Lay a picture file on the Canvas being edited (select_form it first: a cube, a filled arch, a circle or a filled spline whose `canvas` is set), as dropping it on the editor does: the picture covers the face from its middle, nothing cut out of it, and is laid as the canvas's `style` and `detail` say; the picture is saved with the form. With the canvas's `per_face` on, it is the picture of one face (`face`, or the face picked last), kept with the form even while that face is too small to carry it. A face smaller than the picture keeps all its shapes at is drawn from it all the same, coarser; get_workspace's `canvas_picture` gives that size as `keeps_all_shapes_from` and the note with the size to set as `coarser_because` (both null while the size is still being found, a second at most). Refused, saying why, on a form that is not a Canvas, or for a file that is not a PNG or JPG or cannot be read.", "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "The full path of a .png, .jpg or .jpeg file."}, "face": {"type": "string", "enum": ["front", "back", "left", "right", "top", "bottom"], "description": "With the canvas's per_face on, the face the picture is for: one get_workspace's canvas_picture faces lists now. Left out, the face picked last (the first listed), or with per_face off the form's own picture. Refused with per_face off."}}, "required": ["path"], "additionalProperties": false}}
   ]
 }

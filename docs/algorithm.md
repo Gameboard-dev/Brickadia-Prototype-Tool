@@ -11,8 +11,8 @@ who knows what a brick and a grid are.
 - [5. Solids as distance functions](#5-solids-as-distance-functions)
 - [6. What is being minimised](#6-what-is-being-minimised)
 - [7. The fitters](#7-the-fitters)
-- [8. Changing a form: added points, mirror, turning, grids](#8-changing-a-form-added-points-mirror-turning-grids)
-- [9. Fit against brick count](#9-fit-against-brick-count)
+- [8. Changing a form: mirror, turning, grids](#8-changing-a-form-mirror-turning-grids)
+- [9. Closest fit](#9-closest-fit)
 - [10. Measuring the result](#10-measuring-the-result)
 - [11. Symmetry](#11-symmetry)
 - [12. Limits](#12-limits)
@@ -218,6 +218,306 @@ brick upright, and reorders the box's three sizes to match the turn. The
 game's assets are the same nine shapes in their unturned pose, so every one
 of the 125 poses can be reached.
 
+### Bricks that are not corner masks
+
+The pole, the round and octagonal bricks and the two rounded microbricks
+are not the hull of any corners of their box. No fitter lays them. A
+design that knows a part is round, such as a table leg or a stool's seat,
+asks for one by name ([core/src/special.rs](../core/src/special.rs)).
+
+#### How a brick carries one
+
+A brick (`CellBrick`) has a byte beside its
+mask, `special`. It is zero for every fitted brick. Otherwise it says
+which piece the brick is and which of the game's 24 orientations turns
+it, as `1 + piece * 24 + orientation`. The brick's mask is then the full
+cube and its box is the piece's box. The byte fills what was padding, so
+a brick is still 28 bytes.
+
+The first design kept these bricks in a second list beside each build's
+bricks. It was set aside because every pipeline that carries bricks would
+then carry two lists in step: colour, joins, the exporter, copy and paste,
+reports and the renderer. One that forgot the second list would drop the
+round bricks without a word. With one list they go wherever bricks go.
+Every list kept in step with the bricks (a form's colour numbers, a
+lamp's light) stays in step. Code that knows nothing of them sees a box,
+which is the brick's honest bound for overlaps and for the game's refusal
+of two boxes that share room. Code that cuts bricks builds the pieces as
+plain cubes, so a pole cut by a join becomes cubes and never a short
+piece that still calls itself a pole. Builds of corner-mask bricks are
+unchanged: six of them are pinned by a digest of every brick
+([core/tests/pinned.rs](../core/tests/pinned.rs)).
+
+#### The shapes
+
+Each piece is a shape in its own unit box:
+
+| Piece | Shape in its own frame |
+|---|---|
+| Pole, round brick | an ellipse across x and y, pushed along z |
+| Octagonal brick | a regular octagon with its flats on the box's sides, pushed along z |
+| Octagonal elbow | an arm out through the low z face and one through the high y face, meeting at a mitre |
+| Octagonal T | a run along z and a branch out through the high y face |
+| Converter | the octagon at its foot widening to the whole square at its top |
+| Rounded half | half an ellipse, flat on the low x face, reaching the high x face |
+| Rounded corner | a quarter of an ellipse about the low x, low y edge |
+
+The pole's and the rounded microbricks' shapes are the game's. The fixed
+bricks carry no size to tell their shape by, and the elbow's and T's
+arms, and which end of the converter is the octagon, are inferred from
+the user's prefab of them; each is one line of `Profile::inside` to
+change.
+
+#### Turning and mirroring
+
+A form turned by an orientation turns each
+piece's orientation with it (`shapes::compose`). Every piece has a plane
+of symmetry, so its mirror image is the same piece turned. The
+orientation that gives the mirror image is found once for each piece and
+axis, by comparing which of 729 points of the box are inside.
+
+#### Size and asset
+
+The size in the piece's own frame is the box's sizes
+permuted back by the orientation, as `Solver::place` does for a
+microbrick. A fixed brick is written only at its own size; `brdb`'s list
+of the game's half-extents gives the sizes, and a test checks them.
+
+#### Which brick when both fit
+
+For an upright round part whose size is
+exactly a fixed round brick's, `special::round_for` chooses. A post, leg
+or stem is a pole at any length, so that a post is one brick all along. A
+seat, foot or top is the fixed brick where one is exactly its size.
+
+#### Volume and distance
+
+A piece fills a fixed share of its box: π/4 for
+a cylinder, a half and a corner; $`2(\sqrt{2}-1)`$ for an octagonal rod
+and the elbow; $`1 - (2-\sqrt{2})^2/6`$ for the converter; the T's is
+summed once. Its distance function (`Special::distance`) has an exact
+sign and is never more than the true distance. A flat face's distance is
+exact. An ellipse's value is multiplied by its lesser radius. A shape of
+several parts takes the nearest part. A join or a measure of the piece
+therefore sees its true shape.
+
+#### Drawing
+
+Each piece in each of the ways it can lie is one *look*: 78 for the
+pieces above, 120 for the composed plates and their parts, and 198 for
+the studded bricks and their parts (a box part is told apart by the side
+it meets the rest of its brick on, which has no line). A look with no
+curve is drawn at one level of detail only, so the editor makes fewer
+meshes a set than before the studded bricks came, though it has twice the
+shapes. A round brick's two ends carry different stud marks, so a 2x2
+round brick upside down is a look of its own, though its shape is the
+same cylinder. A curve is drawn at 16, 24 or 32 sides to the whole circle by
+its radius, as the game draws a pole. The editor's mesh of a look is
+built from convex parts, each a prism of its section cut by flat planes.
+Faces two parts share are left out. A line is drawn along an edge where
+two faces meet at more than 30 degrees: round each end of a pole, but not
+down its sides.
+
+The ends of the round bricks and plates, 1x1 and 2x2, carry the game's
+stud marks, drawn by the brick shader
+([brick.frag](../editor/src/shaders/brick.frag)) as a pattern, with no
+picture file. Each vertex of an end's faces carries which mark it has
+and where it lies across the end, in studs, in the piece's own frame; the
+shader takes the fraction of that for the place within one stud's square.
+A top's square is raised: its middle 40% is flat, and its four sides are
+lit as if sloping down towards the square's edge. An underside's middle
+40% is a dark inlet, edged by a thin bevel sloping in. Every other face
+carries no mark, and its pixels are drawn as before.
+
+The form being edited carries a vertex's mark and place in an attribute
+of its own. The other forms are drawn with three-d's instanced mesh,
+which takes no attribute of ours, so there the mark and the first place
+across ride in the second texture coordinate and the second place in the
+vertex colour's alpha (`ShapeMesh::packed` in
+[mesh.rs](../editor/src/mesh.rs)). A look with no marks keeps the mesh
+it had before marks existed. The edges of the squares are smoothed over
+a pixel, and a mark fades out where a stud is under four pixels across,
+gone at two.
+
+#### The studded bricks
+
+The studded brick, the ramp and the ramp's inner corner are resized by
+studs and plates, and their marks go with their size: a plate 8 studs
+long has 8 studs along it. A mesh in the editor is of a unit box,
+stretched to each brick, so a stud count cannot be in the mesh. Each
+vertex of a studded face carries instead which mark it has, the world
+axis the face looks along, and where the vertex is across the unit box
+along the next two axes (0 or 1 at a box's corners). What draws the
+brick multiplies those by the box's size in studs:
+
+- for the form being edited, its vertex shader
+  ([brick.vert](../editor/src/shaders/brick.vert)), from each brick's
+  size, which it is given;
+- for the other forms, three-d's instanced mesh, which knows nothing of
+  studs. The first count rides in each brick's texture transform, which
+  multiplies the texture coordinate, and the second in its colour's
+  alpha, which multiplies the vertex alpha (0 or 1), as studs out of
+  255. The mark itself rides in the tens of the rim's coordinate, which
+  is 0 to 1.
+
+So a box of more than 255 studs along a side is drawn as boxes of 255,
+with a line between them; the game's longest brick is 800 studs. The
+fragment shader then draws one stud's mark for each stud across the face,
+as for the round bricks. A ramp's slope carries a speckle, as the game's
+does: a flat decal of tiny light and dark specks. Its grain is three
+squares to a microbrick each way, two squares in five holding a speck at
+a place of its own, so that the specks scatter and do not form a grid. It
+is laid out from the pixel's place in the world along the slope and
+across it, so it holds still as the camera moves and runs on from one
+ramp to the next; a speck's place is not compared by eye with the brick's
+edge as a stud's is. It fades out as a grain square nears a pixel, so
+that a far slope is its plain colour and not a moire.
+
+A ramp is not one shape stretched. Its flat is a stud deep and its lip a
+microbrick tall at every size, and the slope takes the rest of its length
+and height. At its least size, 2 studs long and a plate tall, it is drawn
+whole. At any other it is drawn in three parts that each do stretch: the
+flat as a studded box, the lip as a box with inlets under it, and the
+slope as a wedge. The inner corner is drawn as two flats, the lip and a
+valley of two slopes meeting on the diagonal. The planes the parts meet
+on are seams, drawn without lines, as a composed plate's are below.
+
+#### The composed plates
+
+The round and square dining plates and the thin lattice are composed by
+the game from parts as they are resized. Their shapes and numbers are in
+[plates.rs](../core/src/plates.rs), measured from the user's screenshots
+by a program.
+
+A dining plate is a section turned about its middle: a polygon of how far
+out (a share of the half-width) against how high (a share of its 2
+cells). Its floor is at 0.45 of the height, out to 0.59 of the half-width
+on the round plate and 0.56 on the square; its wall rises to a flat rim at
+0.86 and 0.93; its outer side slopes in to 0.91 at 0.55 of the height on
+the round plate and runs straight down to 0.62 on the square; and its
+underside slopes in to a foot 0.55 and 0.45 across. The round plate is
+turned along circles, the square along squares, so that the square's
+wall meets itself at a mitre on each diagonal.
+
+The lattice holds, in each stud, a square turned 45 degrees out to 0.67
+of a stud from its middle (as $`|x| + |y|`$), cut by the stud's sides into
+ends 0.34 wide, less a hole of the same shape out to 0.3. It fills 0.60
+of the stud, as the screenshot does.
+
+Resized, a dining plate keeps a stud at each corner and stretches what is
+between: the corners are quarters of the dish, the sides between them its
+section pushed along, and the middle its floor. A side one stud long gives
+each of its two corners half. The lattice is a ring to a stud. Each part
+is a look of its own, turned as its place in the plate and the plate's
+turn say (`special::each_drawn`); at 1x1 and 2x2 a dining plate, and at
+2x2 the lattice, is one look, the whole. The planes where two parts meet
+are inside the plate: no line is drawn along them, so the floor and rim
+run on unbroken (`mesh/plates.rs`). The parts' meshes are each closed, and
+a test checks that the parts of a plate at several sizes and turns make
+one closed surface and its true shape.
+
+### Placed bricks
+
+The Bricks form is the one form with nothing to fit: it is a list of game
+bricks, each an asset, one of the 24 orientations, a size in its own frame
+in cells, and the low corner of its box in units, two to a cell
+([core/src/bricks.rs](../core/src/bricks.rs)). Its build is those bricks,
+in that order, each drawn as the editor draws that asset. It is written to
+the game from the list itself, each brick as the asset, size and turn it
+holds. Finding a brick for each box, as fitted forms are written, would
+not do: a microbrick cube is the same box at all 24 turns, and a prefab
+pasted and copied back has to be the same bricks.
+
+#### The overlap rule
+
+Two bricks on one grid may not share room, because the game refuses a
+brick whose box overlaps another's. Each placement, move, resize and turn
+is tried on a copy of the bricks it changes, and kept only if none of them
+meets a box in its way. The boxes in the way are the form's other bricks
+and every brick of every other form on the same grid. Boxes meet when
+their extents overlap along all three axes; boxes that only touch do not
+meet. They are compared in game units, two to a cell, because a placed
+brick stands on whole units and two forms may stand an odd unit apart. A
+brick half a cell into another, $`[0, 4)`$ and $`[3, 7)`$ along x in
+units, meets it; one half a cell along it and against its side,
+$`[0, 4)`$ and $`[4, 8)`$, does not. Each other form is passed over by
+its bounding box first, so a large lawn beside the bricks costs one test
+until a brick comes near it. Bricks on different grids are never compared.
+
+A drag that would overlap is not refused but stopped: the bricks come to
+rest at the nearest free place out from the face they were dropped on, or
+up, or to a side, as a form stacked with Ctrl does. A turn is refused,
+since there is no nearer turn to stop at. MCP refuses any change that
+would overlap, and says why.
+
+#### Legal sizes
+
+Each asset has one of two size rules:
+
+- a fixed size, for a basic brick: it is never resized;
+- a least size and a step along each of its own three axes: any size from
+  the least, in whole steps, up to 4000 microbricks, the longest brick the
+  game takes. A step of 0 is an axis the brick is not resized along.
+
+| Asset | Least | Step |
+|---|---|---|
+| The nine microbrick shapes | 1, 1, 1 | 1, 1, 1 |
+| Pole | 1, 1, 1 | 1, 1, 1, its two widths apart |
+| Rounded half microbrick | 1, 2, 1 | 1, 1, 1 |
+| Rounded corner microbrick | 1, 1, 1 | 1, 1, 1 |
+| Square plate, round plate | 5, 5, 2 | 5, 5, 0 |
+| Thin lattice | 5, 5, 1 | 5, 5, 0 |
+| Tile, smooth tile | 5, 5, 2 | 5, 5, 2 |
+
+The microbrick shapes, the pole and the two rounded microbricks follow the
+game's own rules. A wedge's slope is resized like any other axis. The
+plates and the lattice are resized across both ways and never in
+thickness, as the user found in the game; their step of a stud is
+inferred, as are the tiles' steps. A brick picked alone has a dot on each
+side whose own axis there has a step, so a basic brick shows none. A
+side is dragged in whole steps, and a size the rule refuses or an overlap
+stops it at the last size allowed.
+
+#### Positions in units
+
+The game places a brick by its middle, in units, two to a cell. On the
+editor's grid a brick whose low corner is at $`\mathrm{low}`$ units and
+whose extent is $`\mathrm{ext}`$ cells has its middle at
+$`\mathrm{low} + \mathrm{ext} - 1`$ units, so a pasted brick's low corner
+is $`\mathrm{pos} - \mathrm{ext} + 1`$, exactly. A placed brick stands on
+whole units and is moved a unit at a time, by its arrows and by a drag;
+its size stays in cells, in its asset's steps. Held in cells, a brick of
+odd width could not be centred on one of even width, a microbrick on two
+or a 1x1 round brick (5 cells) on a 2x2 plate (10), and a pasted prefab
+whose bricks stood a unit off one another was split into a Bricks form
+for each of up to eight parities. It is now one form (the user,
+2026-11-18).
+
+Everything else the editor draws and fits is on whole cells, so a placed
+brick a unit off its form's cells is built on the cell below and drawn,
+picked and outlined that unit further along. A form moved up to a Bricks
+form is tested against its bricks gathered by parity, each lot at its
+form's place and that unit more, so that every box is where it stands;
+and a Bricks form is left out of the union that joins forms, since it
+joins nothing.
+
+#### Where a dropped brick lands
+
+A brick dropped from the palette goes against the face the pointer is
+on, at that face's unit. Across the face, along each of the two axes,
+its middle goes to the unit nearest the pointer. Where it lands on a
+brick, three middles line it up with that brick: centred on it, and flush
+with its low or its high side. If one of them is within a microbrick (2
+units) of the pointer, the brick takes the nearest of them, centred where
+two are as near. A brick's middle is always a whole unit, its extent in
+units being even, so centred is always a place it can stand.
+
+The unit nearest the pointer alone would centre a 1x1 round brick on a
+2x2 plate only with the pointer within a quarter of a microbrick of the
+plate's middle; the pull widens that to a microbrick each way, and the
+flush places are what a brick set at the edge of another is usually
+meant to be. Further out than that, the brick lands where it is aimed.
+
 ## 3. From a form to bricks: the pipeline
 
 Every form passes through the same stages, from the settings the player
@@ -229,17 +529,15 @@ flowchart TD
     A[Spec: form, points, sizes, options] --> B[Snap to the half-cell grid]
     B --> B2[Shrink by the brick size]
     B2 --> C[Curve: flatten to a polyline]
-    C --> D[Apply added points, then mirror]
+    C --> D[Mirror]
     D --> E[Solid: a distance function,<br/>plus a layout the fitter can use]
     E --> F{Which fitter?}
     F -->|flat band, filled outline or cube| G[Outline fitter]
     F -->|sphere, ellipsoid, dome| H[Index-sum layout]
     F -->|pyramid| I[Pyramid layout]
     F -->|furniture| I2[Laid out board by board]
-    F -->|rule program| I3[Grown on a grid by rewrite rules,<br/>each cell then a block]
     F -->|round tube lying flat| J[Pipe]
     F -->|profile spun about an axis| K[Stacked rings]
-    F -->|band or tube lifted out of its plane| L[Columns between two surfaces]
     F -->|anything else| M[Cell by cell]
     G --> N[Bricks]
     H --> N
@@ -248,7 +546,6 @@ flowchart TD
     I3 --> N
     J --> N
     K --> N
-    L --> N
     M --> N
     N --> O[Measure against the distance function]
     O --> P[Flip, scale back up, quarter turns]
@@ -328,9 +625,21 @@ $`R = (64 + 16)/8 = 10`$, a flatter arc of a larger circle.
 The other arch kinds are formulas between the same feet (`arch` in
 `curves.rs`). A pointed arch is two arcs meeting at a point at the top,
 each centred on the line between the feet. A triangular arch is two straight
-sides. An elliptical arch is half an ellipse. A parabolic arch is
-$`z = s\,(1 - (2x/L)^2)`$, where $`x`$ is the distance from the middle: at
-the middle $`z = s`$, and at the feet, where $`x = \pm L/2`$, $`z = 0`$. A
+sides. An elliptical arch is half an ellipse. A conic arch is the
+three-point Bézier curve (see [Bézier](#bézier) below), from one foot to the
+other and pulled towards a control point between them, with the weight of
+the middle point as its one setting. At weight 1 it is a parabola, and with
+no control given (as an arch with two feet alone has) it is the parabola
+$`z = s\,(1 - (2x/L)^2)`$, where $`x`$ is the distance from the middle: its
+control is then $`2s`$ above the middle of the feet, since a three-point
+Bézier crowns at $`w H / (1 + w)`$ of its control's height $`H`$. This was
+the Parabolic type until 2026-11-18, when the conic took its place in the
+list. Under weight 1 the conic is part of an ellipse, and over 1 part of a
+hyperbola whose sides straighten towards a triangle; with the control where
+the feet's tangents meet and the weight the cosine of half the arc's angle,
+it is an exact arc of a circle. A high weight sharpens the crown but also
+straightens the sides, so it cannot make a Gothic point, which is two arcs:
+the Pointed type. A
 catenary arch is the shape of a hanging chain turned upside down,
 $`z = s - a\,(\cosh(x/a) - 1)`$. The number $`a`$ sets how sharply the chain
 curves, and no formula gives it directly from the rise, so the program finds
@@ -351,7 +660,9 @@ points are unevenly spread.
 
 ### Bézier
 
-A Bézier curve does not pass through its points. Each point pulls the curve
+A spline in its Bézier mode (the Spline form's **Curve** set to Bézier;
+saved as `form = spline pulled`) is a Bézier curve, which does not pass
+through its points. Each point pulls the curve
 towards itself, and the curve passes near them as a blend. Brickloft uses the
 rational form, with a weight $`w_i`$ for each point $`P_i`$
 (`rational_bezier` in `curves.rs`):
@@ -456,7 +767,7 @@ within 5 cells of $`p`$. That lets the fitters and the measurement test one
 point in the middle of a large region and skip the whole region when the
 number is large enough ([performance.md](performance.md) explains how much
 time this saves). Operations that stretch space, such as squashing a round
-tube into an oval or pulling a point out of a sphere, could break the
+tube into an oval, could break the
 property, because stretching moves the surface further from where the
 formula thinks it is. They therefore scale their result down by the largest
 stretch they can cause, which keeps the number an underestimate.
@@ -482,7 +793,8 @@ cell of form, so $`E = 0.5`$. A cube adds half a cell too much, so
 $`E = 0.5`$. The ramp that matches the cut has $`E = 0`$.
 
 Each brick has its box to itself, because the game refuses bricks whose
-boxes overlap (section 7.7 has the one exception). $`E`$
+boxes overlap (a crease of section 7.6 and a Canvas's cut cells, 7.14, are
+the exceptions: two halves of one box). $`E`$
 is then a sum over boxes, and each box can be judged on its own. That makes
 the simplest case exactly solvable. If every brick is one cell, each cell
 can hold nothing or one shape, the choices in different cells do not affect
@@ -636,8 +948,15 @@ The form is first fitted with one-cell pieces, as in 7.1, but in two
 dimensions and with a finer $`8 \times 8`$ grid of samples per cell. Each
 cell gets an empty square, a full square or one of four half-square
 triangles, whichever disagrees least with the form. A cell exactly half
-full, where empty and full are equally wrong, is settled by its neighbours:
-it is filled if at least two of the cells beside it hold something. The
+full, where empty and full are equally wrong, is settled by which way the
+form's surface bends there. One cell either way along the surface from the
+cell's middle, the form is just outside on both sides on the top of a crown,
+where the surface bends away; there the cell is filled, or the outline would
+have a notch in it. Under a crown, as on the underside of an arch, the form
+is just inside on both sides; there the cell is left empty, or a square
+would hang below the soffit, which the corner search then turns into a
+point hanging down. Where the two sides disagree, as on a straight slope,
+the cell is filled if at least two of the cells beside it hold something. The
 boundary of this one-cell fit is a fine staircase with 45° corners that hugs
 the true outline, and the lattice points along it are the candidates.
 
@@ -669,24 +988,24 @@ polygon. Going from candidate $`i`$ to a later candidate $`j`$ in one side
 costs
 
 ```math
-\text{cost}(i \to j) = \underbrace{e(i, j)}_{\text{area between the side and the true outline}} + \underbrace{\lambda}_{\text{price of a corner}}
+\text{cost}(i \to j) = \underbrace{e(i, j)}_{\text{area between the side and the true outline}} + \underbrace{\lambda}_{\text{cost of a corner}}
 ```
 
 The first term, $`e(i, j)`$, is the disagreement the side brings. In the
 program it is how much the side's triangle gets wrong, less what the
-one-cell pieces it replaces got wrong. The second term, $`\lambda`$, is a fixed price
-for each corner of the polygon. The search finds the chain of sides with the
-least total cost. $`\lambda`$ is 0.1 of a cell plus the **Simplify**
-setting. Even at Simplify 0 the price favours slopes, because a step is two
-corners where a slope is one, so a slope wins whenever it fits as well as
-the step. The
-base price is kept small because a tenth of a cell is about the least
-disagreement that can be seen at all.
+one-cell pieces it replaces got wrong. The second term, $`\lambda`$, is a
+fixed cost for each corner of the polygon. The search finds the chain of sides with the
+least total cost. $`\lambda`$ is 0.1 of a cell (`CORNER`). It favours
+slopes, because a step is two corners where a slope is one, so a slope
+wins whenever it fits as well as the step. It is kept small because a
+tenth of a cell is about the least disagreement that can be seen at all,
+and it is the only cost besides disagreement: there is no price on a
+brick (section 9).
 
 For example, take a stretch where the true outline climbs 1 cell over 3
 cells across, and suppose the one-cell fit there is a level tread 2 cells
 long followed by a 45° chamfer. That is two sides, and pays the corner
-price twice. One side from start to end is a single triangle 3 by 1, and
+cost twice. One side from start to end is a single triangle 3 by 1, and
 pays it once. If the triangle gets the area about as right as the two
 sides did, it costs $`\lambda`$ less, so it is chosen.
 
@@ -732,6 +1051,21 @@ where those sit at cell centres. Cut off exactly at the end points, the band
 would cover half of each end cell, and half a cell is the one amount no
 brick can build.
 
+An arch is the exception to moving a band aside. Its feet sit at cell
+centres, so an arch two cells thick has the edges of each foot half way
+across a cell, and the band has to move half a cell to put them on lattice
+lines. Moved half a cell to one side, an arch whose feet were an odd number
+of cells apart lost its symmetry: its middle had been on a lattice line and
+now ran down the middle of a column of cells. Ramps rising from the two
+sides cannot meet inside one cell, so that column was built as one tall
+cube, which left a hole at the crown and a brick hanging below the arch.
+So an arch is moved apart instead (`lay_band` in `spec.rs`): each foot goes
+half a cell outward, which still puts its edges on lattice lines, and the
+curve between is stretched to match, which leaves the arch's middle where
+it was. For an arch 41 cells across and 8 thick, the change took the
+discrepancy from 2.9% to 1.8% and removed the hole, the hanging brick and a
+pair of ramps that overhung each other near the feet.
+
 The finished polygon is filled with the triangles of its sloped sides and,
 for everything else inside it, rectangles found by a sweep across the rows
 (`scan_fill`). The discrepancy is then measured from the finished pieces
@@ -753,8 +1087,8 @@ is all whole cells to that fitter, which joins them into the largest
 boxes it can. A solid cube no longer than the longest brick is therefore
 one brick, and a cube is built with no discrepancy. Laying the boxes out
 directly would have been a few lines of code. The outline was used so
-that stepping stones, tile patterns and added points, which are all laid
-on a flat outline, work on a cube with nothing further written.
+that stepping stones and tile patterns, which are laid on a flat outline,
+work on a cube with nothing further written.
 
 Each pair of sides is put on lattice lines a whole number of cells apart.
 With $`r`$ for the cube's half side, $`s_k`$ for its stretch along axis
@@ -941,6 +1275,32 @@ passing through it, and one box can hold only one brick. A shell needs a
 wall of about 2.5 cells or more for the lattice to have room. Thinner walls
 fall back to the cell-by-cell fitter of 7.1.
 
+#### A vault: the halves pulled apart
+
+A sphere whose **Elongate** is Vault, stretched longer than round, keeps
+a round part as wide as it is across its narrower way (x or y), no taller
+than that, and is straight for the rest (`rotunda::Plan`; the user,
+2026-11-21): a dome raised taller than it is wide stands on upright walls,
+and one stretched longer one way is a barrel vault with domed ends. Its
+solid is the round part swept along a box of half-lengths $`h`$, the
+straight lengths, about its middle: a place $`q`$ from the middle is
+asked of the ellipsoid as $`q - \mathrm{clamp}(q, -h, h)`$
+(`sdf::Field::Ellipsoid`'s `straight`).
+
+The lengths are whole cells, and that is all the lattice needs: along each
+axis with a length, the cuts below the middle are moved down by it and
+those above up (`fit_round::vaulted`), a cut on the middle is made two, and
+the gap between is laid with cuts numbered 0, as the middle's are. Every
+box across the gap has both ends numbered alike, which is the flat-middle
+case of the method: its brick is the shape the middle box holds, pushed
+straight across. So the walls and the barrel are the round part's own
+middle section pushed along, piece for piece, and the round part is the
+ellipsoid's halves, unchanged, at either end; the faceting is as smooth as
+the dome's, with no seam. Cuts are laid in the gap at most a longest brick
+apart, and where a dome's flat cut falls within the walls a cut is laid
+there too. A length that rounds to nothing leaves the axis as Stretch has
+it, so a vault no longer than round is the stretched sphere's bricks.
+
 ### 7.4 Pyramids
 
 A pyramid uses the same box layout with a different rule
@@ -1125,8 +1485,8 @@ The two rings of a crease are now built on one outline of its circle
    back to back in separate boxes. Under a sloped side they need the same
    box, because that side crosses its box on the diagonal and each ring's
    face comes to the diagonal from its own side. The two bricks share the
-   box, one on each side of the diagonal, as the two halves of a folded cell
-   do in a lifted band (7.7). In a groove they are two tetrahedra. On a
+   box, one on each side of the diagonal, as the two halves of a cell
+   folded along it. In a groove they are two tetrahedra. On a
    ridge they are two half outer corners, which together make a roof with
    its ridge along the diagonal.
 3. Two bricks share a box only if they go through the same layers. Where
@@ -1148,172 +1508,26 @@ boxes of its two faces cross, is built cell by cell along that face: a
 staircase within half a cell of it. Its bricks' whole boxes were built solid
 before, and stood as far out as a box is deep.
 
-### 7.7 Bands and tubes lifted out of their plane
+### 7.7 Curves that do not lie in one plane
 
-When a point added to a flat curve pulls it up out of its plane, the
-curve's outline seen from above is unchanged, and only its height varies
-along it. These forms are built by [core/src/fit_ribbon.rs](../core/src/fit_ribbon.rs).
+A spline or Bézier curve whose points do not all lie in one plane of the
+grid has no outline to lay out. A spline through points at different
+heights that also wander from side to side is one. Such a curve is fitted
+cell by cell (7.1). Its band is built as a round tube as thick as the band,
+because a band needs a plane to be wide in, and this curve has none. An
+arc or an arch tilted against the grid does have a plane of its own, and
+keeps its band of rectangular section in that plane (`curve` in
+[core/src/spec.rs](../core/src/spec.rs)).
 
-<img src="images/lifted-torus.png" width="700" alt="A torus with one side pulled up out of its plane: the flat part is smooth, the lifted part is built of many small sloped bricks">
-
-A torus with one point pulled up by 10. The part still lying flat keeps its
-pipe, and the lifted part is built one cell of ground at a time.
-
-#### A lifted tube
-
-A lifted tube is treated as two surfaces over the ground it covers: its top
-and its underside. It keeps the eight-sided section of the flat pipe in
-7.5, moved straight up with the curve. Take a point of the ground at
-distance $`d`$ from the curve, where the curve is at height $`\ell`$ and
-climbing with slope $`m`$ (the height gained per cell travelled). Write
-$`r`$ for half the tube's width, $`H`$ for half its height and $`c`$ for
-its chamfer. The tube's top and underside there are at
-
-```math
-z_{\pm} = \ell \pm \big(H - \min(\max(d - (r - c),\ 0),\ c)\big)\sqrt{1 + m^2}
-```
-
-The bracket is the half-height of the octagon at distance $`d`$ from its
-middle. It is $`H`$ across the level top, falls one for one across the
-chamfer, and is $`H - c`$ at the wall. The square root is there because
-the tube's section stands square to its curve. Where the curve climbs, a
-vertical line crosses the section at a slant, so the tube is taller
-measured straight up. For example, with $`H = 4`$ directly over the curve
-($`d = 0`$) on a level stretch, the top is 4 above the curve. On a slope of
-1 in 1 ($`m = 1`$) it is $`4\sqrt{2} \approx 5.7`$ above. This is `span`
-inside `lifted_tube` in `spec.rs`:
-
-```rust
-    let span = |u: f64, v: f64| {
-        let (off, lift, slope) = near(u, v);
-        let tall = (half_tall - (off - (radius - chamfer)).clamp(0.0, chamfer)) * (1.0 + slope * slope).sqrt();
-        (centre + lift - tall, centre + lift + tall)
-    };
-```
-
-A round section was used first. Its top falls away ever more steeply
-towards its sides, and a surface steeper than one cell up per cell across
-cannot be made of bricks one cell square, so the sides came out as tall
-slivers standing proud of one another. With the octagon, the steep part is
-an upright wall. The stretch by $`\sqrt{1 + m^2}`$ is limited, so that the
-tube never reaches further than $`H`$ past the lowest and highest points of
-the curve over that ground. Without the limit, a curve that turns straight
-up for a short way made $`m`$ very large there and the tube a tall blade. A
-curve pulled into a loop passes over the same ground twice at two heights,
-and each pass is built as its own tube. Whole cells would give that wall the outline of a
-staircase wherever the tube runs at an angle to the grid, so each notch of
-the staircase is filled with half a cell, a ramp standing on end.
-
-Upright columns still fail where the curve itself climbs more steeply than
-one cell up per cell along, because the top and the underside are then
-steeper than a brick one cell square can follow, and the tube came out as a
-comb of tall fins. A curve cannot run steeply along all three axes at once,
-so such a stretch is built in columns lying on their sides, along the axis
-the curve runs least along there (`steep_stretches` in `spec.rs`). Seen
-along that axis, the steep stretch is a gently sloped tube again. Where a
-stretch built one way gives way to a stretch built the other, both are cut
-off square at a lattice plane the curve crosses once, and each keeps to its
-own side. A last pass leaves out any brick that shares room with one
-already placed, since the two ways of building do not agree to the cell at
-a tight turn.
-
-Bricks are laid a cell at a time and then joined: a row of like bricks end
-to end becomes one brick (`in_rows` in `fit_ribbon.rs`), so a slope that is
-level across a tube five cells wide is one ramp five wide.
-
-On a tube 11 across pulled up by 25 cells, the stepped share of the outside
-fell from 6.7% with a round section in upright columns to 3.5% now, and the
-brick count from 4,387 to 3,592.
-
-Each surface is built one cell of ground at a time, from its heights at the
-cell's four corners rounded to whole cells (`columns` and `parts_of` in
-`fit_ribbon.rs`). Corner heights that differ by any whole amount are joined
-by one brick as tall as needed:
-
-| The four corners | Brick or bricks |
-|---|---|
-| all level | none |
-| two next to each other higher | a ramp |
-| one higher | a hip, or a tetrahedron on half the cell if the surface is hollow there |
-| three higher | an inner corner, or a cut cube if the surface bulges there |
-| two opposite higher (a saddle) | two half outer corners along the ridge, or two tetrahedra along the valley |
-| three heights, one opposite pair level | each half of the cell rises from the level pair to its own corner: a tetrahedron where that corner is higher, a half outer corner where it is lower |
-
-Where the table offers two answers, the true surface's height over the
-middle of the cell decides which one fits. The underside is the same table
-applied upside down, and everything between the two surfaces is whole
-cubes.
-
-A cell whose four corners are at three or four heights with neither
-opposite pair level cannot be joined by single bricks. A tube running at an
-angle to the grid has many such cells, since its top falls one way across
-it and climbs another way along it. The nearer opposite pair is then set
-level at the height between them, which makes the cell two half squares.
-Its edge no longer quite meets its neighbours' at those two corners. The
-mismatch is a lip of half the height difference, where a plain block would
-be a step of all of it.
-
-Away from the lift, the tube keeps its ordinary pipe from 7.5. The ground is
-shared out a cell at a time. Cells under the lifted part are rebuilt from
-top to bottom, and so are cells under any sloped pipe brick that reaches
-into them, since such a brick cannot be cut.
-
-#### A lifted flat band
-
-A lifted flat band is built the same way as a lifted tube: its flat bricks
-are kept where the curve is still in its plane, and the rest is columns
-between an underside and a top (`lifted_band` in `spec.rs`). Only the
-section differs. A band's section is a rectangle, $`t`$ thick across the
-curve in the plane it lay in and $`D`$ deep the other way, and it stands
-square to the curve as the tube's octagon does. Where the curve climbs with
-slope $`m`$, the top and underside of an upright column are at
-
-```math
-z_{\pm} = \ell \pm \tfrac{D}{2}\sqrt{1 + m^2}
-```
-
-The band's two faces in its plane stay exactly upright however the curve
-climbs, so in upright columns they are walls, and the ground the columns
-stand on is the flat band's own outline. That outline has already been
-fitted, with long three-cornered bricks, by the outline fitter of 7.2. So
-the ground is taken from the flat band's bricks: one cell for each cell of a
-block, and half a box for each three-cornered brick, which is then given
-one sloped brick on top and one underneath, as long as the brick itself. A
-three-cornered brick is kept only where the band's top climbs no more than
-a cell and a half from one of its corners to another (`LONG_RISE`). One
-brick cannot follow a top that bends along it. Where a brick is given up,
-its ground is whole cells with their notches filled, as for a tube.
-
-Where the curve climbs steeply the columns are laid on their sides, as a
-tube's are. A rectangle has two pairs of faces, and for columns along any
-axis the pair that faces more nearly along the columns is their top and
-underside, and the other pair is the walls they stop at (`band_over` in
-`spec.rs`). The walls are taken to run straight along the columns. That is
-exact when the curve runs square to the columns as seen from above. When
-it does not, the rectangle is built as a slanted four-sided figure with the
-same top, underside and width through its middle.
-
-The band was first built from the flat band's own bricks, each moved up or
-down to the curve's height where it stood, with a sloped brick on top and
-the matching brick underneath where the curve climbed. That kept the
-fitted outline everywhere, and failed in two ways. A long three-cornered
-brick of the outline cannot be bent, so where the curve climbed along one
-it was moved whole and stood out of the band as a slab. And where the
-curve climbed more than a cell per cell, a cell's corners were further
-apart than the band was deep, and the cell became a plain block. The form
-was also measured as the flat band's rectangle slid straight up and down,
-which is thinner the steeper it climbs.
-
-| Form | Stepped before | Stepped now |
-|---|---|---|
-| ring of radius 8, 2 thick and 2 deep, pulled up by 7.5 and 3.5 | 23.9% | 11.2% |
-| the same ring 3.5 thick | 16.3% | 8.9% |
-| ring of radius 20, 4 thick and 3 deep, pulled up by 5 | 3.5% | 2.3% |
-| ring of radius 16, 4 thick and 4 deep, pulled up by 16 | 13.9% | 8.6% |
-| round arch of span 32, 3 thick and 4 deep, its crown pulled out by 8 | 10.9% | 5.7% |
-
-In these lifted forms, and nowhere else, two bricks may share a box, as
-the two halves of a cell folded along its diagonal.
+A flat curve pulled out of its plane by an added point was once built
+another way: as columns standing between a sloped top and a sloped
+underside, with the part still in the plane keeping its flat bricks.
+Added points were removed from every form but a patch of grass, because
+they gave bad results on the sphere and on every other form, and that
+builder went with them. No curve without an added point ever reached it.
+A curve that lies flat cannot leave its plane by being mirrored either:
+the mirror moves points only along its own axis, and a curve lying flat
+across that axis never crosses the mirror, so it is kept whole.
 
 ### 7.8 Stepping stones
 
@@ -1514,6 +1728,59 @@ stones out afterwards from the finished bricks alone (`pieces` in
 lie side by side. That function remains, and the tests use it to check
 that a path's bricks fall into separate stones.
 
+#### Stones round a box
+
+A region's stones are pushed through the form, so on a **Cube** they
+showed on its top and bottom and, on its sides, as their ends from top to
+bottom (the user, 2026-11-24). A box with room for it is laid instead as
+a core in the ground colour and stones over all six faces, each face's
+stones $`d`$ cells deep, where $`d`$ is a fifth of the **Stone size**
+rounded, and 1 at the least (`stones_box` in
+[core/src/spec/faces.rs](../core/src/spec/faces.rs) and `lay_box_stones`
+in [core/src/pattern/stones.rs](../core/src/pattern/stones.rs)). The box
+needs more than $`2d + 1`$ cells each way, and a hollow one walls thicker
+than $`d`$; a thinner box is a floor, and keeps its stones pushed through.
+
+The points are scattered over the box's surface by throwing darts, as
+over a region, and kept apart by their distance through the air. A point
+is not kept apart from the points of the face opposite its own, which a
+thin box has a few cells away: those are apart already round the edge,
+and kept apart through the box too they thinned out both faces.
+
+Each place on the box belongs to the stone whose point is nearest it
+through the air. On one face those are the stones of its own points and
+of the points on the four faces round it. A point $`b`$ on a face next to
+it stands a height $`h_b`$ off the face's plane, and seen on the plane it
+is at $`b'`$. A place $`p`$ on the face is as far from $`a`$ as from $`b`$
+where
+
+```math
+\lvert p - a' \rvert^2 + h_a^2 = \lvert p - b' \rvert^2 + h_b^2
+```
+
+which is a straight line across the face at right angles to $`a'b'`$,
+
+```math
+\text{far} = \frac{\lvert b' \rvert^2 - \lvert a' \rvert^2 + h_b^2 - h_a^2}{2\,\lvert b' - a' \rvert}
+```
+
+along the direction from $`a'`$ to $`b'`$. With both heights 0 this is the
+line half way between two points of one face, as before. The division is
+a [power diagram](https://en.wikipedia.org/wiki/Power_diagram), and each
+line is kept as a stone's other lines are, so the stones of a face are
+shaped and fitted by the machinery above. A place on an edge is on both
+faces, and as far from each point whichever face it is seen from, so the
+line between two stones crosses the edge at the same place on both: a
+stone that reaches an edge goes on round it as the same stone, with the
+same number.
+
+The faces are laid in the order of a patterned box (top and bottom, then
+the two across x, then the two across y). Each takes its own cells less
+the strips $`d`$ wide along its edges that the faces before it took, and
+its region runs a stone past those cells, so that a stone is not drawn
+in where it runs on over an edge: the cells cut it square there. The
+stones are numbered 1 to 7, and the core, 0, shows in the gaps.
+
 #### Why not wave function collapse
 
 The patterns were asked for under the name of
@@ -1581,12 +1848,11 @@ A tile could once be set larger than one cell, and wider than it was deep.
 That drew the same pattern coarser or stretched and did nothing else a
 player wanted, so a tile is now always one cell.
 
-A form with a tile pattern is also built at the finest brick
-size whatever the brick budget (section 9). The budget keeps a solid form
-from being more bricks than it needs, and a pattern needs every one of its
-bricks. A rug 240 cells by 160 is some twenty thousand bricks, and kept
-within a budget of 2,500 it was built three times coarser. A larger brick
-size can still be chosen by name.
+A pattern needs every one of its bricks: a rug 240 cells by 160 is some
+twenty thousand bricks. When a brick budget still chose the brick size,
+a pattern was exempt from it, because kept within a budget of 2,500 that
+rug was built three times coarser. Every form is now built at the finest
+size that fits (section 9), so a pattern needs no rule of its own.
 
 The medallions and the rug are their own mirror images, and their tiles
 are set out from the middle of the floor. Set out on the
@@ -1925,34 +2191,80 @@ L = 4s + m, \qquad D = \text{round}(1.5\,s) + m
 At the usual size of 2 a brick is 8 tiles long and 3 deep before its
 mortar.
 
-Course $`r`$ begins at the line $`y_r`$, and brick $`k`$ of that course at
-the joint $`x_{r,k}`$:
+With both staggers unticked the bricks are all alike. Course $`r`$
+begins at the line $`y_r = rD`$, and brick $`k`$ of that course at the
+joint $`x_{r,k} = kL - o_r`$, where $`o_r`$ is how far the course is moved
+along (see the stagger below). A place belongs to the course whose two
+lines it lies between, and in it to the brick whose two joints it lies
+between.
 
-```math
-y_r = rD + \text{round}\big(0.9\,u_2\,(n_r - \tfrac{1}{2})\,(D - m - 1)\big)
-```
+##### Bricks: the two staggers
 
-```math
-x_{r,k} = kL - o_r + \text{round}\big(0.9\,u_1\,(n_{r,k} - \tfrac{1}{2})\,(L - m - 1)\big)
-```
+The user asked for two rules (2026-11-24). **Horizontal Stagger**: no
+brick's top or bottom edge may start and end where the edge of the brick
+over or under it does, so that no two of its corners meet both corners of
+that brick. **Vertical Stagger**: the same for the left and right sides of
+bricks side by side. Two sliders, **Uneven along** and **Uneven across**,
+moved each joint and each line between courses by an amount of its own,
+and kept the rules only by chance: a joint moved one way in one course
+and the other way in the next could land on the same tile, and every brick
+of a course still had the course's top and bottom.
 
-$`u_1`$ and $`u_2`$ are **Uneven along** and **Uneven across** as numbers
-from 0 to 1. $`n_r`$ and $`n_{r,k}`$ are numbers from 0 to 1 that belong
-to the course and to the brick, worked out from the seed. $`o_r`$ is how
-far the course is moved along (see the stagger below). A place belongs to
-the course whose two lines it lies between, and in it to the brick whose
-two joints it lies between.
+So with either stagger ticked the bricks are laid out course by course
+(`Laid` in [core/src/pattern/laid.rs](../core/src/pattern/laid.rs)). A
+course's upright joints come from a search that takes a length at random
+among those that keep the rules, the usual lengths first, and backs up a
+brick when the rest of the course cannot be laid.
 
-With both settings at 0 the lines are evenly spaced and the bricks are all
-alike. As a setting rises, each line moves by an amount of its own.
-$`L - m - 1`$ is what a brick has to spare over one tile of brick, and a
-line moves by less than half of that, so no brick is squeezed to nothing.
-Every line is rounded to a whole tile, so every brick stays a rectangle of
-whole tiles whatever the settings. For example, at size 2 with mortar,
-$`L = 9`$ and $`D = 4`$. A joint has 7 tiles to spare and moves by up to 3
-at $`u_1 = 1`$. A course line has 2 to spare and moves by 1 at most, and
-by nothing while $`u_2`$ is under about 0.56, because the product rounds
-to 0.
+- With Horizontal alone every brick is a course deep, so the courses are
+  level. No brick is a brick under it end to end, and no upright joint
+  stands on one in the course under it; where the bricks are long enough
+  the joints keep two tiles off the joints under them.
+- With Vertical, every upright joint is shared by two courses, the one it
+  is laid in and the next, and the line between them steps a tile up or
+  down there. Two bricks side by side meet at a joint shared with the
+  course under them, where their bottoms differ, or with the course over
+  them, where their tops differ. A brick is a course high, a tile less or
+  a tile more. Each course leaves the next room to keep the rules: two
+  joints the next will share are no further apart than the longest brick,
+  and a brick between two of them is long enough to be split in two.
+
+Bricks are between three fifths and seven fifths of the usual length where
+they can be. The bricks were first laid one at a time on the lowest
+stretch of what was laid, as a skyline packs rectangles; with both
+staggers a stretch that was one brick's top had to be split in two, the
+two could not share a top, and the stretches narrowed until a narrow brick
+was grown, again and again, into a pillar several courses tall. Laid in
+courses, none is. The floor is laid with a margin round it, so a brick the
+edge cuts keeps the rules too. Tests lay every size, with and without
+mortar, on three floors and twelve seeds, and check every pair of bricks
+that touch, and that no brick is taller than its course and a tile.
+
+##### Bricks and cobblestone round a box
+
+A box's four sides are laid as one strip round it (`wrap_box` in
+[core/src/pattern/wrapped.rs](../core/src/pattern/wrapped.rs)), so
+courses and joints run on round each corner at the same heights. With
+level courses each course has a brick at each corner, one block reaching
+round onto both faces, its long side on one face and its end (half a
+brick) on the next, the other way round in the next course, as a wall's
+corners are bonded. With Vertical no joint is laid within two tiles of a
+corner, so the brick there runs a few tiles round it. The courses are
+counted from the top, so the top course is whole, and fitted to the
+box's height so the strip ends level at the bottom too. The top course's
+bricks are half a brick deep, as the top of a wall is, and the top face is
+laid within them with a tile of mortar round it; the bottom the same.
+Cobbles round the sides are a whole number of stones round the box and a
+whole number of rows down it, with no row above the top or below the
+bottom to leave slivers at the edges, and a stone at a corner is one stone
+round it. Each stone is laid as a few rectangles, the largest first, so
+that it is one body with its sloping sides as steps round it: laid row by
+row, as a face's tiles are, it was a stack of outlined slabs a cell tall,
+which read as long flat rectangles. The stones of the top and bottom rows
+run on over the edge half a stone deep, and the top and bottom are laid
+within them, their stones fitted to the face within its tile of mortar in
+the same way. Upright courses, and a box too
+small for a brick at each end of a side, keep their faces laid apart.
 
 ##### Cobblestone: one point to a square
 
@@ -1996,17 +2308,25 @@ has $`h = 0.25 - 0.5 = -0.25`$ and is mortar, and a place one tile past it
 has $`h = 0.5`$ and is brick. With **Mortar between** off, $`m = 0`$ and
 the pieces touch.
 
-Every brick has one of six numbers, odd and even by turns along a course,
-so two bricks side by side differ in shade even with no mortar between
-them. Every cobble has one of seven.
+Every brick has one of six numbers. Bricks all alike take them odd and
+even by turns along a course, so two bricks side by side differ in shade
+even with no mortar between them; bricks laid out by the staggers take
+a number no brick touching them has. A cobble has one of six too. The
+cobbles' points are a grid whose every other row is moved along by half a
+square, so counted in half squares along a row a point's neighbours are
+two away in its own row and one away in the rows above and below. That
+count taken in threes (0, 1, 2) differs between any two neighbours, which
+colours the cobbles in three as a honeycomb is coloured, and the seed
+makes each three one of two numbers. When the numbers were the seed's
+alone, more than half the cobbles touched one of their own number, and
+with no mortar the two read as one long stone.
 
-Each course of bricks is moved along from the one before. **Stagger** sets
-one share $`t`$ of a brick's length for every course, so that
-$`o_r = \text{round}(r\,L\,t)`$: a half is the usual bond, and nothing
-stacks the bricks in columns. **Uneven stagger** moves every course by an
-amount of its own, so the upright joints fall anywhere, as in a wall laid
-without a bond in mind. **Courses upright** swaps the two directions, so
-the courses run up the floor and the stagger is from side to side.
+Bricks all alike have each course moved along from the one before by one
+share $`t`$ of a brick's length, so that $`o_r = \text{round}(r\,L\,t)`$:
+a half is the usual bond, and nothing stacks the bricks in columns. The
+panel keeps it at a half; `stagger` in a save or over MCP sets it.
+**Courses upright** swaps the two directions, so the courses run up the
+floor, and the two staggers are said of the floor as it is seen.
 
 The tiles are then decided from four samples as for every style. A
 brick's sides lie on the grid's lines, so every tile of a wall of bricks
@@ -2021,7 +2341,11 @@ full. At its outline the brick stands a cell short of the wall's face,
 and one cell in from the outline it is whole, so its top slopes down to
 its edge all round. The mortar lies at the foot of the slope, one cell
 below the face. The form must be 2 cells or more deep, and a wall one
-cell deep is laid flat.
+cell deep is laid flat. The bevel is cut into every flat face, as the
+user asked (2026-11-24): the face opposite the top where the form is 3
+cells or more deep (`bevel_back_face`, which lays the top cells again
+there, turned over), the sides of a form, and all six faces of a box (see
+the last part of this section).
 
 The slope is found cell by cell (`lay_tiles`). For each cell of a brick
 in the top layer, the brick is asked at the cell's eight corners whether
@@ -2157,8 +2481,8 @@ triangles.
 
 A tile pattern is tiles pushed straight through a form, so it can be laid
 wherever the form is whole bricks from one face to the other. Two passes
-over the finished bricks use that, after the form has been fitted at
-brick size 1 (`pattern_flat_faces` and `pattern_side_faces` in
+over the finished bricks use that, after the form has been fitted, and
+only at brick size 1 (`pattern_flat_faces` and `pattern_side_faces` in
 [core/src/spec.rs](../core/src/spec.rs)).
 
 The first is for a form that is not flat all over, such as a disc with a
@@ -2214,13 +2538,34 @@ which made the rim a patchwork. Which cells are open to the air is asked
 of a grid with one entry for every cell of the form's box. A form whose
 box is over $`2^{26}`$ cells keeps its sides as they are.
 
+A **Cube** is not given that second pass. A box, solid or hollow and
+closed all round, is built again as a core one cell in from every face, in
+the ground colour, and over it a shell one cell deep, each of its six
+faces laid with the pattern over its whole area (`shell_box` in
+[core/src/spec/faces.rs](../core/src/spec/faces.rs)). The top and bottom
+are laid first, and a cell of an edge or a corner is the first face's.
+All six start the pattern at the box's lowest corner, so a course meets
+itself round an edge. What the shell holds depends on the pattern's
+depth: flat, the pattern as it is, mortar and all; with the mortar sunk,
+the bricks or stones alone, so the core shows a cell down in the gaps;
+bevelled, the bricks' bevelled tops alone, with the core at their foot.
+
+The second pass on a box left two faults. Tiles cut along a diagonal run
+through the box as two sloped bricks its whole height. A side cannot be
+laid over a sloped brick, so on cobblestone without mortar, whose stones
+meet in cut tiles, each side showed several thin lines of one colour from
+top to bottom (the user, 2026-11-24). And a closed hollow box was fitted
+as a floor, a frame and a lid, so the pattern was pushed through one pair
+of its walls over the frame alone, and those two faces had a square of
+plain ground in the middle over the hollow. A hollow box whose walls are
+one cell thick has no room for a core, and keeps the second pass.
+
 #### Why not wave function collapse for the tile patterns
 
 Wave function collapse was built and used for the first tile patterns, and
-then replaced. The solver is in
-[core/src/wfc.rs](../core/src/wfc.rs). It learns which tiles may sit side by
-side from a small sample picture, whose every small window becomes a tile,
-and fills the floor so that neighbouring tiles agree. The first styles were
+then replaced, and its solver has since been removed. It learned which tiles may sit side by
+side from a small sample picture, whose every small window became a tile,
+and filled the floor so that neighbouring tiles agreed. The first styles were
 small sample pictures of repeated motifs, and the solver strewed each
 sample's motifs over the floor.
 
@@ -2238,10 +2583,8 @@ faults of its floors follow from that.
 
 The drawn rules work the other way. They start from the large figures and
 work down to the tile, so the middle, the symmetry and the sizes are
-decided first. The sampled styles and their samples were removed. `wfc.rs` is kept, with its tests, and no pattern calls it at
-present. A pattern made only of small repeated motifs, with no figure
-larger than a few tiles, is the case it still suits (see
-[future-work.md](future-work.md)).
+decided first. The sampled styles, their samples and the solver were
+removed.
 
 ### 7.10 Trees, bushes and flowers
 
@@ -2360,8 +2703,13 @@ x(t) = \frac{a\,H}{2.7}\left(1 - (1 - t)^{2.7}\right)
 
 to one side of its foot, where $`a`$ is the slope at the foot, set by
 **Lean** up to 0.85. The slope is $`a\,(1 - t)^{1.7}`$, which is steepest
-at the foot and zero at the top. The trunk is swollen at the foot to about
-1.7 times its width higher up, and hardly tapers above that.
+at the foot and zero at the top. The trunk swells slightly at the foot, by
+0.3 of its thickness, and tapers by a fifth from foot to crown; a coconut
+palm's trunk is "slender and slightly swollen at the base"
+([World Agroforestry](https://apps.worldagroforestry.org/treedb/AFTPDFS/Cocos_nucifera.PDF)).
+A date palm swells by three quarters of its thickness, as every palm did
+before 2026-11-18: made a near column, it looked worse to the user on the
+pictures.
 
 The trunk is eight-sided. Its section is taken level and not square to the
 lean, so four of its eight faces lie on the grid's own planes at any lean
@@ -2515,6 +2863,154 @@ close-angled, and an oak's fewer and crooked. The skeleton under them is
 the tree's own: the same seed bare and in leaf is the same tree, limb for
 limb.
 
+#### Ivy and vines
+
+An oak, a beech, a birch or a Scots pine may carry ivy, and a kapok
+vines: the plant's **Ivy** (or **Vines**) box, in
+[core/src/tree/climber.rs](../core/src/tree/climber.rs). Common ivy,
+[*Hedera helix*](https://en.wikipedia.org/wiki/Hedera_helix), roots into
+bark and climbs most broadleaf trees of Europe's woods and many conifers,
+and an old oak clad in it is the usual picture of it. The weeping willow
+is left out because its curtains hang to the ground round its trunk, so
+ivy on it would not be seen. The Japanese cherry is a garden tree kept
+clear. A spruce's boughs and a cypress's foliage reach the ground. Palms,
+cacti and succulents grow where ivy does not. A rainforest's tall trees
+carry [lianas](https://en.wikipedia.org/wiki/Liana), woody climbers rooted
+in the ground that climb to the canopy and hang from it; palms rarely do,
+having no limbs to run out on.
+
+The box shows only on a tree big enough for it: ivy on one 40 tall or
+more whose trunk is at least four cells across at its foot, and vines on
+a kapok 70 tall or more. A patch of ivy is two or three cells thick, and
+on a trunk three cells across (a birch's at any height, unless widened)
+it doubled the trunk's width. The trunk's width is worked out by the
+rule the trunk is grown by (`broadleaf::trunk_girth`), without growing
+it, so the panel can ask every frame. A box ticked on a tree then made
+too small is unticked as the tree is built, with a note saying why,
+which stays until the plant's kind, height or trunk changes.
+
+Ivy is grown after the tree, from its skeleton and from numbers of its
+own, so a tree with the box unticked is the tree it was, part for part.
+Three to eight strands climb the trunk, one for every three cells round
+it, each to between 0.45 and 1.05 of its height, wandering a little round
+it. At each step of 1.4 to 2.2 cells the bark is found by walking out
+from the trunk's middle, a quarter cell at a time, until the distance of
+the tree's wood (the exact distance of its trunk's and limbs' parts) is
+above 0. A stem 1.2 cells thick is laid along the bark, and a patch of
+leaves is set there 90 times in 100 at the foot, fewer higher up. A patch
+is a flattened ball 1.8 to 2.6 cells thick, 3.2 to 6 tall and up to 5.6
+wide, lying against the bark with its middle three fifths of its
+thickness out, so its inner side is two fifths into the wood. So every
+patch touches the bark and none floats, and none is deeper in the bark
+than that: a brick takes the colour of the part it is deepest in, so a
+cell deeper than two fifths of a patch is bark. A patch is held to what a
+trunk of its radius stays under, so its edges lie against the bark. It
+lies square to the bark, the way the wood's distance grows fastest, so
+that on a flared foot or a root it lies along the slope (stood upright,
+its top stood off the bark there). Some strands go on up the main limbs,
+on their tops and sides, but not where a limb is still within the trunk's
+top, a crotch between limbs where ivy would be hidden. Its leaves are lit
+where open sky is just over them and dark under a patch's overhang, on a
+finer pattern than a crown's, since an ivy leaf is a cell and a crown's
+cluster three.
+
+Three rules keep every cell of ivy at the surface, with open air within
+two cells of it, and joined to the wood. No patch, nor the spray standing
+out from it, stands more than 1.75 cells off the wood: a cell at the bark
+has its middle up to a quarter cell into it, and the cell two out from it
+is filled when the leaves reach over that one's middle; patches drawn up
+to 2.1 cells off, and sprays to 2.7, buried the leaves under them where
+several lay over each other. No patch or stem is laid where the bark is
+closed in, where the wood comes within 1.6 cells of a point 2.5 out from
+it, straight out or leant 45 degrees up or to a side (2.0 or more off a
+trunk's side): in a crotch, between roots, or under a limb leaving just
+over it, ivy fills the space to the other wood and buries itself. And
+none is laid among the crown's leaves: a strand up a trunk that carries on
+up through the crown (a birch's) lays nothing where leaves come within 1.5
+cells of a point 1.5 out from the bark, and a run along a limb stops
+there, since the leaves take the cells round the limb and ivy among
+them touches no wood, or is buried in them. At the start (growth 50 and
+under) it stops for good; grown on, it lays nothing while covered and
+goes on to the open bark beyond.
+
+Vines follow a liana's growth round the tree's own trunk and limbs: two
+or three stems up the trunk's low y side, which the kapok's buttresses
+leave clear, each with a thinner one twined round it; along the main
+limbs that run out, leafy where they reach the light; and stems hanging
+from under the limbs to a quarter to three fifths of the tree's height,
+straight with leaves at their ends, or in loops between two places. The
+runs and the stems up the trunk lay nothing where the crown's leaves
+cover them, by the same rule as ivy's, and go on past (a kapok's leaves
+lie over its limbs, and the places to hang from are under them). A
+hanging stem hangs clear of the tree, half a cell off every leaf and,
+away from its place, off the wood: one that would pass through the crown
+or a limb below, or meet a buttress, ends over it with its leaves, one
+whose place is among the leaves is not hung, and a loop that would pass
+through the tree (between limbs on either side of the trunk its chord
+went through it) hangs straight instead. Stems hanging from among the
+leaves were cut off from the limb by them, and hung floating, 40 cells
+long on a kapok 150 tall. A hanging stem's radius is 0.85: the fit gives
+a stem a cell at every height only from 0.8, where a quarter of it, run
+down between four cells, is over half a cell; at 0.6 the end of one hung
+cut off from it.
+
+With the box ticked, a slider sets how far the ivy has grown (**Ivy
+growth**) or how long the vines are (**Vine length**), the tree's
+`growth`, 0 to 100. Ivy takes years to climb a tree, a few strands at the
+foot of a young one and a coat over the trunk and the lower limbs of an
+old one, and a liana's runs and hanging stems lengthen as it grows. At
+50, where it starts, the tree is what the box grew before the slider,
+as near as the rules above leave it (pinned in `core/tests/pinned.rs`;
+the pins were taken anew when those rules came, on 2026-11-22, and moved
+every tree with ivy or vines a little). The ivy of 50 is
+grown at every value, from the same numbers in the same order, so moving
+the slider changes how much of it there is and not which ivy it is.
+Under 50 it is laid only up to a height that falls from over the highest
+it can reach (the fork, or three quarters along a main limb) to a tenth
+of that at 0: some of the same strands, a few at the foot of the trunk.
+Over 50 it grows on after, from the numbers that follow: each strand
+that stopped short climbs on towards the fork, half as many strands
+again climb between them, the runs along the limbs run on to three
+quarters of a limb, passing under the leaves that stopped them at the
+start (one stopped goes on from there by as much more as it has grown,
+so it creeps rather than leaps), the limbs not climbed are taken, every
+one at 100, and a second run climbs each climbed limb's other side, from
+nothing at 50 to three quarters along at 100. Before, a run stopped for
+good at the first leaves over its limb, 17 to 35 cells along, and an
+oak's ivy seemed to end at the top of its trunk (an oak 110 tall, seed
+3, at 100: 224 cells out along the limbs; now 1,159). The patches grown on are closer together and more often, and a
+little flatter, since a coat of patches as thick as lone ones buries its
+own leaves. Growing on also keeps clear of the trunk's girth (and up to
+two cells more) where a limb leaves it, and of the first stretch of a
+limb rising from an oak's fork, where the crotches between all the limbs
+would fill. Vines are grown the same way: under 50 the runs are laid part
+of the way (three tenths at 0) and the stems hang shorter (a quarter as
+far at 0); over 50 the runs run on to nearly the limbs' ends and the
+stems hang further, to 2 cells over the ground at 100, a hanging stem
+thickening from 0.85 to 1.0 (a liana thickens as it grows). Whether a
+stem hangs straight or in a loop does not change the numbers drawn for
+the stems after it. A test holds the ivy's cells and the vines' stems to
+rising from 0 to 50 to 100, every cell still climbing the wood
+(`tree::tests_climber`).
+
+They are one solid with the tree and fitted with it at the closest fit,
+so their outline is as exact as the leaves', and no brick of them shares
+a cell with one of the tree. Their colours are four numbers past a tree's
+eight (`IVY_STEM` to `IVY_LIGHT`). The kinds that carry them have twelve
+colours in each set: an oak's eight are all in use, and ivy, evergreen,
+is green on an oak in its autumn gold. A set of eight, a player's own,
+paints them by going round (`pattern::colour_of`): the stems as a leaf
+and the leaves as the tree's own three greens. A test holds every cell of
+ivy or vines to being joined to the wood (a birch's black marks are
+wood too) through cells of them, within two cells of open air, and in no
+cell another brick fills (`tree::tests_climber`), among them the three
+trees found failing at the start: a kapok 150 tall at seed 18, whose
+leaves at a hanging stem's end were cut off from it, and a beech and a
+thin birch with a cell of ivy buried. A sweep of 51 trees of every kind
+at growth 0, 25, 50, 75 and 100, run while the rules were made and not
+kept as a test, found 40 of its 255 builds failing before them and none
+of some 2,000 after.
+
 #### The bushes
 
 <img src="images/plant-boxwood.png" width="330" alt="A boxwood bush in bricks: a dense rounded mound of lumpy green foliage, lighter on top, on several short stems">
@@ -2635,7 +3131,7 @@ one cell outside the plain arch at the most, on any face, and the
 opening keeps its shape. Measured on arches 60 across, 10 thick and 12
 deep, the opening of a round arch is 46 wide and 25 high plain and 45 by
 25 as hedge, a pointed arch's 48 by 44 and 47 by 45, and a parabolic
-arch's 36 by 25 and 37 by 25.
+arch's (now the conic arch at weight 1) 36 by 25 and 37 by 25.
 
 The band is enlarged by that cell because of what was measured without
 it. Held inside the band itself, as a hedge's tufts are held inside its
@@ -2774,7 +3270,9 @@ any outline. It is a surface. Under the blades is a skin of soil two
 cells thick in a colour of its own, so that a patch set on a floor leaves
 no gap and a hill is closed on top. Under a hill there is nothing.
 
-Grass is the one plant that is not fitted. A lawn is a height field with
+A lawn is the Landscape form, with settings of its own
+(`grass::Grass`): it was a kind of plant until 2026-11-18, and kept its
+settings in fields meant for other forms. It is not fitted. A lawn is a height field with
 things standing on it: the ground has one height at each place, so every
 brick can be written down from that height, as a bookcase's are from its
 size (section 7.12). It was first grown as the other plants are, soil,
@@ -2804,6 +3302,17 @@ falls on the same curve from there to its edge, which leaves a level
 terrace with a bank that runs back into the hill. The touches are applied
 in the order they were made, as strokes are.
 
+In the editor both kinds of push are one mode of the brush, Elevation.
+Alt + click makes a touch with $`a = 0`$ where the grass was clicked, and
+dragging the mouse with the button down sets $`a`$ to how far the cursor
+has risen or fallen from the click: up for a hill, down for a hollow. The
+height is measured from the click and not from the touch's dot, which
+stands at the foot of the lawn, because the click is on top of the grass:
+measured from the dot, the first small movement would have raised a hill
+as tall as the blades. Push up and Push down, which came before, each had
+an amount set on a slider before the click, and kept it where Elevation
+keeps $`a`$, so a lawn saved with them reads the same.
+
 A touch may have a sharp edge. It then does all it does out to a band at
 the edge of its range, a fifth of the range wide and two cells at least,
 and falls away over that band on the same curve. Pushing up makes a
@@ -2823,9 +3332,9 @@ flattening touch has 16, so a lawn saved before reads as it was.
 
 A touch may also be a stroke: with Ctrl held while the button is down,
 the same touch is made again wherever the cursor has moved 0.4 of the
-brush's range along the ground. A patch takes 240 touches. A touch is one
-of the form's added points, so it is undone, saved and copied like any
-other. A brush dragged across the ground was considered and not built:
+brush's range along the ground. A patch takes 480 touches. A touch is one
+of the form's added points, which grass alone has, so it is undone, saved
+and copied with the form. A brush dragged across the ground was considered and not built:
 the ground it leaves would have to be kept as a grid of heights in the
 form, where everything a form keeps now is a few numbers a person can
 read.
@@ -2859,6 +3368,238 @@ cliff and the height water falls onto it from, and `Ground::slope` gives
 the rise each way from the heights of the cells beside it. Making the
 table takes about a third of a lawn's build from nothing.
 
+##### The edge
+
+A lawn's ground once kept its height right up to its outline. Raised
+ground then ended in the skin of soil two cells thick, standing in the
+air over the floor, and a landscape looked as if it hovered. The user
+asked on 2026-11-18 whether its edges could be pinned to the ground with
+a slope. With **Slope down to the ground at the edges** ticked, which a
+new lawn is, the ground is held under a bank that rises from the outline
+at the slope $`k`$ set by **Edge slope** (0.25 to 1, and 0.5 to begin
+with):
+
+```math
+h' = \operatorname{sign}(h)\,\max\bigl(0,\ \operatorname{smin}(|h|,\ k\,d)\bigr),
+\qquad
+\operatorname{smin}(a, b) = \min(a, b) - \frac{\max(c - |a - b|,\ 0)^2}{4c}
+```
+
+Here $`h`$ is the height the touches make, $`d`$ is how far the cell's
+middle is inside the outline, and $`c = 2`$. The ground is brought down
+to $`k\,d`$ where it is higher than that, so the bank reaches in as far
+as the ground is high, $`h / k`$, and a higher landscape has a wider
+bank. Ground dug below the floor is held the same way from underneath,
+so a hollow cut by the outline rises to the floor there. Where $`|h|`$
+is at least $`c`$ below $`k\,d`$ the ground is left as the touches made
+it, to the bit, so a lawn with nothing raised or dug near its outline is
+the lawn it was. Unticked, every lawn is the bricks it was before the
+bank existed, which the test
+`the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds`
+holds five lawns to.
+
+The lower of the two heights is taken by the quadratic smooth minimum
+([Quilez](https://iquilezles.org/articles/smin/)), which bends from one
+to the other over $`c`$ of height, four cells across at one in two. So
+the bank runs into the ground above it with no crease: along a row
+through a slab raised 16, the slope changes by about 0.06 from one
+cell to the next, where the plain minimum changes it by the whole 0.5 at
+one cell. The smooth minimum's slope is a weighted mean of the two
+slopes it is between, so on level ground the bank is no steeper than
+$`k`$. Clamping at 0 keeps the smooth minimum, which dips below the lower
+of the two by up to $`c/4`$ where they meet, from going under the floor
+at the outline.
+
+Easing the height by a factor, $`h \cdot \operatorname{smoothstep}(d / w)`$
+with a width $`w`$ from the height there, was the other way. The bank's
+slope would then depend on how fast the ground rises inwards as well,
+and where it rises steeply, at a table near the outline, the product
+dips. That dip is a hollow at the table's foot, which the flood would
+fill with a pond. Taking the lower of two heights makes no hollow the
+ground did not have, because the distance from the outline has no low
+point inside it.
+
+The distance is worked out from the lawn's line, as whether a cell is
+covered is. Inside a closed outline it is the reach plus the distance to
+the line, and elsewhere the reach less that distance, which is 0 where
+the lawn stops covering. Both are at most the true distance to the edge,
+since a way out from inside crosses the line and then goes the reach
+further, and both change by at most a cell for a cell. The bank is
+therefore no steeper than $`k`$ anywhere, and where an outline turns in
+on itself it is a little gentler than it need be. The distances take as
+long as the cells' coverage, so they are worked out once for an outline
+and kept with the ground (`Made::far`): a touch changes heights and not
+where the outline is. Changing the tick or the slope builds the lawn
+again from nothing.
+
+Everything that reads the ground reads the held height: the soil, the
+cliffs, the flood that finds raised ponds and the streams' banks. The
+touches' own heights are kept beside it, since the next touch is
+applied to them. What follows from that:
+
+- **Soil.** The column under a cell goes down to one under the lowest
+  top beside it, so at the outline it reaches the floor, and the
+  sloped bricks that fill a step of one cell make the bank a ramp.
+- **Water.** A lawn's ponds stand $`w`$ below the floor, so water stands
+  only where the held ground is more than $`w + 1`$ down, which is
+  $`(w + 1) / k`$ or more from the outline: 8 cells at one in two with
+  the usual 3. The flood is of the held ground, so a raised hollow near
+  the outline spills over the bank and holds no more than its rim
+  allows, and the rule that a raised pond's banks never go down the far
+  side of its rim keeps its water off the bank. The test
+  `no_water_stands_on_the_bank_at_a_landscapes_edge` checks a pond dug
+  against the outline and eight landscapes from Randomize.
+- **Cliffs.** A bank is steep ground like any other, and is a cliff by
+  the same thresholds. At one in two it is under three quarters of the
+  first threshold at **Cliffs** 2 even where the steepness is made 1.15
+  times more, so it keeps all its grass; at **Cliffs** 3 it thins a
+  little. At one in one it is bare soil at **Cliffs** 3 and in patches
+  at 2. Nothing else keeps cliffs off a bank.
+- **Plants.** Randomize plants nowhere steeper than 0.45, so at one in
+  two it keeps off the steep part of a bank and plants its foot and its
+  knee; on a gentler bank it plants on it as on any slope. Blades stand
+  on the soil of their own cell, so they follow the bank, and grow on it
+  about as thickly as on level ground.
+
+##### The foot of the edge
+
+In the game a build rests on its lowest brick, which on a landscape with
+a pond was the pond's bed, below the level the edge slopes down to. The
+edge then hung above the ground by the pond's depth (the user,
+2026-11-19). So the edge comes down to the deepest ground: $`D`$, the
+depth under the lawn's level of the lowest the touches make any covered
+cell, in whole cells (`grass::deepest`), no more than **Max depth**. With
+the slope, the ground everywhere is held under the bank
+$`k\,d + c`$ ($`d`$ the distance inside the outline, negative outside,
+$`c`$ the knee), by the smooth minimum, and over $`-D`$ (`grass::banked`):
+the bank meets level ground at the outline and goes on down past it to
+the foot $`(D + c)/k`$ outside, and the landscape covers that far. The
+ground grown so is the landscape's like the rest: the touches make it,
+and the bank only holds it down, so a touch there digs it and the foot
+goes deeper and further out ($`D`$ is worked out again over the grown
+cells until it holds). The user found the first way, a skirt laid by a
+rule of its own outside the lawn, "not interactable": a click there made
+a touch that changed nothing. The bank goes through the lawn's level at
+the outline whatever $`D`$ is, so ground inside the outline does not move
+when the landscape grows. The editor draws each dot where the edge is
+as built, along the outline's outward direction at that point: the last
+covered cell, stepping in half a cell at a time from the slope's foot
+and the most the edge wobbles past it (`state::edge_from`, once a build),
+and at the ground's height there. That is out by the growth and down at
+the slope's foot, and in where Curviness rounds a corner. A
+drag moves the point by as much as its dot (`State::grown_out`); kept at
+the grown edge, the points would move the outline, and the bank and the
+ground with it, whenever a touch dug deeper. Water stands only where it
+is held in: the lawn's own water in a hollow open to the edge, over the
+slope or through ground dug at the outline, drains (a flood fill from
+the edge through the cells of that water), and the slope outside the
+outline has no water, sand or reeds. The flood that finds the ponds'
+levels and the streams covers the area inside the outline alone: with
+the grown slope in it, a raised pond near the outline spilled over the
+bank, and its stream ran off the landscape and not to the pond below.
+Dug deeper than **Max depth**, the ground stops at it; the touches' own
+depth is kept beside it (`Ground::dug`), and the editor says under the
+slider, and MCP in `depth_held_because`, how deep the brush digs and
+where the ground stopped, since a dig that stopped without a word reads
+as a brush that does nothing. The ground's table grows with the landscape, in steps of 16 cells,
+and is made again on a larger one when a touch takes it past its edge.
+Without the slope, the soil of every cell at the outline is a wall down
+to $`-D`$. Nothing anywhere goes
+under that foot: a column reaching down to a lower neighbour, a rock's
+bed and a stream's bed are all held at it. The test
+`the_lowest_brick_of_a_landscape_is_the_foot_of_its_edge` checks that the
+lowest brick is the foot and that every cell at the outline reaches it,
+on the lawns of the tests and five from Randomize, with the slope and
+without.
+
+The bank goes outside the outline and not inside, and the lawn is not
+lifted. Each of the three stands the lawn $`D`$ over the ground with a
+bank about $`D/k`$ wide. Inside, the bank takes the lawn: a pond dug 12 deep at
+one in two took 24 cells off every side, ate into ponds near the
+outline and took the table from under Randomize's fall on most seeds.
+Lifting the lawn moves its surface, the plants on it and the forms
+beside it up by the depth of whatever was dug last. Outside, the lawn is
+the lawn it was, cell for cell, and the slope round it grows. Digging
+deeper than the deepest so far changes the slope all round, so that
+touch lays the whole lawn again where another lays the tiles it reaches.
+
+**The outline.** A landscape is the area inside its dots: a cell is
+covered where its middle is inside the outline (or on the slope grown
+round it). **Curviness** $`v`$ blends the straight outline through the
+dots towards the uniform cubic B-spline they pull towards, by
+$`\min(v/30, 1)`$ of the way, as a blend of the two signed distances, so
+the corners round off by degrees; past 30 the distance wobbles by
+$`6\,(v - 30)/70`$ cells times value noise on squares 17 across, by the
+seed. The B-spline and not the Catmull-Rom curve the spline form uses,
+which passes through every dot and bulges out between them: it keeps
+each corner. A save from before 2026-11-19, a strip along a line or an
+outline with a reach past it, opens with dots round the cells it covered:
+its edge followed cell side by cell side and made straight where it
+strays by under a cell and a half (`grass::legacy_outline`). At three
+quarters of a cell the steps along a gentle curve stayed, and a strip
+100 by 40 opened with 46 dots; at a cell and a half it has 12, and 2 to
+3 in a hundred of the cells at its edge change.
+
+##### A floating island
+
+With **Floating island** ticked, the lawn has no slope at its edge and no
+foot: under its soil is rock down to an underside (`grass::underside`),
+how deep under the lawn's level at each cell being the deepest of a bowl,
+$`0.45\,D\,t^{0.7}`$ for $`t`$ the cell's distance inside the outline as a
+share of the greatest, and of several half-ellipsoids,
+$`d\sqrt{1 - r^2}`$: one to three narrow tips as deep as $`D`$ or nearly,
+half way in or more, and four to twelve lumps a quarter to a half of the
+width across and a third to two thirds of $`D`$ deep, two in five of them
+drawn out into ridges two or three times as long. $`D`$ is **Protrusion**
+times the island's narrower width. Where two overlap the deeper shows, so
+they interlock; noise on squares 5 and 11 across makes the faces craggy;
+and there are two cells of rock at least under the outline. All of it is
+from the seed and the outline, worked out once for an outline and kept.
+Each cell's rock goes down to that depth and at least four cells under
+its soil's top, in steps of two cells, and is laid as a band of soil and
+then rock in level beds three cells thick, each bed's grey by its height
+and the square of 16 cells it is in. Beds at the same heights join across
+cells into slabs (`pattern::joined`), so the rock is some tens of cells
+to a brick.
+
+##### Rough ground
+
+A brush's hill is a raised cosine, so its flank rises evenly and each
+cell of height is a step of nearly the same width all the way down: the
+"ugly 1x1x1 microbrick diagonal staircase" the user did not want
+(2026-11-19). **Roughness** $`r`$ (0 to 1) changes the touches' height
+$`h`$ at a place $`p`$ before anything else reads it
+(`grass::roughened`):
+
+```math
+h' = h + r\,m(h)\,\bigl(T(h, p) - h + a(h)\,\ell(p)\bigr)
+```
+
+$`T`$ is a terrace: the height is cut into steps $`s(p)`$ tall, 1.5 to 4
+cells, starting at a level $`o(p)`$, and each step is level for a share
+$`w(p)`$ of it (0.2 to 0.75) and rises over the rest on a smoothstep. The
+three change slowly over the ground (value noise on squares 23, 13 and 37
+cells across), so the terraces' edges wander round the hill and their
+steps and treads differ. $`\ell`$ is lumps and dips, noise on squares 9
+and 4 across, and $`a(h) = \min(0.4 + 0.08|h|, 1.5)`$ makes them larger on
+higher ground. $`m(h)`$ is 0 within half a cell of the lawn's level and 1
+from three cells up or down, eased between, so level ground is untouched
+and the shore of a pond stays where the water was found.
+
+A terrace is a function of the height, so ground that rose still rises:
+only the lumps make a hollow, and at a cell and a half at most they are
+far short of the four cells under its rim a raised pond needs. Octaves of
+noise over the whole lawn were the other way, and were not taken: they
+roughen ground the user left level, and give every hill the same grain.
+Each place's number comes from its place and the seed alone, so a touch
+works it out only for the cells it reaches, and kept with the touches'
+heights (`Made::rough`) it costs a touch nothing more. Everything reads
+the rough height (the soil, the water, the flood, the skirt's depth)
+except the cliffs, which go by the smooth one: the risers of a rough hill
+are steeper than its flank, and read as cliffs they made a band of bare
+soil round every hill. The bank at the edge is laid over the rough
+ground as over the smooth, so it is no steeper than its slope.
+
 ##### Cliffs
 
 <img src="images/plant-cliffs.png" width="640" alt="Three hills pushed up with the same brush to three heights: the lowest is grass thinning on its flanks, the middle one bare soil in two browns with a tuft or two, the tallest grey rock in level beds with ledges">
@@ -2873,8 +3614,9 @@ each way over the cells to each side
 s = \tfrac{1}{2}\sqrt{(h_{x+1} - h_{x-1})^2 + (h_{y+1} - h_{y-1})^2}
 ```
 
-The heights are the ground's as it was sculpted, before any stream is
-cut into it, so a stream's own banks are no cliff. The steepness is
+The heights are the ground's as it was sculpted and held under the bank
+at the edge, before any stream is cut into it, so a stream's own banks
+are no cliff. The steepness is
 multiplied by a number between 0.85 and 1.15 that changes slowly over
 the ground
 ([value noise](https://en.wikipedia.org/wiki/Value_noise) on squares of
@@ -2944,11 +3686,21 @@ the surface down.
 A stone is a low dome up to five cells across and two high, lying on
 the bed. Reeds
 stand where the ground is within 2.6 of the water's level, as thickly as
-asked. A reed is a bulrush laid out by rule: a stem one cell wide that
-leans by a cell half way up, a brown head three cells across with its
-four corners sloped and a slope at each end, the stem's tip above the
-head, and a leaf that arches away from the foot. A reed that would stand
-in another is left out. Stones and reeds are placed by numbers worked out
+asked. Each place a reed stands has a stand of three to six blades,
+built after the user's "Smaller Pond Reeds" prefab: 154 micro wedges in
+a stand 23 by 24 cells and 32 tall. A blade is a strip one cell wide
+that leans out from the middle of its stand. It rises in runs of cells,
+each a little over half as tall as the one under it (12, 7, 4, 2, 1 for
+one 26 tall), and steps a cell outwards at the top of each, so it goes
+up straight and curves over. Each run is two upright micro wedges side
+by side, the lower one full at its foot and the upper one full at its
+head, so the strip slants smoothly from one cell to the next. The
+lowest run is the darker green, and one blade in three ends in a brown
+head of runs of 2, 2 and 1. A blade that would stand in another, or in
+the bank, is left out. Until 2026-11-18 a reed was a bulrush with a head
+three cells across, which the user found much too large beside the
+blades of grass. The Plant form's Reeds keep their own size, set by the
+form's Height and spread, and are not changed. Stones and reeds are placed by numbers worked out
 from where they are, so digging a pond leaves the lawn round it as it
 was.
 
@@ -3023,7 +3775,10 @@ cells deep, out of sight. The channel is cut 2.8 under the water over a
 width of two cells, with banks that rise over the next cell and a half
 or more, and water lies within 1.7 of the stream's middle: three cells
 across. It was six, which the soil needed when it was balls on the 2.4
-grid and a narrower channel closed over.
+grid and a narrower channel closed over. **River width** multiplies the
+1.7, and the bed's flat middle and the reach of the stream's sand widen
+by as much (the user asked for wider streams, 2026-11-19); a new lawn
+starts at 150%, a stream five cells across.
 
 <img src="images/plant-waterfall.png" width="420" alt="A pond on a table of raised ground, a notch in the table's edge, a sheet of water down a grey rock face in level beds, and a pond at its foot"> <img src="images/plant-waterfall-side.png" width="420" alt="The same fall from the side: the water stands against the rock face from the lip to the foot">
 
@@ -3047,6 +3802,77 @@ In the game's file the stream, the fall and the white water are the
 pond's water, and ice with it when frozen. Twelve streams are made at
 most, and a patch over 400,000 places of ground has no raised ponds.
 
+##### A pond open to the edge
+
+The lawn's own water in a hollow open to the landscape's edge would run
+off, and until 2026-11-20 none stood there: the hollow was dry, ringed by
+the sand of the level its water would have had. The user chose instead
+that such a pond stands at the lowest point of its rim, and falls over
+the rim there (`grass::spill`).
+
+After the cliffs are laid, the covered cells are flooded from the edge of
+what is covered inwards (a priority flood, as for raised ponds), which
+gives each cell its spill height $`s`$: the lowest a path out of it must
+climb to. The cells whose water would drain and lie under their spill
+height, side by side, are a basin, and every cell of one basin spills at
+one height. Water stands in a basin's cells that lie a cell or more under
+it, at $`\lfloor s \rfloor`$. The sand round the lawn's own level, which
+no water reaches now, is soil again, and sand is laid round the new
+level, from it to 1.2 over it and at most four cells from the water.
+
+The lip is the cell beside the basin whose own height is $`s`$ and
+which has a way out: a neighbour off the covered ground, or one whose
+spill height is lower. From it the fall goes down the steepest way, to
+the lowest neighbour lower than it whose spill height is under $`s`$, until
+none is lower: on a sloped edge, the landscape's foot. Each cell of the
+fall, with a cell to each side across its way, has water one cell deep
+that reaches up to the level of the cell before, as a stream's fall
+does, on rock; it lands in white water, and a pool of radius 2 round the
+landing that is no higher than it. Where the lip is on the outline of a
+lawn whose edge is a wall, the fall stands in the cell outside it, from a
+cell over the foot up to $`\lfloor s \rfloor`$, white at the bottom; off a
+floating island it hangs eight cells into the air and ends in spray.
+
+The tables are kept from one build to the next, and a build works out
+only the cells a touch reaches; so the cells the pass changes are noted
+with what they were, and put back before the next build, which runs the
+pass afresh on the whole table.
+
+##### How deep the water stands
+
+**River depth** $`R`$ and **Pond depth** $`P`$ set the beds of the water
+once it stands where it does, after the spill (`water::deepened`): the
+surface, and so the shore, does not move. Each cell of water that stands
+level (not a fall's) has $`d`$, its distance from the shore, a two-pass
+chamfer distance (Borgefors 1986, steps of 1 and 1.4), 1 beside dry
+ground. Its depth is
+
+```math
+\min\left(D,\; 1 + (d - 1)\,\frac{D - 1}{b - 1}\right)
+```
+
+rounded, with $`D, b`$ being $`R, 3`$ for a river's water and $`P, 6`$
+for a pond's: a cell deep at the shore and the depth three or six cells
+in. A stream's water (from a raised pond) is a river's; of the rest,
+water too narrow to hold a disc $`7r + 4`$ across ($`r`$ the River width,
+1 at 100%) is a river's and the rest a pond's: the water's
+[opening](https://en.wikipedia.org/wiki/Opening_(morphology)) by that
+disc, the cells within its radius of a cell at least that far from the
+shore. 0 for either leaves that water as dug. A bed is no deeper than
+the cell over the landscape's foot nor than **Max depth**, and the foot
+comes down to the deepest a bed may be set to: ground dug under the
+lawn's water counts $`\max(R, P)`$ under the water and the soil's 1.6
+over its bed (`deepest`). Each depth is held to **Max depth** less the
+water's depth and 2 (`Grass::clamped`). What a build set is put back
+before the next is made from it, and the cells whose bed is other than
+the last build's are laid again, which may be past a touch's reach.
+
+A raised pond's cell beside dry soil lower than its water is made its
+rim (`water::rimmed`): the flood's grid is 2.4 cells, and by a cliff
+within a step of a pond's edge a cell was given the pond's water with
+nothing holding it. A ledge of rock comes no lower than the cell over
+the foot.
+
 ##### A landscape from a seed
 
 <img src="images/plant-landscape.png" width="640" alt="A lawn 180 by 120 made a landscape: a table of rock with a pond on it and a waterfall down its side, a river, birches, a cherry in blossom, a willow, bushes and flowers">
@@ -3054,48 +3880,268 @@ most, and a patch over 400,000 places of ground has no raised ponds.
 **Randomize** composes a landscape for a lawn from a seed
 ([core/src/grass/land.rs](../core/src/grass/land.rs)). The ground it
 makes is a list of touches, the touches a hand would make with the
-brush, so it can be changed afterwards one touch at a time. Noise, the
-usual way to make ground at random, was not used: it would need a grid
-of heights kept in the form, and it puts a pond above a cliff above a
-pond only by luck.
+brush, on a terrain, so it can be changed afterwards one touch at a time.
 
-Sizes go by $`u`$, the square root of the patch's area. The touches, in
-order:
+The terrain ([core/src/grass/terrain.rs](../core/src/grass/terrain.rs))
+is the first touch. It says where the landscape's middle was, how broad
+the terrain is (the square root of the area of the dots' box), how high
+it stands and its seed, and the heights are worked out from those
+whenever the ground is made, so no grid of heights is kept in the form.
+A touch and not a setting, it moves with the lawn, grows with **Area
+Size** (which scales a touch's range, its breadth) and is undone as a
+touch is. Until 2026-11-23 the ground was the touches alone: a tilt, a
+ridge of two or three hills and a few mounds, each a raised cosine on
+level ground. On a landscape 1000 by 800 those were bumps a tenth of the
+size wanted on ground that was mostly flat (the user).
+
+At a place $`q`$, measured from the middle in breadths $`b`$:
+
+- gradient noise in five octaves, each twice as fine, half as strong and
+  turned by about 37 degrees (fractional Brownian motion), the largest
+  features about $`b/2`$ across;
+- the place moved first by two more such noises a third as strong
+  (domain warping), so that ridges bend, valleys wind and nothing lines
+  up with the noise's lattice;
+- ridged noise (one less the size of gradient noise, squared, each octave
+  weighted by the one before) mixed in by a slow noise over about two
+  fifths of the landscape, for crests and the valleys between them;
+- the result ranked over the places inside the outline: the lowest
+  eighth is lowland, sloping gently from the lawn's level up to 6% of the
+  terrain's height where the hills begin, and the highest stands at the
+  terrain's height, so every seed has the relief asked for;
+- every hollow half filled and drained by a valley cut through its rim
+  (Lindsay's hybrid of breaching and filling, 2016), so that it holds no
+  water: a hollow in it would be a raised pond, and noise has hundreds.
+  The flood from the outline inwards (priority flood) gives each place
+  the level it would be filled to and its way out; the hollows are raised
+  by half of how far they are under their rim, and from each lowest place
+  the way out is cut down so that it falls all along, its sides brought
+  down half as far. Filled to the rim, as until 2026-11-24, every hollow
+  was a level floor, and a broad one the size of a hill.
+
+The terrain's height is **Terrain height** (100% at the start) times
+$`0.32\,b^{0.85}`$: 26 on the lawn a landscape starts at (216 by 144),
+57 at 500 by 400 and 103 at 1000 by 800. Slower than the breadth, so a
+large landscape's relief is gentler for its size and the bank at its
+edge leaves its hills most of their height. Under the lawn a landscape
+starts at ($`b`$ 176) it is gentler in proportion to the lawn, 26 times
+$`(b/176)^{1.5}`$: about 20 at 180 by 120 and 6 on a lawn 80 by 60, whose
+bank and ponds had no room under hills a sixth of its breadth high. It is worked out on a grid a cell apart up
+to a breadth of 200 and a two-hundredth of the breadth apart past that,
+and read between the grid's places by Catmull-Rom splines. Noise at
+every cell of a landscape 1000 by 800 was 0.3 s of processor time for
+each ground made; on the grid it is 60,000 places. Everything in it is
+whole-number hashing and the four operations of arithmetic, so it is the
+same on any machine.
+
+Sizes go by $`u`$, the square root of the patch's area. The touches on
+the terrain, in order:
 
 | What | How |
 |---|---|
-| A tilt | one push beyond the high edge, 1.2 times the patch's length in range and $`0.05u`$ high (3 to 8) |
-| The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high; a hollow on it by its rim; a hollow $`0.17u`$ in range in the low ground under that rim |
-| A river | hollows 9 in range every 5 cells along a winding line from the lower pond to the low edge |
-| A ridge | two or three hills on the high side, $`0.14u`$ to $`0.22u`$ in range and 0.3 to 0.5 of that high |
-| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a hill with a hollow in its top and a hollow in the low ground |
-| Mounds | one for every 6,000 cells, from 1 to 7 |
+| The terrain | as above |
+| Valleys | the terrain brought down to the lawn's level, flattening in full to half their range and easing back over the other half: under the fall's lower pond and each mere, twice the larger of 0.65 of the pond's range and 3 more, and 1.6 times the terrain's height about it (so level just past the water, and no steeper than about one in one easing back); along the river's way, twice the larger of 1.1 river ranges and 2 more, and 1.25 times the terrain's height, at most $`u/5`$; a tarn's shelf, brought to the terrain's height where it is. The larger of the two and not their sum, as until 2026-11-24: then the level ground round each pond reached as far past it as the hills were high, and on a landscape 1000 by 800 the ponds and their plains were most of it |
+| The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high, on the terrain brought level under it to its height at the table's middle (a sharp flattening of the table's own range before it), so that its top is level and the upper pond's rim as high all round, and no taller than the bank at a sloped edge lets it stand over that terrain; a hollow on it by its rim; a pond's hollow (below) $`0.17u`$ in range under that rim |
+| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a tarn, a hollow on a shelf high in the hills, and a mere, a hollow in the lowest place tried. A tarn goes on the place tried that is highest and fairly level, less the terrain's height for every $`0.6u`$ it is from the nearest lower water (the river, the fall's lower pond, the meres so far), and only where the straight way down to that water is under the tarn's level, misses the table and is under $`u/3`$ long; with no such place, a mere. Every pond but the table's is a pond's hollow: a bell over the distance to a closed spline (the Spline form's centripetal Catmull-Rom) through sixteen points, one each sixteenth of a turn round its middle, each from 0.95 of its range in to 0.43 of it by three octaves of gradient noise read round a circle, so that its shore has bays and spits. Randomize keeps the sixteen points after the pond's touch (`POND_POINT`), and dragging one moves the shore out or in along its way. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the meres by $`q`$, and a tarn's hollow by $`q`$ up to 1.6. On a landscape larger across than the one a landscape starts at, $`q`$ grows by the square root of how many times larger (the river's width by the whole of it), so that water is a feature of a large landscape and not most of it |
+| A river | kept as its control points (`RIVER`): a level bed laid last by touches that flatten with a sharp edge, half their reach apart along the spline through the points, each point saying the river's reach there ($`1 + 3.5r`$ wide, wider and narrower by up to a third by noise; no wider than the room about its head) and its bed's height. From inside the lower pond, the two one water, a bed 3.5 under the water; and from half a reach inside the outline, on down a sloped edge's bank until it is under the water, a sill a cell higher, the lip its water drains over (see *A pond open to the edge*). Where the pool is so near the edge that this leaves no bed (all sill past the head, or one touch of bed), the sill was the river's whole length, at its water's level and so dry, a trench beside the pool: there the bed runs on down a sloped edge's bank while the bank holds its water in, the sill is only its last reach, and one more touch of bed reaches well inside the pool so that the two are one water. A mere near the river or the pool is joined to it by a channel kept the same way |
 
-Each hill, pond and mound is set at the place, of twelve tried, that is
-furthest from everything already there. The fall is placed first, and
-which way is uphill comes from the seed.
+The river's way is the cheapest over the terrain from the lower pond's
+rim to off the patch within sixty degrees of downhill from the fall
+(Dijkstra's, on a grid $`u/150`$ apart and 2 cells at the least), a step
+costing its length and that again for each twelfth of the terrain's
+height the ground there stands, with a little noise so that on level
+ground it winds; kept off the table and out of the pond. So it keeps to
+the lowlands and the valleys between the hills, and crosses a saddle only
+where there is no way round. It then meanders: the way is taken at a
+point every eighth of a meander (three reaches at most), each pushed
+across it by a sine-generated curve (Langbein and Leopold, 1966), and the
+Spline form's curve laid through them. The curve's heading off the
+valley is $`w \sin(2\pi s / M)`$ along its length $`s`$, so it crosses
+the valley steeply and rounds each bend over most of its length; it is
+$`J_0(w)`$ of its length down the valley. A meander is 12 river widths
+(24 reaches) long down the valley, as alluvial rivers' are, but no longer
+than a third of the river, and no shorter than lets its bends swing their
+full way; $`w`$ is up to 1.25 radians, held to where no bend's radius is
+under 0.6 of the river's reach or two studs (10 microbricks, the plates'
+grain), goes from three fifths of that to all of it along the river by a
+slower noise, and each bend is up to a fifth longer or shorter. The
+curve's drift to one side is taken off over each meander, and it does not
+swing within three reaches of either end. The fall is set where its pool stands lowest on the
+terrain, of eight places across at each of four up the room to spare
+(given first to the river, up to ten river reaches and two fifths of what
+is spare, so that it has room to meander), and the table no lower; each
+pond at the place, of two dozen tried, that is clear of everything there
+and best for it. Uphill
+is the way the editor's view looks when Randomize is first pressed,
+rounded to 5 degrees, so the table is beyond the fall and its cliff faces
+the camera (the user's request, docs/plan/plants.md §5.3.1). The lawn
+keeps that facing, and every later press composes for it. Over MCP it can
+be given; with none, which way is uphill comes from the seed.
 
 The ground is then made, which takes a millisecond or two, and looked
 at. If no stream on it comes down six cells or more, the fall is
 composed again, up to ten times: with a higher table, then turned to
-face another way, then smaller. Each try uses the seed and the number of
+face another way, then smaller. Facing a view, the tries turn by 0, +25,
+-25, +50, -50, +80 and -80 degrees from it and then round the patch, by
+180, +130 and -130, so a patch with room one way only still gets its
+fall; with no view, by 2.4 radians a try. Each try uses the seed and the number of
 the try, so one seed always ends at one landscape. A patch under about
 28 cells across has no room, and is told so.
 
+Where the edge slopes, the bank would bring the table down near the
+outline and take the upper pond's rim with it. Without allowing for it,
+no try at a patch 80 by 60 had a fall, and most at 180 by 120 had none.
+So the upper pond is kept a bank's width in from the outline: its range
+plus $`(t + c) / k`$, with $`t`$ the table's height and $`c`$ the bend of
+the bank. The fall is set no further uphill than
+leaves that room, and to the side where there is room. Where there is
+none, the table is made lower to fit, though never under $`w + 6`$. At one
+in two a patch needs an outline 36 across for a fall, against 20 with
+the edge unticked.
+
 Plants are set on the finished ground (`land::planting`). Nothing stands
 in water, on a cliff, on ground steeper than 0.45, within three cells of
-the edge or within ten of falling water. A tree within seven cells of
-water is a willow. On ground over half the lawn's greatest height it is
-a pine, a Scots pine or a birch. Elsewhere it is a birch or a cherry, an
-oak where the tree is 60 tall or more, and a beech from 85, because an
-oak or a beech smaller than that is a trunk with a few tufts of leaf. A
-tree is 0.3 to 0.5 of $`u`$ tall, between 40 and 130. Two trees stand at
-least 0.8 of their two spreads apart, so crowns overlap by a fifth at
-most. Bushes and flowers stand just outside a tree's crown, a third to a
-half and a sixth to a quarter of a middling tree's height. **Foliage
-density** at 100 tries a tree for every 1,400 cells. There are never
-more than 40 plants, nor more than 260,000 bricks as reckoned from each
-kind's usual count.
+the edge or within ten of falling water, and nothing reaches over water
+at its foot (`land::foot_reach`): a tree's trunk, at the widest its age
+may make it (a kapok's buttresses three times as far), and any other
+plant's spread is clear of every cell of water. Only the foot's own cell
+was asked to be dry, and a flower or a bush a cell from a river's edge
+spread over the water, and a large willow's trunk stood in it (the user,
+2026-11-22: "flowers and trees keep spawning over the rivers"). Each **Climate** grows its own
+kinds and no others (the user, 2026-11-19):
+
+| Climate | Trees (low ground; high ground; by water) | Bushes | Flowers | Fungi |
+|---|---|---|---|---|
+| Temperate | birch, cherry, oak, beech; pine, Scots pine, birch; willow | boxwood, hydrangea | tulip, daffodil, daisy, peony, sunflower, petunia, bed | fly agaric, porcini, chanterelle, bracket |
+| Mediterranean | cypress, date palm; cypress; date palm | agave, yucca, prickly pear, boxwood | sunflower, daisy, petunia | none |
+| Desert | saguaro, Joshua tree (a yucca on a trunk), candelabra; saguaro, Joshua tree; Joshua tree | organ pipe, prickly pear, agave, yucca | barrel, aloe | none |
+| Tropical | coconut palm, date palm; coconut palm; coconut palm | hydrangea, aloe | petunia, sunflower | none |
+
+The Hedge plant is left out, since it is to become a texture, and so are
+the potted plants, the vine and the single flower head, which belong to
+a garden. "By water" is within seven cells of water and no more than three
+above it; "high ground" is over half the lawn's greatest height. An oak
+grows only where the tree is 60 tall or more and a beech from 85, because
+an oak or a beech smaller than that is a trunk with a few tufts of leaf.
+One drawn smaller is, three times in five, an older tree at that least
+height, and a birch the other two. When a small one was always a birch, a
+temperate landscape 180 by 120 grew 14 birches and a cherry on one seed.
+Two trees stand at least 0.8 of their two spreads apart, so crowns
+overlap by a fifth at most.
+
+Each tree has an age, and its height, its width, its trunk and its
+extras go by it (`land::Age`). A wood is of all ages, and a grove spreads
+out from the trees that began it, so a tree set beside another is a
+generation younger than it on the whole. The first tree of a grove is a
+sapling 15 times in 100, young 25, mature 45 and a veteran 15; each
+generation out moves the throw 0.12 towards the young, up to three, where
+half are saplings and none is a veteran. So the youngest stand at a
+grove's edges, as they do where a wood is spreading.
+
+| Age | Height, of $`u`$ | Trunk width | Width for its height |
+|---|---|---|---|
+| Sapling | 0.17 to 0.25 | 75 to 92% | 0.07 narrower |
+| Young | 0.25 to 0.34 | 88 to 105% | 0.03 narrower |
+| Mature | 0.34 to 0.46 | 98 to 118% | as drawn |
+| Veteran | 0.46 to 0.56 | 118 to 150% | 0.08 wider |
+
+A veteran is about three times a sapling's height, as an old oak of 25 m
+is to one of 8. Its trunk is thick for its height, since a tree's girth
+goes on growing after its height has stopped. A tree's width for its
+height is drawn from 0.82 to 1.2 of its kind's proportions and moved by
+its age: a young tree reaches up for the light, and one grown old in the
+open is broad. The heights are held to each kind's (34 to 130, a Joshua
+tree 30 to 60, a saguaro or candelabra to 110, a kapok 100 to 190).
+
+Where a tree stands changes it too. Each tree within 1.3 of the two
+crowns' spreads takes 6 from its fullness, up to two of them, since a
+crown in another's shade is thinner. On a slope a tree is crookeder, by
+25 points of bend at the steepest; a veteran by 12 more and a sapling by
+10 less. A palm leans by up to 27 points on a slope and 15 more by water,
+as coconut palms lean out over a shore. Every number is held to its
+kind's limits (`land::limits`), which a test holds every plant of every
+climate to.
+
+Like grows by like. Seven tries in ten for a tree are beside a tree
+already there, 1.7 to 2.2 of its spread off, and take its kind nine times
+in ten where that kind grows there: groves. Otherwise a tree's kind is
+that of the square 80 cells across it stands in, three times in four,
+and any the fourth. Bushes stand in clumps of two to five and the
+boxwood and hydrangea in short rows of three to six one time in two,
+just outside a tree's crown; flowers in drifts of three to eight a
+little further out. A clump or drift takes the kind of the nearest of
+its group within 14 cells, or of its square 45 across, and one member in
+four is of the kind that grows with it (tulip and daffodil, daisy and
+peony, petunia and a bed, boxwood and hydrangea, sunflower and daisy;
+agave and yucca, barrel and prickly pear, and so on). A clump of one is
+taken up again. Fungi grow in troops of three to ten under the trees they
+live with, a third to three quarters of the way out under the crown:
+fly agaric under birch and pine, porcini under oak and beech,
+chanterelle under beech and pine. A bracket grows on the trunk of an
+oak, beech or willow 60 tall or more, four to twelve cells up, against
+the trunk's side, a cell off the wood by its kind's girth.
+
+Every plant's own numbers are drawn about its kind's: its seed, its
+height and spread (its width 0.82 to 1.2 of its kind's proportions), its
+fullness 22 and its bend 25 either way, its count a third of its range
+either way, and a trunk 90 to 112% of the usual for a kind with one; an
+oak, a beech, a willow and a kapok are 85 to 100 full, since in scale
+with a lawn they are half their usual size or less. A yucca in the desert
+grows on a trunk, a Joshua tree. A share of each kind has its extras:
+coconuts or dates on 45 in 100 of the mature palms, a bunch on a third of
+the bananas (one on each stem of the clump grown enough to fruit), flowers on a quarter to a third of the cacti and
+succulents, berries on one box in eight, and a broadleaf tree bare, as a
+dead or dying one stands in a wood: one veteran in twelve and one other
+tree in seventy, and in autumn as many again of the deciduous ones, the
+first to drop their leaves. Never a pine's star or anything else that is
+no part of a wild plant. Ivy is on over half the oaks big enough for it,
+two beeches in five, a third of the Scots pines, and vines on half the
+kapoks, a fifth more of each on a veteran (see
+[Ivy and vines](#ivy-and-vines)); how far each one's ivy has grown goes
+by its age, 10 to 40 on a sapling, 15 to 55 on a young tree, 30 to 80 on
+a mature one and 55 to 100 on a veteran, and how long a kapok's vines
+are 30 to 85, never to the ground through the undergrowth
+(`land::ivy_growth`). They are drawn before the lianas,
+orchids and brackets, which keep off a tree that has them, from numbers
+of their own. Bushes are a third to a half and flowers a sixth
+to a quarter of a middling tree's height. **Trees**, **Bushes**,
+**Flowers** and **Fungi** each set how thickly their group grows: at 100,
+a tree tried for every 1,400 cells, about as many bushes, half as many
+again flowers and two troops under each tree that has any; below, the
+group found as at 100 and the slider's share of it kept, evenly over the
+lawn (`land::thin`), so that 20 is a fifth of 100 (found as many as the
+slider asked, the room ran out at the top of the range and 20 planted half
+of 100). A tree's height is between **Tree height**'s Min and Max by its
+age, the Max held to 0.56 of `u` on a small lawn; its trunk, a palm's lean,
+ivy's growth and vines' length are between their own Min and Max
+(`land::Ranges`). A lawn saved
+with one **Foliage density** gives it to all four. There are never more
+than 80 plants (18 trees, 20 bushes, 28 flowers and 14 fungi at most),
+nor more than 260,000 bricks as reckoned from each kind's usual count,
+on a lawn of 50,000 cells, and in proportion on a larger one. A banana
+is a clump of one to four stems (`land::clump`): one alone 1 time in 5,
+two 7 in 20, three 3 in 10 and four 3 in 20, chosen by its seed so that
+nothing else is drawn differently, as a mat of *Musa* is a mother plant
+with a sucker or two coming on, thinned by growers to three or four. Its
+suckers widen the ground it keeps clear under it, and its bricks are
+reckoned with theirs.
+
+Where a bound holds the plants (the lawn's share of bricks, or the most
+this computer gives), each group keeps as many as its share holds,
+chosen evenly over the lawn (`land::thinning`): one from every square of
+64 cells that has any, then a second from each, and so on, each square's
+by the plants' own seeds. Where trees were cut, the landscape is planted
+again with the trees kept, and a try for a bush or a flower that falls
+to a tree cut is a place anywhere on the lawn, so the plants that would
+have stood round it are spread as that tree was. The plants used to be
+kept in the order found: the trees of the groves begun first, and the
+bushes and flowers round them, so a large lawn held by its bricks was
+planted in patches (the user, 2026-11-22: "it didn't spread the plants
+which were placed down across the entire area of the land"). On lawns
+1000 by 800 and 2000 by 400 at 75% under this computer's 4 million
+bricks, seeds 1 to 4, the squares of 100 cells of dry ground with no
+plant fell from 9 to 19% and 26 to 33% to 6 to 12% and 10 to 16% (with
+no bound, 3 to 8% and 4 to 10%).
 
 Each plant is a form of its own in the workspace, on the lawn's grid
 and joined into the lawn, its foot one cell into the soil. It carries a
@@ -3136,6 +4182,108 @@ a blade's tip. Each tuft is placed and shaped by numbers worked out from
 its own place on the grid of tufts. They were drawn in turn from one run
 of numbers, which gives a tuft another shape whenever a tuft before it
 changes, and makes one part of a lawn depend on all of it.
+
+##### Studded plates
+
+The Studded plates style (`grass::style`, `grass::plated`) builds the
+ground of the game's studded plates and ramps. It is laid out over the
+whole ground after the ground itself, in under a millisecond, and its
+tables are kept with the ground, so a tile lays its share as it lays its
+soil.
+
+**Blocks.** The ground is cut into blocks a stud (5 cells) across on the
+form's own stud grid, cell multiples of 5. A block whose 25 cells are all
+dry soil, clear of water, sand, reeds, streams and falls and two cells or
+more over any water, is a plate block: one column of plates, its top the
+mean of its cells' tops taken down to a whole plate. Any other block is
+margin, laid cell by cell as Blades lays it, so the shore, the streams
+and the falls are what they were. Down and not to the nearest, because a
+ramp over a terrace runs from the level above to a lip a cell over the
+terrace: with levels taken down it is half a cell over the ground it
+stands for on average, and with levels rounded a cell and a half. A
+block is rock where a fifth of its cells are rock, and bare soil where a
+third are bare: a cliff's steep cells are a band a cell or two wide along
+its face, so at a half or a third a rock face showed as the brown sides
+of grass blocks.
+
+**Ramps.** From each grass block that steps down a plate or two to the
+next block along x or y, a ramp is proposed down that way. Its length is
+the terrace it runs down onto, from the step to the terrace's far edge,
+where the next step is: so a gentle slope, with wide terraces, has long
+gentle ramps, and a steep one short steep ones. A terrace one block wide
+is too short for a ramp's slope, so the ramp takes the next terrace as
+well and falls two levels. At most four studs, the longest the community's
+terrain tool (`heightmap2brz --rampify`) lays: a longer ramp a plate tall
+slopes at under 4 degrees and covers level ground with speckle. At most
+three plates tall, 45 degrees over two studs; steeper ground stays a step
+of plates. The ramp's studded flat is the upper block, its slope the
+blocks after it, and it lands on the last. Ramps are placed a way at a
+time, each where its slope's blocks are still free; one whose flat block
+is already another's flat (a hill's corner block, wanted by a ramp along
+x and one along y) is laid as its slope alone, a microbrick wedge of the
+same profile on a lip a cell tall.
+
+**Corners.** Where the ramp down along x from beside a corner block and
+the one down along y from its other side would cross, from one level to
+one foot, the game's inner corner (`PB_DefaultRampInnerCorner`) takes
+their place: its two flats are the two upper edges, a stud wide, and its
+valley the blocks between. Where a ramp along x and one along y run down
+from one block, the lower terrace leaves a square notch between their
+open sides. There is no outer corner ramp in the game, so the notch is
+filled by a microbrick outer corner wedge (the hip) on a lip a cell
+tall, sized to the two ramps' slopes in whole studs. Its surface falls as
+the further of the two ways does, so its two faces carry on the two
+ramps' slopes exactly. A stepped plate there would leave both ramps'
+triangular sides open, and two ramps cannot meet in a mitre, their ends
+being square.
+
+**The lip.** The game's ramp ends in a lip a cell tall, half a plate, so a
+ramp landing on the plate below would leave a half-plate step. On the
+block each slope lands on, an apron carries it down: a microbrick wedge
+a stud long and a cell tall, a valley where slopes land from two sides
+and a hip where only a corner does. For a ramp a plate tall and two
+studs long the apron is exactly the slope continued; for a steeper ramp
+it is a gentler toe. Sinking the ramp a plate leaves a dip a cell deep in
+front of it instead, and a ramp a cell shorter is no size the game makes.
+
+**Rock.** A block of rock is a column of grey plates in beds two plates
+thick under a ledge plate; a block of grass or soil beside rock is grey
+under its top plate, a lip of turf on the face. Where a block stands two
+plates or more over its neighbour and either is rock, the face is, by a
+throw of its own: a grey ramp down it, two studs long or three where the
+ground under it runs on level, as tall as the face up to six plates and
+a plate under the top one time in three; a microbrick wedge of rock a
+stud across, from a plate tall to all but a plate of the face, leaning
+on its foot; or a plain step. The pieces are a stud or more across and
+several plates tall, so the crags read at the scale of the plates.
+
+**The surface.** Each cell's top is set to the plates' surface: a plate's
+top, or a slope's height at the cell's middle, to the nearest cell, and
+half way to the cell under it. Plants, reeds and stones stand on the top,
+so a plant stands on a plate, and on a slope within half a cell of it.
+Cells under a ramp, a wedge or an apron are marked, and no reed stands
+on them or leans over them: a reed's blades are a cell wide and would
+stand in the slope or over a gap. The ground's own tops are kept, and the
+next build starts from them, so that a touch works on the ground and not
+on its plates; the cells whose surface or column changed are the ones
+whose reeds are asked again.
+
+**Laying.** A tile lays the columns and pieces whose first cell is in it,
+so a column or a ramp reaching into the next tile is laid whole by one.
+A tile's columns are joined into the largest boxes of whole studs and
+plates, a colour at a time, greedily from the top down as the water is;
+its ramps side by side with one length, height and turn into one wider
+ramp. The microbrick wedges and lips go into the tile's microbricks and
+are joined with them. `pattern::joined` keys on a brick's corners and
+colour, so it never joins a brick that is one of the game's pieces: a
+studded plate joined to a plain cube of its colour would gain or lose
+its studs.
+
+The landscape of the styles prototype (Randomize seed 4 on 180 by 120,
+rough 40, river and pond 150%, Cliffs 2, no plants) is 57,435 bricks
+in Blades and 4,170 in Studded plates, 0.073 of them; with blades by
+the water 7,481, and with tufts here and there 5,992. The microbrick
+styles prototype's Plates, green caps with no ramps, was 0.15.
 
 ##### Tiles
 
@@ -3221,14 +4369,18 @@ A form joined into a lawn asks how far a place is from the lawn's bricks
 
 ##### A lawn saved before
 
-The form is kept as it was, in the same words, so a lawn saved when
-grass was fitted opens. Its ground is the same ground, and it has no
+(A save from before the save format had a version, 2026-11-17, is now
+refused whole, a lawn's among them. This records what the change did to
+a lawn while such saves were still read.)
+
+The form was kept as it was, in the same words, so a lawn saved when
+grass was fitted opened. Its ground is the same ground, and it has no
 cliffs, since the number that sets them was 0 in every lawn saved
 before. A lawn saved with two pond levels has its raised ponds each at
 its own height now, where they shared the lowest, and its streams are
 three cells wide where they were six. Its paint had eight colours, and
-is given the six for cliffs and white water from the set its eight
-belong to (`paint::with_cliffs`). Its blades are the
+was given the six for cliffs and white water from the set its eight
+belonged to. Its blades are the
 same number of tufts on the same grid, and each is in another place with
 another height, since their numbers are worked out differently. Its
 reeds are thinner in the stem and stand in other places along the same
@@ -3261,14 +4413,52 @@ over the whole length if that is shorter. A broadleaf trunk of thickness
 $`g`$ at height $`z`$ has the size
 
 ```math
-g\,\bigl(1 + 0.36\,\rho\,e^{-z / 2.2g}\bigr)
+g\,\bigl(1 + f\,\rho\,e^{-z / h g}\bigr)
 ```
 
-with $`\rho`$ the kind's share of roots, so it widens to its foot by a
-third at most, over about twice its own thickness of height. Buttress
-roots are ridges 0.3 of the trunk thick that run down that flare from no
-higher than half way to the fork, and a kind with $`\rho < 0.7`$ has
-none. A tree that keeps its stem narrows to 0.78 of $`g`$ at its fork,
+with $`\rho`$ the kind's share of roots, and $`f`$ and $`h`$ the kind's
+flare and the thicknesses of height it dies away over. Buttress roots are
+ridges 0.3 of the trunk thick that run down that flare (no higher than
+half way to the fork) and out along the ground, and a kind with
+$`\rho < 0.7`$ has none. Each kind's foot was set on pictures the user
+judged on 2026-11-18:
+
+| Kind | $`f`$ | $`h`$ | Ridges reach, thicknesses out | Ridges start, thicknesses up | Foot laid |
+|---|---|---|---|---|---|
+| Oak | 0.36 | 2.2 | 1.1 to 1.25 | 2.4 to 3.4 | sloped |
+| Beech | 0.22 | 2.2 | none | none | sloped |
+| Cherry | 0.22 | 1.5 | 1.1 to 1.25 | 1.6 to 2.2 | held |
+| Scots pine | 0.22 | 1.5 | none | none | held |
+| Willow | 0.36 | 2.2 | 1.55 to 1.95 | 2.4 to 3.4 | stepped |
+| Birch | 0.36 | 2.2 | none | none | stepped |
+
+A stepped foot is laid in lengths of one size, as the rest of the trunk
+is. A held foot is held, below three thicknesses up, to one step of the
+lattice over the trunk's size at that height, because the sizes go in
+whole cells of radius: without the hold, a thin trunk one step wider at
+its foot was 1.4 to 1.7 times as wide there however little it flared. A
+sloped foot is one length whose size falls evenly from the ground to the
+trunk's size half way up, over at least the trunk's own radius of height.
+Held, an oak's flare was squeezed into its bottom four layers under a
+straight trunk, which the user saw as a post on a plinth with a ledge
+round its top; sloped, it widens by a cell every five or six layers all
+the way down.
+
+Two tests hold the feet. The first holds each kind's foot to 1.3 times
+its width half way up its clear trunk, more by the taper of a paraboloid
+stem between the two heights and by one size of the lattice at the least.
+That is the stump ratio foresters measure, 1.1 to 1.25 times the width at
+breast height (Wharton's stump equations,
+[USDA NE-322](https://www.archive.org/download/predictingdiamet322whar/predictingdiamet322whar.pdf)),
+with room for the root collar. The feet the user preferred as they were
+have limits measured on them instead: the coconut palm 1.4, the oak 1.55,
+the willow 1.65 (its ridges 2.2 across) and the date palm 1.7. The second
+test finds a plinth: a trunk a cell or more wider at its foot must widen
+over at least three quarters of its own radius of height. It is read from
+the trunk's eight-sided lengths and not from its cells, in which a slope
+of one cell in five and a step look alike.
+
+A tree that keeps its stem narrows to 0.78 of $`g`$ at its fork,
 and the limbs there share that section by da Vinci's rule. A beech, a willow and a cherry do not divide at one place. Above the
 fork the stem goes on for 5.5 (beech) or 3.6 (willow, cherry) of the
 trunk's thicknesses, and the limbs leave it one after another along that
@@ -3284,6 +4474,20 @@ them. Their trunks are also 0.83 of the thickness their crowns are grown
 from (a birch's 0.71) and narrow by a seventh from foot to fork. Before
 this, six or seven limbs left one point, each under two fifths of the
 trunk's width, so a wide column ended in a collar with thin wood on top.
+
+An oak does divide at one place. Its limbs leave the top of its trunk
+each with its outer side flush with the trunk's: a limb of radius $`r`$
+starts $`s - r`$ from the axis, where $`s`$ is the trunk's size at its
+top on the lattice, and the collar between the limbs starts at $`s`$.
+Until 2026-11-18 the five limbs left from the axis, each under half the
+trunk's width, with a collar three quarters of it. The trunk's top was
+then level round them for a cell and a half to two, a shelf where the
+trunk ended and the branching began, at every size and thickness. A test
+reads the solid from a thickness below the fork to half a thickness
+above: the trunk's mean reach never draws in by 0.8 of a cell from one
+layer to the next, and under a fifth of its section is level on top.
+Only each limb's first point moves, after the crown is grown, so every
+seed keeps its crown.
 
 A pine's decorations are parts of the same solid
 ([core/src/tree.rs](../core/src/tree.rs), `pine`). Baubles are balls of
@@ -3532,6 +4736,176 @@ gains least from threads. Its 4,289 parts lie on one another in a
 sixth of the room, so each sample has more of them to be compared
 with. Where a bud's time goes was not measured further.
 
+#### Cacti and succulents
+
+Nine kinds, chosen by the user from the thirteen the plan proposed
+(2026-11-18), are grown by four builders
+([succulent.rs](../core/src/tree/succulent.rs)).
+
+**A ribbed stem** (saguaro, organ pipe, barrel, the candelabra's
+branches) is the union of a core as thick as its grooves and one round
+cone tube along each crest. A radius modulated by angle,
+$`r(\theta) = R(1 - a + a\lvert\cos(n\theta/2)\rvert^p)`$, was proposed and
+not used: as a distance its slope is unbounded at a groove, and the fitter
+skips space by trusting distances. With $`n`$ tubes of radius $`\rho`$
+whose middles are $`c = R - \rho`$ from the axis, the outline half way
+between two crests is at
+
+```math
+r_{\mathrm{groove}} = c\cos\frac{\pi}{n} + \sqrt{\rho^2 - c^2\sin^2\frac{\pi}{n}}
+```
+
+and $`\rho`$ is found by halving an interval until the groove is as deep
+as asked, a cell at the least. A rib reads as one when its crest is at
+least 2.5 cells from the next, so a stem of radius $`R`$ has at most
+$`\lfloor 2\pi R / 2.5 \rfloor`$ ribs; a kind's natural count is held to
+that, and a stem too thin for three is smooth. The tubes follow the
+stem's line in a frame carried along it without twisting, so a saguaro's
+arm keeps its ribs round its elbow. Areoles are small pale balls a third
+of a cell proud of each crest, every three or four cells, alternate
+crests offset by half a step; a large stem's spines are round cones 0.9
+of a cell thick, the least whose cells are one piece at any slant (a
+thinner spine at a slant fitted as cells floating clear of the plant).
+The saguaro's trunk is a twelfth of its height in radius, thicker than
+life (about a twentieth), so that its ribs show at the sizes the editor
+builds, as the user chose.
+
+**Pads** (the prickly pear) are flattened balls at any angle, a new part:
+an ellipsoid with a turn (a quaternion) that takes a point into its own
+frame, where its value is the axis-aligned ellipsoid's. Turning changes no
+length, so the value is still never more than the distance. Each pad bears
+one to three more on its upper rim, turned 20 to 50 degrees from it and
+facing a new way, none overlapping another, all within the plant's box.
+
+**Rosettes** (agave, aloe, and the yucca as before) set leaf
+$`k`$ a golden angle round from the last, at an angle from upright that
+grows with its age. An agave's leaf is three ribs, the middle one lower,
+so it is broad and channelled, with teeth along its edges and a dark
+spine at its tip; a yucca's blade is two thin ribs, so the two are no
+longer one plant in bricks. An aloe's leaves are flecked white by a rule
+of colour on its leaves (value noise). The echeveria, whose leaves were
+spoons of turned flattened balls, was taken out on 2026-11-19: at its
+size they were a few cells long and did not read as leaves.
+
+**Trunk** stands a yucca or an aloe on a trunk a third of its height or
+more, forking one to four times by how high Trunk is. A quiver tree forks
+in two each time, in a plane a quarter turn from the last, so its crown
+is a dome of even tips; a Joshua tree forks unevenly into two or three
+crooked arms. A smaller rosette of the kind is grown at each tip and moved
+there, as a bed's flowers are. At Trunk 0 the yucca is grown by the code
+it always was, and is the same bricks.
+
+#### Fungi
+
+Four kinds ([fungus.rs](../core/src/tree/fungus.rs)): the fly agaric,
+porcini, chanterelle and bracket. The stinkhorn and the bonnet were left
+out, and the field mushroom, morel, parasol, puffball and shaggy ink cap
+were built and taken out on the user's seeing them (2026-11-19). A save
+naming one of those reads as the kept kind nearest it, a porcini or for a
+morel a chanterelle, through a list of retired words beside the kinds'
+own; a client asking for one over MCP is refused with the word to send. A mushroom is round about its
+stem but for its gills, warts and scales, so its cap, ring and bulb are a
+second new part: a round cone in the half-plane through an axis, spun
+about the axis. Its distance is the section's, which for a solid of
+revolution is the true distance, so it is exact as a round cone is. A cap
+is a chain of these along the middle of its flesh, each as thick as the
+flesh is there:
+
+```math
+z_{\mathrm{top}}(r) = H\sqrt{1 - (r/R)^{\alpha}}, \qquad z_{\mathrm{under}}(r) = -B\sqrt{1 - (r/R)^2} + U\,(1 - (r/R)^2)
+```
+
+with $`R`$ the cap's radius, $`H`$ its height, $`\alpha`$ from 2 (a dome)
+to 4 and more (a flat disc), $`B`$ how far a button closes round the stem
+and $`U`$ how far an open cap's underside rises to it. Bend, the stage,
+moves these numbers: a fly agaric's cap is a closed ball at 0, a dome, and
+flat with an upturned margin at 100. A stack of flattened balls and a
+chain of round cones up the axis were the two ways to make a cap from the
+parts there were: the first is not a lower bound on the distance once
+stacked, and the second swells a flat cap into balls as wide as it. The
+plan proposed the Revolve form's lathe fitter; it fits a form's whole
+solid, where a cap is one part of a plant among its gills and warts,
+fitted cell by cell. A spun part's axis is the stem's own at its top, so a
+leaning mushroom is built the same way.
+
+A thin skin of the cap's colour is laid along its top and one of the
+gills' along its underside, so a cell at either face takes that face's
+colour. From a radius of 10 the gills are sheets one cell thick, one cell
+apart at the margin, so the margin holds $`N = \lfloor 2\pi R/2 \rfloor`$;
+only those that fit round the stem at that spacing run all the way in,
+and the rest are shorter, in up to three series (half way, a quarter, an
+eighth), and at most 4.5 cells deep. Over a radius of 40 the cap is its
+two skins over a hollow, so a giant's bricks grow with its surface: a fly
+agaric 250 tall is about 160,000 bricks and four seconds, most of them
+the two faces of a cap 234 microbricks across. Gills as deep as a fifth of
+the radius were 256,000. Warts are spread over a cap by
+Vogel's model and cones on a giant. A bracket's shelves
+are turned flattened balls, banded in growth zones on top and with pores
+underneath by colour. A bracket with no stump is cut off at the high y
+side of its box by a plain maximum with a half-space, which keeps the
+value under the distance.
+
+A fungus is one alone, or for a count over one a troop. Each mushroom's
+height is drawn from 0.55 to 1 of the plant's, and its cap follows its
+height in its kind's proportion. They are placed by dart throwing, a
+Poisson disc sampling: a place is kept only if its cap's middle is at
+least the two radii, a seventh more (a chanterelle's wavy margin) and two
+cells (the fitter's bricks reach half a cell past a surface) from every
+cap already placed. Half the darts land near a mushroom already standing,
+so a troop has clusters, and half anywhere within its reach, which starts
+at the spread asked for or the room the caps need at half the area,
+whichever is larger, and widens by a tenth whenever sixty darts fail. So
+the count works on its own and caps never touch. The troop's stage comes
+from its seed, and each mushroom's is that plus a slow wave across the
+troop and a little of its own, so neighbours are alike and a troop mixes
+buttons and open caps. A clump, a fairy ring and a stage slider were
+built and taken out (the user, 2026-11-19: confusing), as was a porcini's
+net drawn in colour, too fine to see.
+
+#### Small flowers
+
+The user built small flowers and sunflowers in the game as models to
+match (2026-11-18). Measured from their files brick by brick, the flowers
+stand 6 to 13 microbricks tall, ten heads in 15 by 21; a head is one
+microbrick thick and two across (four wedges round a point) or three
+(four longer wedges round a middle); a leaf is a pair of wedges side by
+side, two wide and one to four long, slanting up. The sunflowers stand up
+to 23 tall, with heads one thick facing sideways, a two by two brown
+middle ringed with orange petals and paler tips, and leaves three to eight
+long. Their colours were read from the files too.
+
+A daisy, daffodil, tulip, peony, petunia or bed under 20 cells tall, or a
+sunflower under 32, is built that way ([small.rs](../core/src/tree/small.rs)).
+Every part is placed on the lattice of cells and is as thin as the user's:
+a stem is a round cone of radius 0.55 standing in the middle of its cell,
+which takes the cells its line runs through and no others; a leaf is a
+turned flattened ball two cells wide and one thick; a head is a flattened
+ball centred on a cell or on the corner of four, so it covers three or two
+cells across. The flowers stand on a lattice of places a head's width and
+a cell apart, so no two heads touch. The full-size flowers' parts are two
+cells thick at the least, and under 20 cells tall they were blobs on
+sticks. A plant in a pot is grown as it was before (`Model::in_pot`):
+pinned brick for brick, a tulip in a small pot came out small, and was
+caught.
+
+#### The climbing vine
+
+The user's Creeping Vine prefab, measured the same way, is 88 microbricks
+tall: one stem at its foot, narrow for its lowest third (8 to 27 across)
+and spreading to 55 by 67 between a half and four fifths of its height,
+drawn in again at its top, one green all through. Its leaves, flowers and
+stems are the game's fixed fern, flower, branch and octagonal plate
+bricks, which the editor cannot draw, so here they are microbricks and
+wedges ([vine.rs](../core/src/tree/vine.rs)).
+
+Shoots grow step by step: each rises, wanders, and now and then puts out
+a side shoot, less often the deeper it is, until it reaches the top or the
+outline measured from the prefab. A side shoot heads outwards until it
+nears the outline; without that each turned up at once, and a vine on a
+wall was a column one stem wide. On a wall every shoot keeps to the wall's
+face and its leaves stand in front; round a post the shoots wind up its
+surface and lean out from it as the vine spreads.
+
 #### One colour for each part
 
 Every part carries a number: the trunk or stem, leaves, leaves in shade,
@@ -3664,14 +5038,14 @@ what it means for a sphere. A spray of side shoots two cells thick has
 most of its volume within half a cell of its surface, where no brick can
 follow it exactly.
 
-A tree is always fitted at brick size 1 when the brick size is automatic,
-whatever the budget, as a tile pattern is (section 9). At a coarser size
-the shoots and leaflets are thinner than a brick and vanish, and what is
-left is a trunk in a cloud.
+A tree is fitted at brick size 1, as every form is (section 9). At a
+coarser size the shoots and leaflets are thinner than a brick and
+vanish, and what is left is a trunk in a cloud.
 
 A plant too large to be fitted at brick size 1 is over the limit on the
 number of cells a build may span. It is then fitted at the finest brick
-size that is within the limit (`build_upright` in `spec.rs`). Refused
+size that is within the limit, up to 8 (`Sizing::FinestAllowed` in
+`spec/form.rs`). Refused
 instead, the plant stopped growing: past some height the slider moved
 and the last plant that could be built stood there unchanged. A plant
 that large has parts thick enough to come through at the coarser size.
@@ -3930,12 +5304,49 @@ of each corridor and crosses from one ring to the next along a line
 towards the middle of the maze, through the middle of the outer of the
 two cells, which is inside the gap the two share.
 
+A hedge maze's footpath is a path of separate stepping stones laid by
+the same code as stones on any flat form (`pattern::lay_stones`), one
+layer a cell thick in the layer the hedges stand in, on the floor if
+there is one. The hedge is fitted first. Every cell any of its bricks
+stands over, at any height, is its footprint, and the stones' region is
+the ground inside the rim's outer face and outside every wall that is
+at least 3 cells from the footprint. The distance is found once for
+every corner of the grid, by a chamfer distance transform (two sweeps,
+a step along a row 1 and across a diagonal $`\sqrt 2`$), and between
+corners as the four make it. The stones' middles are about 9 cells
+apart, with a gap of 3 between stones, which gives stones of about 22
+cells, five across, and their edges 4.5 cells from the footprint. The
+corridors of the usual maze are 16 to 18 cells wide between footprints,
+so they take one stone across or two side by side. Until 2026-11-18 the
+stones were laid edge to edge over the whole corridor, to the hedges'
+foot; the user judged them too close together and hugging the edges. A
+brick that still reaches within two cells of the footprint, along a row,
+a column or a diagonal, is cut down to the cells it has clear if it is
+a block and left out if it is sloped.
+
+The way through, when it is marked, is the stones the strip crosses or
+comes within a gap of, in the strip's colour, and no strip is laid: a
+strip running on across the ground between the stones would read as a
+second path. A stone's bricks are known by the stone whose middle is
+nearest them. Taking only the stones the strip crossed left the trail of
+a grid maze in four pieces, where the strip ran down the gap between two
+stones side by side.
+
+A test holds the path to what the user asked for: no stone within two
+cells of the footprint; at least one clear cell between two stones; every
+cell of the corridors within seven cells of a stone; and the stones one
+group when those within five cells of each other are joined, so the path
+runs on through the way in, every corridor and the room. Its marked
+stones are one group by the same rule.
+
 A maze's bricks carry colour numbers, as a pattern's do. With plain
 walls there are three: the floor, the walls and the strip. With a
 texture or hedge there are eight: the first is the floor and also the
 mortar or the hedge's stems, the last is the strip, and the texture's
 own numbers are between. A pattern's seventh feature shares the first
-feature's colour, which leaves the last number free for the strip.
+feature's colour, which leaves the last number free for the strip. A
+footpath's stones take numbers 8 to 15, after the hedge's, so a hedge
+maze's colours are sixteen.
 
 #### What is refused
 
@@ -3983,10 +5394,13 @@ The desktop was running other builds when these were taken, so the
 figures for sixteen threads are higher than an idle machine gives, by
 an amount that differs from row to row.
 
-A maze is built at brick size 1 whatever the brick budget, as a pattern
-and a plant are. Its walls are a few cells thick and its corridors are
-sized to be walked, so at a coarser size it would be a different maze.
-Fewer bricks come from fewer rings.
+A maze is built at brick size 1, and a maze too large in cells is
+refused, not stepped up to larger bricks as other forms are (section 9).
+Its walls are a few cells thick and its corridors are sized to be
+walked, so at a coarser size it would be a different maze. Fewer bricks
+come from fewer rings. The one exception is a hedge maze refused as more
+hedge than may be built, which is built at the finest larger size that
+is not, since a hedge has no exact thickness to lose.
 
 #### Where it falls short
 
@@ -4000,7 +5414,7 @@ Fewer bricks come from fewer rings.
 - A cut between two squares can fall along a ring wall where the wall is
   tangent to it, which lays that stretch as two thinner runs of bricks.
 - The room is one ring across and cannot be made larger, and there is
-  one way in. A maze takes no added points and cannot be mirrored.
+  one way in. A maze cannot be mirrored.
 
 ### 7.12 Furniture
 
@@ -4149,8 +5563,8 @@ would be 400,000 openings. A bookcase of more than 12,000 openings, or
 with room for more than 60,000 books, is refused before anything is laid,
 and the message names what to change. The largest bookcase the dots can
 drag out, 800 wide and 800 tall, is 25,819 bricks and is laid in
-about 2 ms. **Brick size** and the brick budget do not apply to
-furniture. Its boards are whole microbricks thick, and on a coarser grid a
+about 2 ms. Furniture is always built at brick size 1 (section 9). Its
+boards are whole microbricks thick, and on a coarser grid a
 board 2 thick would become 3 thick or vanish.
 
 #### The other kinds, and what they share
@@ -4162,9 +5576,9 @@ its own under [core/src/furniture/](../core/src/furniture/), and each is
 laid out directly as the bookcase is. Only a plant growing in a pot is
 fitted (see below).
 
-<img src="images/furniture-set.png" width="700" alt="A farmhouse dining table with turned legs and an eight-sided top, three ladder-back chairs behind it, a bench in front, a sideboard with cream panelled doors and knobs, a floor lamp and a potted plant, all in the same pine">
+<img src="images/furniture-set.png" width="700" alt="One seed's set: a dining table, two chairs, a bench, a low cupboard, a standard lamp, a coffee table with a glass top and a sofa, all in one set of colours">
 
-A table, its chairs, a bench, a sideboard and a lamp of one style and one seed.
+A table, its chairs, a bench, a cupboard, a lamp, a coffee table and a sofa of one seed.
 
 The kinds are built from a few shared parts
 ([parts.rs](../core/src/furniture/parts.rs)). A round top is an octagon:
@@ -4185,27 +5599,26 @@ No kind refuses a small size. Below the least size at which it has
 parts (three to six microbricks, by kind) a piece is one block, as a
 bookcase is.
 
-#### Styles and sets
+#### Seeds and sets
 
-A piece has a style and a seed
-([style.rs](../core/src/furniture/style.rs)). A style is a set of choices
-that go together, and it is not a number added to every size. Modern has
-square sections, flush fronts and no mouldings. Farmhouse has turned
-legs, panelled doors with knobs and plank tops. Classical has tapered or
-turned legs, panelled doors, a cornice and a skirting, and upholstery.
-Rustic has heavy sections, trestles and stretchers. Industrial has thin
-metal frames carrying slabs of wood.
+A piece's seed picks every choice its own settings leave on Random
+([kinds.rs](../core/src/furniture/kinds.rs)): which leg, which
+chair back, which handle, which lampshade, how heavy the sections are,
+wood or a thin metal frame. It picks without knowing the kind. The
+function that turns a seed into choices, `Set::of`, is given no kind and
+draws one number to each choice in a fixed order, so a dining table and a
+chair of one seed are given the same legs, the same weight and the same
+wood. (A chair at its usual size has legs one microbrick thick, too thin
+to be turned or tapered, and there they are square.) Had each kind drawn
+its own numbers from the seed, a table and its chairs would have matched
+only by chance. A kind's own setting (a table's legs, a chair's back)
+overrules the seed for that piece alone.
 
-The seed picks among what a style allows: which leg, which chair back,
-which handle, which lampshade. It picks without knowing the kind. The
-function that turns a style and a seed into choices, `Set::of`, is given
-no kind, so a dining table and a chair of one style and one seed are
-given the same legs, the same weight and the same wood. (A chair at its
-usual size has legs one microbrick thick, too thin to be turned or
-tapered, and there they are square.) Had each kind drawn its own
-numbers from the seed, a table and its chairs would have matched only by
-chance. A kind's own setting (a table's legs, a chair's back) overrules
-the style for that piece alone.
+There were once five named styles, each a list of choices that went
+together, and the seed chose within one. They were taken out at the
+user's request. One rule of theirs stays, because without it the pieces
+look wrong: a metal frame is thin and plain, with square legs and no
+planks or cornice, and its top is a slab.
 
 Colour numbers follow the same idea. For every kind but the bookcase, the
 plants and the pictures, a number names what a thing is made of: 0 the
@@ -4221,10 +5634,65 @@ the editor copies ([editor/src/brz.rs](../editor/src/brz.rs)) each is
 written in the game's glowing material, and the bricks a piece names as
 its lights also carry a point light, as the lights of a dressed pine do.
 A lamp names one brick, however many bricks of it glow, and a chandelier
-one for each candle, eight at most. Bricks of colour 2 are written in the
-game's metal. The piece is built again when the file is written, turned
+one for each of 8, 16 or 24 of its flames by its size, spread evenly
+over them (`MOST_LIGHTS`, 24 to a piece). Bricks of colour 2 are written
+in the game's metal, and a chandelier's glass in the game's glass, which
+a player walks through. The piece is built again when the file is written, turned
 and flipped as it stands, and each brick is looked up by where it is, so
 a lamp laid on its side is still lit.
+
+#### Pieces drawn as cells
+
+The chandeliers, the four-poster bed, the Tiffany lamp and the staircase
+(phase 8) have curves, wedges and shells, which boxes laid one at a time
+would make a box to a cell and would have to keep apart by hand. They
+are drawn as cells, each of one colour, in a hash map keyed by position
+([cells.rs](../core/src/furniture/cells.rs)): a part drawn over another
+keeps the first part's cells. At the end the cells of each colour are
+joined into boxes greedily, along x, then those rows along y, then those
+slabs up, each no longer than a brick may be (the pass of
+`fit_volume::merge`). A pole or a light is kept apart, its cells claimed
+so that nothing else is drawn in them, and laid after the boxes. A piece
+that would draw more than six million cells is refused.
+
+A curve is drawn as a stroke: a cube of its thickness at each point,
+centred on the point, with cells enough between one cube and the next
+that they meet face to face, so that the piece is one piece by the test
+of what floats. Angles are turned by a Taylor polynomial and measured
+by an arctangent series, both of additions, multiplications and
+divisions only, so that a build is the same on every machine.
+
+**Chandeliers.** Drawn in the largest square of the plan. Where arms come
+in fours, one quarter is drawn and its cells turned a quarter three
+times about the square's middle, so the chandelier is the same from
+every side. An arm is a cubic Bézier in the plane through the axis, from
+the plate $`(r_0, z_0)`$ through $`(r_0 + 0.6\ell, z_0 - d)`$ and
+$`(r_1, z_0 - d)`$ to the nozzle $`(r_1, z_0 + \text{rise})`$, its dip
+$`d`$ kept within the box. Festoons and bags sag as parabolas. The
+designs, the counts by size and the lights are in
+[furniture.md](plan/furniture.md) Part 4.
+
+**Four-poster bed.** The plain bed is laid in the box between the posts,
+and the rest is drawn round it, kept out of the bed's box. A post is
+stacked rounds of its profile's radius at each height; curtains are
+pleats of columns set back a cell in turn, a quarter of the bay wide
+above the tie and flaring to a half at the floor.
+
+**Tiffany lamp.** The shade is the shell of a solid of revolution: the
+cells inside the profile with a cell outside beside, above, or at a
+corner of either. A cell's place on the shade unrolled is its angle and
+its arc length down the section, summed layer by layer; the glazing's
+rule gives it a piece and a colour, and a glass cell beside a cell of
+another piece, on the side of the higher-numbered one, is foil. The
+glass colours carry an alpha and are written as the game's glass.
+
+**Staircase.** A flight's rise is shared among its risers as evenly as
+whole cells allow and its run among its treads; a tread is a riser and a
+cell thick, so that each meets the next face to face. A spiral's tread is
+every cell of the ring round its post whose angle lies in the tread's
+turn, the turn being the tread's depth on the walking line two thirds of
+the way out, divided by that radius. See [furniture.md](plan/furniture.md)
+Part 9.
 
 #### Plants in pots
 
@@ -4238,16 +5706,31 @@ discrepancy.
 
 The plant keeps its own proportions. It is grown at the height the box
 has room for above the soil, with its spread in the proportion its kind
-starts at, and grown again smaller if that is wider than the box.
+starts at, and grown again smaller until its flowers are within the
+container's footprint (the pot, the basket's bowl, or its own length of a
+window box's trough) and the whole of it within 2 cells past that. A
+plant with no flowers, a box ball or a palm, is sized by all of it. Once
+is not always enough, because a stem's least thickness and a plant's
+least height of 12 do not shrink with it; and where growing smaller no
+longer brings it nearer (a clump's flowers stand a head apart however
+small they are), it is grown with fewer, as many as its share of the room
+has place for. What still reaches past is cut off 2 cells past the
+footprint, so a leaf may hang over the rim and a flower may not stand
+beside the pot. Until 2026-11-19 the plant had the piece's whole box,
+which is wider than the pot (a pot is six tenths of the box, a trough
+seven tenths of its depth), and tulips and daffodils stood out past their
+pots. Built as the small flowers are (section 7.10) was tried and not
+kept: in a pot their two-cell heads on one-cell stems were sticks with a
+dot on each.
 Stretched to fill the box instead, a tulip in a wide pot had a cup as
 wide as the pot. The plant gives way to the pot: its distance function is
 cut by the box of every brick of the pot, so no brick of the plant shares
 room with one of the pot's.
 
-<img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots (a yucca, a box ball, a hydrangea, peonies, tulips, daffodils, daisies, petunias, a cypress, a palm and a cherry tree), two hanging baskets and two window boxes">
+<img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, one of each plant">
 
-A potted plant is about 1,300 bricks at its usual size and takes
-about 90 ms (a window box of four plants takes about 1.2 s), where a table takes a few thousandths of a millisecond. A
+A potted plant is 200 to 600 bricks at its usual size and takes
+about 30 ms (a window box of four plants about 0.3 s), where a table takes a few thousandths of a millisecond. A
 plant is grown no taller than 120 microbricks however tall the box is.
 
 #### A trellis
@@ -4271,7 +5754,7 @@ end. A clematis has flowers of one colour among them, a rose of two, and
 wisteria has trusses hanging from its stems. Every cell is taken once,
 and every leaf is against a stem or another leaf.
 
-<img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front: a bare square lattice, the same a quarter, six tenths and fully covered by a climber, a diamond lattice with wisteria, and an arched one overgrown; the lattice shows through every one">
+<img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front, from bare to overgrown, with square, diamond and arched lattices and ivy, clematis, roses and wisteria">
 
 #### Pictures
 
@@ -4298,7 +5781,7 @@ at this size a straight mouth reads as displeased. A picture uses up to
 29 colour numbers, and one set of colours holds four skins, five colours
 of hair and four of clothes, among which the seed picks.
 
-<img src="images/furniture-portraits.png" width="700" alt="Ten framed cartoon portraits in a row: heads and shoulders with different skin, hair, hats and glasses, each smiling"> <img src="images/furniture-paintings.png" width="700" alt="Framed paintings: four landscapes with mountains, lakes and firs, and four abstracts of rectangles, arcs and bands">
+<img src="images/furniture-portraits.png" width="700" alt="Ten framed cartoon portraits in two rows, each a different smiling sitter"> <img src="images/furniture-paintings.png" width="700" alt="Twelve framed paintings in three rows: sunsets over water, landscapes of hills and firs, and abstracts">
 
 ### 7.13 Meshes made by other programs
 
@@ -4349,18 +5832,20 @@ and the direction of a sloped brick comes from the triangle it lies on.
 | Guided | The same unit pieces. Then each cell the surface crosses is offered the stretched pieces whose sloped face lies the way the nearest triangle faces, to within 3 degrees: a ramp of any whole rise and run up to 12 where the surface runs along an axis, a stretched tetrahedron or cut cube up to 6 each way where it slopes along all three. A piece is laid if it disagrees with the mesh no more than the unit pieces it replaces. |
 | Scanned | Guided, with the cells and their samples found from the triangles directly and not by asking a distance function (below). |
 
-Two other approaches were considered and not built. Cutting the mesh
-into near-flat regions first (growing regions over neighbouring triangles
-by their normals, or the variational shape approximation of Cohen-Steiner,
-Alliez and Desbrun 2004,
+Two other approaches were considered and not built at first. Cutting
+the mesh into near-flat regions first (growing regions over neighbouring
+triangles by their normals, or the variational shape approximation of
+Cohen-Steiner, Alliez and Desbrun 2004,
 [doi:10.1145/1015706.1015817](https://doi.org/10.1145/1015706.1015817))
 would give each region one plane, and so one size of piece and one
 lattice for the whole of it. The guided route reaches the same result
-for flat faces without the regions, by ranking whole layouts (below).
-Regions remain the way to do what it cannot: moving a large plane onto
-the lattice. Laying a curved region out as one patch, as the sphere and
-the spun profile are laid out (sections 7.3 and 7.6), needs the region
-to be a known kind of surface, and a mesh's curved parts are not.
+for flat faces drawn clean without the regions, by ranking whole layouts
+(below). Regions do two things it cannot: they move a large plane onto
+the lattice, and they give a face drawn rough one plane. They were built
+later as a third fitter (see "Flat faces found whole" below). Laying a
+curved region out as one patch, as the sphere and the spun profile are
+laid out (sections 7.3 and 7.6), needs the region to be a known kind of
+surface, and a mesh's curved parts are not.
 
 #### Layouts, not single pieces
 
@@ -4417,7 +5902,7 @@ lying exactly on the surface, which either may count as in or out.
 
 #### What was measured
 
-Bricks are measured from the bricks alone (`mesh::trial::measure`).
+Bricks are measured from the bricks alone (`mesh::measure::measure`).
 Discrepancy is the volume where bricks and mesh disagree, as a share of
 the mesh's volume. The gap is how far the outer faces of the bricks
 stand from the surface, in microbricks. Steps are the area of faces
@@ -4534,12 +6019,14 @@ The wall is now counted in steps to any of the 26 cells round a cell. It
 is never thinner than was asked and is up to 1.7 times as thick along a
 diagonal. Its inner face is stepped, and nobody sees it from outside.
 
-**Simplify** prices a brick in microbricks of disagreement with the
-mesh, as it prices a brick of a flat outline in area. At 0 a stretched
-piece is laid only where it disagrees with the mesh no more than the
-unit pieces it replaces. Above 0 it may disagree more, by the price for
-each brick it saves. The price buys bricks at the cost of both closeness
-and smoothness, and most of what it can buy is bought by 0.25:
+A stretched piece is laid only where it disagrees with the mesh no more
+than the unit pieces it replaces (`guided` in
+[core/src/mesh/guided.rs](../core/src/mesh/guided.rs)). Until 2026-11-21
+**Simplify** could loosen that. It priced a brick in microbricks of
+disagreement with the mesh, as it priced a brick of a flat outline in
+area, and above 0 a stretched piece could disagree more, by the price
+for each brick it saved. It bought bricks at the cost of both closeness
+and smoothness, and most of what it could buy was bought by 0.25:
 
 | Mesh | Simplify | Bricks | Discrepancy | Worst gap | Steps per surface cell |
 |---|---|---|---|---|---|
@@ -4552,15 +6039,17 @@ and smoothness, and most of what it can buy is bought by 0.25:
 | | 0.5 | 3,083 | 3.85% | 2.21 | 0.111 |
 | | 1 | 3,129 | 4.31% | 2.51 | 0.119 |
 
-A quarter of a microbrick takes a third off the brick count and nearly
-doubles the discrepancy. Past a half the count stops falling, because
-larger pieces laid loosely block the pieces beside them. An Imported
-form therefore starts with Simplify at 0, where the editor's other forms
-start at 0.25.
+A quarter of a microbrick took a third off the brick count and nearly
+doubled the discrepancy. Past a half the count stopped falling, because
+larger pieces laid loosely blocked the pieces beside them. An Imported
+form started with Simplify at 0, where the editor's other forms started
+at 0.25. Every fit is now the one at 0, the first row of each mesh, and
+the price went with the rest when the user put closeness first
+(section 9).
 
-**Brick size** works as it does for every form: the mesh is stood at its
-size divided by the brick size, fitted there, and the bricks are scaled
-back up.
+The brick size works as it does for every form (section 9): the mesh is
+stood at its size divided by the brick size, fitted there, and the
+bricks are scaled back up.
 
 #### A mesh's colours
 
@@ -4823,25 +6312,176 @@ colour. Nothing about the shape changes:
 | Car | 4,891 | 4,551 |
 | Barrel | 4,490 | 3,944 |
 
-**A price on bricks.** Simplify at 0.25 takes the cottage without
+**A price on bricks.** Simplify at 0.25 took the cottage without
 colours from 4,964 bricks to 2,721, at 4.06% discrepancy in place of
-2.31% and 0.172 of step in place of 0.160. It is the largest lever on
-the brick count there is, and it spends closeness.
+2.31% and 0.172 of step in place of 0.160. It was the largest lever on
+the brick count there was, and it spent closeness, which is why it was
+later removed (section 9).
 
-What would make such a roof one slope is still to be built: finding the
-near-flat regions of the mesh and giving each one plane and one layout
-of pieces, with the hip and ridge bricks where two meet, and laying a
-curved region as one patch. Neither was begun. Nor were the two changes
-to speed: the search for stretched pieces still tries every placement
-of every size, and laying them is still on one thread.
+Finding the near-flat regions of the mesh and giving each one plane
+was then built as a fitter of its own, described next. Laying a curved
+region as one patch was not begun, nor were the two changes to speed:
+the search for stretched pieces still tries every placement of every
+size, and laying them is still on one thread.
+
+#### Flat faces found whole: the Regions fitter
+
+The Regions fitter ([`core/src/mesh/regions.rs`](../core/src/mesh/regions.rs))
+is the scanned route with one step added after loose pieces are dropped.
+It finds the mesh's flat faces whole, gives each the nearest plane that
+bricks make exactly, and writes that plane into the cells round the face
+in place of the mesh's own samples. The stretched pieces are then found
+and laid as before, from samples that a long ramp fits exactly.
+
+1. The surface in each cell the scan found is summed from the triangles
+   that cross it, each clipped to the cell (Sutherland and Hodgman 1974,
+   [doi:10.1145/360767.360802](https://doi.org/10.1145/360767.360802)):
+   its area $`a`$, its summed area vector $`\mathbf{v}`$ and its middle
+   $`\mathbf{c}`$. Its flatness is $`\lVert\mathbf{v}\rVert / a`$, which
+   is 1 for a flat patch and 0.71 for the two sides of a right-angled
+   ridge.
+2. Regions are grown over the cells, the flattest first. A cell joins a
+   region if its surface faces within 18 degrees of the region's summed
+   area vector and its middle lies within 0.6 of a cell of the region's
+   plane. A cell is held against the whole region and not against the
+   cell beside it, so a region cannot creep round a curve a few degrees
+   at a time. A region of fewer than 32 cells is let go.
+3. Each region is given a whole-number normal $`\mathbf{n}`$. The normals
+   tried are those the pieces have (a ramp's rise and run up to 12, a
+   corner piece's three sides up to 6) within 10 degrees of the region's
+   own, and of those nearly as close to the region as the closest, the
+   one with the shortest pieces is taken. The offset $`t`$ is the median
+   of $`\mathbf{n}\cdot\mathbf{c}_i`$ over the region's cells, and the
+   roughness is a robust standard deviation (Rousseeuw and Croux 1993,
+   [doi:10.1080/01621459.1993.10476408](https://doi.org/10.1080/01621459.1993.10476408)):
+
+   ```math
+   \sigma = 1.4826 \; \underset{i}{\operatorname{median}} \frac{\lvert \mathbf{n}\cdot\mathbf{c}_i - t \rvert}{\lVert\mathbf{n}\rVert}
+   ```
+
+   A region with $`\sigma`$ over 0.1 of a cell is taken to be curved and
+   is let go. So is a region whose median cell disagrees with its plane
+   in more than 5 of its 64 samples. Such a region is not a face of the
+   solid: it is where a model's shells pass through each other and their
+   triangles lie inside it. The mean and the root mean square were used
+   first, and on the clean house the cells at a roof's edges, which hold
+   a sliver of the gable or the eave, made a roof drawn exactly 0.09 of a
+   cell rough.
+4. Each offset is made a whole number $`d`$, the largest region first.
+   Of the whole numbers within half a cell of $`t`$, the one taken is the
+   one at which the plane meets the most of its settled neighbours on a
+   line of the lattice, and of equals the nearest. Rounded alone, a
+   roof's two slopes met between lattice lines and the ridge was cells no
+   piece fits.
+5. Each cell of a region and each of the 26 round it is given the solid
+   under its plane, $`\mathbf{n}\cdot\mathbf{p} < d`$, in whole numbers at
+   its 64 samples and 8 corners. A cell claimed by two planes takes what
+   is under both where they meet as a ridge, and what is under either
+   where they meet as a valley. Which it is, is read from which side of
+   each plane the other region's middle lies. A cell claimed by three
+   takes one of four joins, by how many of the three pairs are ridges. A
+   cell claimed by four or more is left alone.
+6. A cell keeps its own samples unless the planes, at the offset they
+   were fitted at and before they were moved, agree with them. A face
+   drawn flat ($`\sigma`$ under 0.002 of a cell, which a clean mesh's
+   faces are to within the rounding of single precision) must agree in
+   every sample, so that nothing of a clean mesh is flattened. A rough
+   face may disagree in up to 20 samples. A cell no triangle crosses must
+   also agree to within that with the planes as moved, or a plane carried
+   a cell past where its surface curves away puts a face inside the
+   solid.
+
+What is wrong is then counted again against the mesh's own samples, not
+against the planes written over them. A test holds that count to what
+the bricks measure as on the lumpy ball, where 161 samples are wrong in
+cells that neither the surface nor a plane crosses, under the thick ends
+of stretched pieces.
+
+The meshes measured are those of the table above, two meshes a network
+made (a cottage of 197,228 triangles and a chair of 20,448), and a house
+drawn as a network draws one (`made::rough_house`). That is the house of
+the table above as one skin on a grid 96 steps long, with the distance
+at every point of the grid put out by up to a tenth of a step (Rough) or
+a quarter (Rougher), so that every triangle of its roof faces a slightly
+different way. Each row was built at the closest fit (Simplify at 0,
+when there was a Simplify) with no colours, and is timed on one thread
+with the processor busy with other work:
+
+| Mesh | Size | Fitter | Bricks | Discrepancy | Mean gap | Steps per surface cell | Unit sloped | ms |
+|---|---|---|---|---|---|---|---|---|
+| Rough house | 56 | Smoothed | 893 | 1.96% | 0.14 | 0.209 | 364 | 533 |
+|  |  | Regions | 395 | 2.15% | 0.16 | 0.220 | 242 | 488 |
+| Rough house | 70 | Smoothed | 1,327 | 1.96% | 0.14 | 0.195 | 420 | 775 |
+|  |  | Regions | 369 | 3.31% | 0.20 | 0.226 | 158 | 702 |
+| Rougher house | 56 | Smoothed | 2,641 | 2.82% | 0.18 | 0.214 | 1,479 | 648 |
+|  |  | Regions | 693 | 3.09% | 0.17 | 0.233 | 368 | 691 |
+| House | 56 | Smoothed | 10 | 0.00% | 0.00 | 0.000 | 0 | 124 |
+|  |  | Regions | 10 | 0.00% | 0.00 | 0.000 | 0 | 147 |
+| House | 90 | Smoothed | 65 | 2.75% | 0.25 | 0.110 | 14 | 315 |
+|  |  | Regions | 74 | 2.82% | 0.21 | 0.119 | 14 | 465 |
+| Gem | 48 | Smoothed | 133 | 0.00% | 0.00 | 0.000 | 0 | 46 |
+|  |  | Regions | 133 | 0.00% | 0.00 | 0.000 | 0 | 55 |
+| Gem | 77 | Smoothed | 1,030 | 0.32% | 0.07 | 0.022 | 390 | 126 |
+|  |  | Regions | 1,030 | 0.32% | 0.07 | 0.022 | 390 | 145 |
+| Box turned 20 degrees | 96 | Smoothed | 182 | 1.81% | 0.26 | 0.097 | 106 | 274 |
+|  |  | Regions | 53 | 1.69% | 0.23 | 0.091 | 0 | 407 |
+| Box turned and tilted | 96 | Smoothed | 3,545 | 0.90% | 0.13 | 0.051 | 1,715 | 601 |
+|  |  | Regions | 3,545 | 0.90% | 0.13 | 0.051 | 1,715 | 681 |
+| Sphere | 96 | Smoothed | 7,642 | 0.58% | 0.12 | 0.063 | 3,084 | 2,050 |
+|  |  | Regions | 7,906 | 0.59% | 0.12 | 0.063 | 3,173 | 2,021 |
+| Lumpy ball | 96 | Smoothed | 10,388 | 0.95% | 0.12 | 0.087 | 4,602 | 1,666 |
+|  |  | Regions | 10,422 | 0.96% | 0.12 | 0.088 | 4,608 | 1,821 |
+| Torus | 128 | Smoothed | 10,287 | 1.14% | 0.12 | 0.090 | 4,365 | 2,116 |
+|  |  | Regions | 10,715 | 1.15% | 0.12 | 0.091 | 4,274 | 2,082 |
+| Figure | 100 | Smoothed | 4,462 | 1.81% | 0.10 | 0.078 | 1,805 | 1,494 |
+|  |  | Regions | 4,479 | 1.91% | 0.11 | 0.081 | 1,862 | 1,735 |
+| Cottage a network made | 60 | Smoothed | 5,722 | 4.96% | 0.14 | 0.157 | 3,433 | 2,365 |
+|  |  | Regions | 5,688 | 5.01% | 0.14 | 0.158 | 3,410 | 2,385 |
+| Chair a network made | 60 | Smoothed | 1,352 | 5.11% | 0.16 | 0.127 | 547 | 571 |
+|  |  | Regions | 1,321 | 5.23% | 0.16 | 0.131 | 532 | 592 |
+| Lumpy ball, 499,848 triangles | 200 | Smoothed | 44,161 | 0.44% | 0.11 | 0.075 | 16,114 | 11,435 |
+|  |  | Regions | 44,208 | 0.44% | 0.11 | 0.076 | 16,153 | 12,301 |
+
+On the rough houses, Regions lays the roof as ramps 2 by 1 in courses
+the length of the house. It takes a quarter to a half of the bricks and
+a quarter to two thirds of the single sloped pieces, for 0.2 to 1.4
+points more discrepancy, because each face is moved onto a lattice
+plane, a wall by up to half a cell. At 70 the rough house's faces fall
+between lattice planes, and moving them costs the most. The steps per
+cell of surface rise by 5 to 16%. The box turned 20 degrees, whose faces
+are flat and off the lattice, is 53 bricks in place of 182 and a little
+closer.
+
+Where every face is on the lattice (the house at 56, the gem at 48), the
+bricks are those of Smoothed, brick for brick, and a test holds them so.
+On the curved meshes a few small regions pass, and the discrepancy is
+within 6% of Smoothed's (the figure, whose disc is flat, the most). On
+the mesh of 499,848 triangles the fit took 12.3 seconds on one thread
+against 11.4, of which finding the regions was 0.5, and the process's
+peak memory was 148 MB against 152.
+
+On the two meshes a network made, Regions changes little. The cottage's
+roof is one slope in the picture it was made from. As a mesh it lies
+0.39 of a cell from even its own best plane, measured as above: the
+network drew it warped, not rough, and that is as curved as the faces
+of the lumpy ball. Allowing $`\sigma`$ up to 0.3 lets 35 of the
+cottage's regions through, and the cottage is then 5,465 bricks in place
+of 5,722 at 5.94% discrepancy in place of 4.96%, while the lumpy ball
+goes from 0.95% to 1.17%. (Those two were measured before the second
+test of step 6 was added.) Roughness tells a noisy face from a curved
+one, and cannot tell a warped face from a curved one. A warped roof
+needs a plane chosen for it against the mesh, with the closeness spent
+on purpose, and not a plane found in it. Regions is therefore offered
+beside Smoothed and is not the usual fitter.
 
 #### What it does not do
 
-- A plane that is not on the lattice is not moved onto it. The house at
-  size 90 has walls and eaves between cells, and is 2.75% out with a
-  slot along its ridge. Moving large planes to the nearest lattice plane
-  first, the deformation Zhou, Chen and Xu's abstract describes, is not
-  built.
+- With Smoothed, a plane that is not on the lattice is not moved onto
+  it. The house at size 90 has walls and eaves between cells, and is
+  2.75% out with a slot along its ridge. Regions moves large planes to
+  the nearest lattice plane, the deformation Zhou, Chen and Xu's
+  abstract describes, but only planes it finds flat; a face a network
+  drew warped is left where it is.
 - A ridge or a hip where two slopes meet is left to unit pieces. The
   hip and inner-corner bricks of section 2 are not offered.
 - A curved surface gets no layout of its own.
@@ -4865,409 +6505,1121 @@ of every size, and laying them is still on one thread.
   is the usual case.
 - Changing which way is up reads and indexes the file again.
 
-### 7.14 Rule programs
+### 7.14 Glass
 
-<img src="images/rule-program-flats.png" width="340" alt="A block of flats built of bricks: floors on thin columns, red wall panels, and flights of stairs built as slopes"> <img src="images/rule-program-growing.gif" width="340" alt="The same block of flats growing: a plan of paths, then floors and stairs appearing a tile at a time, then columns, walls and grass">
+Glass glazes a sphere, an arch, a box, a circle or a spline lying flat: a frame of bars with
+panes of the game's Glass material between them
+([core/src/glass.rs](../core/src/glass.rs)). A sphere becomes a geodesic
+dome, an arch a greenhouse, a box a hollow glass box and a circle a
+round window; a spline is glazed as an arch is. Glass is plain or
+stained, the second in pieces of many colours with lead round each.
+This section explains how each cell is told frame or glass, how
+the bars of each form are placed, and how a dome's windows are laid out
+with 3, 5, 6 or 8 corners.
 
-**Rule program** is the one form that is grown. Its bricks come from a
-small program that starts with an empty grid of cells and changes the
-grid a little each turn until a building stands in it. The language of
-these programs, and the seven that come with the editor, are from
-[MarkovJunior](https://github.com/mxgmn/MarkovJunior) by Maxim Gumin
-(MIT licence). This section says how such a program is run, how its
-grid becomes bricks, and how a thing that runs for a thousand turns fits
-an editor whose forms are built from their settings.
+<img src="images/glass-dome.png" width="340" alt="A dome of radius 30 glazed with hexagons and pentagons in a dark grey frame"> <img src="images/glass-dome-octagons.png" width="340" alt="A dome of radius 30 glazed with octagons, with small square windows where four meet">
 
-#### The language
+#### Why glass does not colour the plain form's bricks
 
-A grid is a box of cells, and each cell holds one value, written as a
-letter: `B` for black (which here means empty), `W` for white, and so
-on. A rule finds a small pattern of letters in the grid and writes
-another in its place. The whole of one well-known maze program is the
-rule `WBB` becomes `WAW`: a white cell with two black cells beyond it
-reaches over them. Applied wherever it fits, once a turn, at a place
-chosen at random, it draws a maze with no loops.
+A tile pattern (7.9) fits the form as it would be plain and then colours
+its bricks. Glass cannot work that way, for two reasons. A pane is
+thinner than the frame round it, so some of the plain form's wall is not
+built at all. And the plain sphere and arch are laid as long facets
+(7.2 and 7.3) that cross the bars at every angle, so a facet would be
+part bar and part glass, and one brick has one material.
 
-A program is a tree of nodes, kept in an XML file. The leaves change
-the grid, and the branches decide which leaf has the next turn. This
-interpreter ([core/src/rewrite/nodes.rs](../core/src/rewrite/nodes.rs))
-runs these:
+So glass is laid cell by cell. Three distance functions (section 5) describe the form: the wall, which is the frame's; a thin sheet at the
+middle of the wall, which is the glass's; and the bars, as how far a
+place is outside the nearest bar. For the user's own greenhouse the pane
+is a microbrick thick in a frame two to four deep, and that proportion is
+kept: the frame stands proud of the glass on both faces.
 
-| Node | What one turn of it does |
+#### Each cell is frame or glass
+
+Each cell of the form's box is told frame or glass by where its middle
+lies: frame within half a bar of a bar's middle, glass elsewhere
+(`Cell::told`). A frame cell is then laid against the wall, and a glass
+cell against the sheet, in one of two ways (`Faces`). On a sphere or a
+dome a cell is a whole cube where its middle is inside its solid, and
+nothing where it is not (`Cell::kept`). On an arch or a circle it holds
+whichever of the 30 unit shapes of the cell-by-cell fitter (7.1) best
+matches its solid (`Cell::fitted`), and lone corner pieces are then taken
+off (`drop_spikes`) and ramps stretched over gentle slopes
+(`stretch_ramps`), each stretched ramp taking the part its middle cell
+is. For example, a cell at the middle of a hexagon is glass, and is kept
+only if it lies in the thin sheet at the middle of the wall; a cell on a
+bar is frame, and is kept anywhere in the wall, which is thicker. The
+frame's cells are joined into bricks among themselves and the glass's
+among themselves (`merge`), so that no brick is half glass.
+
+Telling the cells apart before laying them keeps the frame and the glass
+from overlapping: each cell belongs to one part. The side of a bar, where
+frame meets glass, is therefore a step of whole cells on every form: a
+sloped shape comes only where the wall's or the sheet's own surface
+crosses a cell. Fitting the cells at a bar's side against frame and glass
+together, so that the side sloped with ramps and corner pieces, was a
+fifth closer to the bars built exactly and cost a tenth more bricks, and
+the user found it looked worse.
+
+A dome's own faces were first fitted with the unit shapes too; the user
+found that its ramps and wedges gave the dome an uglier outline and made
+it look less symmetric, and asked for cubes alone. A cell decided by its
+middle alone has a mirror image decided the same way, so a glazed dome
+is the mirror image of itself wherever its tiling is. Shown the
+greenhouse and the round window in cubes, the user asked for their
+sloped faces back, as their own examples have them, so those two keep
+the fitting of the first version. The sphere without glass is fitted as
+before (7.3), with its sloped pieces.
+
+Where the faces are cubes, the samples of the cell-by-cell fitter are
+still counted where the form's surface crosses a cell, but only to
+measure the fit: the discrepancy is the samples the cube, or the empty
+cell, gets wrong.
+
+Each brick's part is its colour number (`Built::shades`): 0 for the frame
+and 1 for the glass. The editor writes a brick of part 1 as the game's
+Glass material and every other as plastic (`glass_stuff` in
+[editor/src/brz.rs](../editor/src/brz.rs)).
+
+#### The pane's thickness, and the narrowest bar
+
+On a curve the sheet of glass is 2 cells thick. A sheet one cell thick
+at an angle to the grid leaves holes: where it passes between the
+middles of two cells, neither middle is inside it, and both are left
+empty. On a box or a circle the sheet lies along the grid and is 1 cell
+thick where the wall's depth is odd and 2 where it is even, so that it is
+always at the middle. A round window, a box glazed as one window and
+each wall of a glass box are built at least 3 deep whatever their size
+(`glass::LEAST_WINDOW`): at a depth of 1 or 2 the pane would fill the
+whole depth and be as thick as its frame. A box 1 or 2 through grows a
+cell on each face, so that its middle stays where it was. A bar that runs at an angle to the grid is 2 cells
+wide at the least for the same reason: a band of cells whose middles lie
+within half a bar of a line is unbroken only if the bar is as wide as a
+cell measured across the line, which is up to $`\sqrt 2`$ at 45 degrees.
+
+#### Posts and rails, and where they go
+
+The bars are of two kinds, each with a width of its own: posts, the
+upright ones, and rails, the ones across. A pane's width is the space
+between two posts, and its height the space between two rails. On a box
+the bars along x and y are posts and those along z are rails, so a side
+wall's panes are as wide and as tall as asked and the roof's and the
+floor's are the width both ways. On an arch the ribs are posts and the purlins rails; on a dome the
+bars are posts and the rim a rail; on a circle the spokes are posts and
+the rings and the rim rails.
+
+On a flat length, such as a face of a box or the depth of an arch, the
+bars stand at both ends and evenly between. With a length of $`L`$
+cells, bars $`w`$ wide and a pane asked to be $`p`$ wide, the number of
+panes is
+
+```math
+n = \mathrm{round}\left(\frac{L - w}{p + w}\right)
+```
+
+held so that no pane is narrower than 6 or wider than 64 (`panes`). In
+words: the length less one bar is shared out as pitches of a pane and a
+bar. For example, a wall 297 long with posts of 3 and panes 30 wide has
+$`n = \mathrm{round}(294 / 33) = 9`$, the nine bays of the user's
+greenhouse, and the same wall 39 tall with rails of 1 and panes 18 tall
+has $`n = \mathrm{round}(38 / 19) = 2`$, its two rows. Bar $`k`$ starts
+at $`\mathrm{round}(k (L - w) / n)`$, counted from the nearer end, so that
+the bars are their own mirror image about the middle (`bars`). When
+$`L - w`$ is odd and $`n`$ even, the middle bar would stand half a cell to
+one side, so $`n`$ is moved by one to an odd number.
+
+Along the curve of an arch the same count is made on the band's length,
+measured along its middle, and the purlins are placed where they fall
+(`middles`). A place in the band is given its length along it by the
+nearest point of the band's middle (`Stroke::nearest`).
+
+#### The glass box
+
+A glazed box, solid or not, is a hollow glass box when every side holds
+two walls with a gap of at least a cell between them (`has_room`): each
+side longer than twice the wall, where the wall is the box's Thickness
+held to at least 3. Each of the six faces is then a wall of its own, with
+the frame round its edge, the bars across it and its panes at the middle
+of its depth, and the inside is empty. A cell in two walls at once is on
+an edge or a corner of the box, and is frame. With the glass's solid
+floor, the lowest wall is all frame, as a greenhouse stands on solid
+ground; without it, which is the usual, all six faces are glass. A box
+that fails the test, such as a pane 20 by 1 by 16, is one window through
+its shortest length, as before.
+
+Each face counts its bars along its opening, the part inside the walls
+that cross it at its edges, with those walls standing for the two end
+bars (`framed`). Counted along the whole side, as a window is, each pane
+next to an edge lost the part of it that the wall covered: with walls of 3
+and posts of 2, a cell. Two faces that share an edge have the same
+opening along it and so the same bars, which meet at the edge.
+
+#### The round window
+
+A circle's window has a rim round its edge, a boss at its middle, rings
+between them and spokes from the boss outwards, after the round window
+the user built: a ring, a cross of bars through the middle and a boss.
+The rings are placed from the boss to the rim as a wall's rails are, the
+pane's height apart. Between each ring and the next there are as many
+spokes as keep the panes about the pane's width round their outer edge:
+four, a cross, at the least, and doubled as often as that needs from the
+ring inside, so every spoke runs on from the ring where it starts out to
+the rim. Distances are taken in the quarter of the face the place is in,
+folded over both axes, so that a place and its mirror image are the same
+numbers to the last digit.
+
+A spoke along an axis of the face is a whole number of cells wide, odd
+about a cell's middle and even about a lattice point, a width that is not
+being made one wider: with its edges half way through a row of cells,
+each of those cells is a coin toss between frame and glass along the
+spoke's whole length. And the window's outline is pushed out by 0.15 of a
+cell, the least of the swells of 7.3, so that a disc whose edge passes
+through the middle of the row of cells at each of its four ends keeps
+that row, as the plain disc does.
+
+An arch's band and a circle's outline are the same in every slice through
+their depth, so each cell of the outline is decided once for each way a
+slice can have it, and the slices take one or the other (`pushed`).
+
+#### Glass on an arch's legs
+
+A plain pier is the arch's band run on down to the ground as one stroke
+(section 7.15), so the greenhouse needs nothing new to glaze it. The
+purlins are placed along the band's middle from end to end, which now
+runs down each pier: they run on down the piers as the walls' rails,
+and the one at each end is a sill on the ground. The ribs are slices of
+the band across its depth and become the walls' posts, in line with the
+roof's. The wall a cell is laid against is the arch's whole outline, with
+the rectangles that square its ends above a slanted springing; the sheet
+of glass is still the band's middle. A column cannot hold a pane, so on
+columns only the roof is glazed, and the columns, plinths and imposts are
+laid as frame.
+
+An arched window stands on columns too (the user, 2026-11-20). Its head is
+the band cut level at the springing, as on an open arch on columns, and
+sits on the imposts or the capitals. Its opening is the head's outline
+over a rectangle between the columns' inner faces, their widest (a base
+or a capital may stand out past the shaft's diameter), down to the
+ground, stepped in round each plinth and impost; each straight side a
+quarter of a cell inside the part it runs along, so that the window's
+outline, swollen a little to keep a cell half in it, takes no sliver of
+a leg's cell. The posts and rails are laid between the columns' faces,
+and the sill on the ground. In each row of cells across a column, up it
+and through the depth, cubes of frame fill the cells from the column's
+innermost cell to the opening's side, so no pane meets a curved shaft.
+The other way, an opening that follows the shaft, would cut the grid of
+bars round each swelling and fluting and leave panes a cell wide beside
+it. A filled arch without glass takes no column: it is a wall.
+
+#### The arched window
+
+A filled, glazed arch is a window whose head is the arch's own curve. Its
+outline is the band and everything the band encloses, down to the line
+between its feet or, on legs, to the ground. The band is the frame; a
+sill a rail tall runs along the bottom. As a round window is, it is
+glazed through its depth, held to at least 3 deep, with the pane a cell
+thick at the middle (two cells at an even depth) and the frame proud of
+it on both faces; each cell is frame or glass by its middle.
+
+Below the springing the opening is barred as a box's face is: posts the
+glass's width apart and rails its height apart, with a rail along the
+springing line. The head is barred one of two ways, chosen by its height
+against its width. A head at least two fifths as tall as the window is wide (a
+round or a pointed arch) is laid as a cathedral window's: the posts run
+on up as mullions until they meet the band, and a band of tracery a rail
+wide follows the arch a pane's height inside the frame. A flatter head
+(segmental, elliptical, a low triangle) is laid as a round window's:
+spokes from the middle of the springing line out to the arch, about the
+glass's width apart where they meet it, and rings about the same middle.
+The rule is a proposal awaiting the user's ruling, and is one function
+(`glass::head`) so that it can be changed.
+
+#### The tilings of a dome
+
+A dome's windows have 3, 5, 6 or 8 corners, each number its own tiling
+of the sphere ([core/src/glass/tiling.rs](../core/src/glass/tiling.rs)).
+Every tiling is kept the same way, as the edges of its windows, each an
+arc of a great circle between two places on the sphere. A place's
+distance to the nearest bar is its distance to the nearest edge: from the
+plane of the edge's great circle where the place lies between the edge's
+ends, and from the nearer end where it does not. The plane passes
+through the dome's middle, so this is a true distance in cells at any
+depth in the wall. The edges are filed in buckets by their middles, so
+that the few near a place are found without looking at them all.
+
+| Corners | The tiling | Its fewest windows |
+|---|---|---|
+| 3 | triangles: a tetrahedron, an octahedron, or an icosahedron whose faces are cut into smaller triangles, whichever has its windows nearest the asked width | 4 |
+| 5 | pentagons: the dodecahedron | 12 |
+| 6 | hexagons, with the twelve pentagons a sphere tiled so must have | 12 pentagons and 30 hexagons |
+| 8 | octagons, with a small square where four meet and a triangle at each of the cube's eight corners | 6 octagons and 8 triangles |
+
+The hexagons are the geodesic dome's own layout. An icosahedron's twenty
+triangles are each cut into $`f^2`$ smaller ones, $`f`$ being the
+frequency, and their corners pushed out onto the sphere: $`10 f^2 + 2`$
+places. Each window is the part of the sphere nearer its place than any
+other (its Voronoi cell), so its edges join the middles of the two small
+triangles either side of each side of a triangle. Where five triangles
+meet, at the icosahedron's twelve corners, the window is a pentagon, and
+elsewhere a hexagon. At frequency 1 every window is a pentagon, which is
+the dodecahedron. The icosahedron is the one with corners at
+$`(0, \pm 1, \pm\varphi)`$, turned about x so that one corner is straight
+up: a pentagon crowns the dome, and the tiling is its own mirror image
+across x. The middles of neighbouring windows are $`R \arctan 2 / f`$
+apart over the surface, so the frequency is
+
+```math
+f = \mathrm{round}\left(\frac{R \arctan 2}{p + w}\right)
+```
+
+held to the pane limits and to between 2 and 63.
+
+The octagons lie over a grid of squares on a cube pushed out onto the
+sphere, each face cut into an odd number of squares of equal angle each
+way, so that an octagon crowns the dome. Each square of the grid is an
+octagon whose corners are $`k = 1 / (2 + \sqrt 2)`$ of a square along
+each side from its corners, which makes the octagon's eight sides equal
+(the side along the square's edge is $`1 - 2k`$ and the slanting one
+$`k \sqrt 2`$). Where four squares meet, their four slanting sides make
+a small square window; where three faces of the cube meet, a triangle.
+
+These four are the numbers the user chose for the slider. The squares
+of the grid alone, once offered as 4 corners, were taken out with them,
+and there is no tiling of a sphere by heptagons, regular or mixed with a
+few of another shape in a pattern.
+
+Every place of a tiling is rounded to a fine grid once it is made, so
+that a place two faces share is the same number from both, and a tiling
+that is its own mirror image is so to the last digit.
+
+#### Fewer corners on a smaller dome
+
+The number of corners asked for is a most. As a dome gets smaller, the
+windows of each tiling get smaller with it, and below about 6 cells
+across between bars a window is a blob in a ring of frame. So a dome
+takes the most corners, of 8, 6, 5 and 3 and no more than asked, whose
+smallest window at the fewest windows its tiling can have is still 6
+across between its bars (`corners_used`). The fewest windows' widths,
+from the middle of one to the middle of the next, are 109.5 degrees for
+the tetrahedron, 63.4 for the dodecahedron, 31.7 for the hexagons at
+frequency 2, and about 21.5 for the triangles at the cube's corners among
+the octagons. A tiling whose fewest windows are $`\theta`$ radians apart
+fits a dome of radius $`R`$ with bars $`w`$ wide when
+$`R \theta - w \ge 6`$, so with posts of 2 a dome has:
+
+| Radius | Corners, asked for 8 | Asked for 6, the usual | Asked for 5 |
+|---|---|---|---|
+| 21.3 and over | 8 | 6 | 5 |
+| 14.5 to 21.3 | 6 | 6 | 5 |
+| 7.2 to 14.5 | 5 | 5 | 5 |
+| under 7.2 | 3 | 3 | 3 |
+
+The tetrahedron's four windows are the largest any tiling has, so the
+smallest domes are triangles and always have a frame, however small their
+windows are.
+
+#### A dome's rim and an ellipsoid
+
+The flat cut of a dome or a segment is put on a lattice plane, the face
+above the row of cells it would cut through, as the plain dome's is (7.3),
+so the bottom row of cells is whole. Each cell within a rail of the cut is
+frame, which gives the dome its ring to stand on. An ellipsoid is laid
+out as the sphere of its shortest radius squashed to it, so its bars are
+wider along its longer axes in proportion.
+
+#### A rotunda, a vault and a round greenhouse
+
+A vaulted sphere's glass (`glass::rotunda`) is the same wall and sheet,
+measured on the vaulted solid. Its bars follow the part of the surface a
+cell's middle is on, told by which axes it is within the straight core
+along. On the round part, the dome's tiling at the place measured from
+the core, so the two halves of the tiling are at the two ends. On a
+straight part along one axis, a greenhouse's bars: across it, at even
+steps of length with one at each end where it meets the round part (rails
+up a wall the panes' height apart, ribs along a barrel the panes' width
+apart; `middles`), and along it, evenly round its axis (posts round a wall
+the panes' width apart, purlins round a barrel's arch the panes' height
+apart). The tiling is not carried on along a straight part: there it is
+the same line all the way, and an edge of it that ran near the join would
+make a whole wall frame. The bars round an axis are a multiple of four,
+from a side, so one stands at each side and at the crown; each place is
+folded into the first eighth of the turn before it is measured, which the
+bars are their own mirror image into, so a cell and its mirror image are
+measured with the same numbers. Where a straight part runs along two axes
+at once (a tall and long vault's flat side walls), it is barred across
+each.
+
+A filled circle with Glass lying flat (facing Z) and deeper than 1.5
+times the depth a circle starts at, 2, is a round greenhouse (`rotunda::round_house`; the user,
+2026-11-22): the same solid, standing up along the axis the circle faces,
+its walls the circle's Depth tall, from the cells the plain circle's depth
+fills, its wall the Thickness centred on the circle's line, under a roof.
+A dome roof is the rotunda's, as tall as the radius. A cone, as tall, and
+a flat lid within the walls' height are measured as the walls and the
+roof's plane together, the larger of the two distances; a place is on the
+roof where the roof's is the larger at the middle of the wall. The roof's
+bars are the walls' posts carried on up as rafters, and rings the panes'
+height apart along the roof from the eave.
+
+#### Glass on a spline
+
+A spline whose points lie in one plane along the grid is laid by the same
+code as an arch: section 7.2 makes both a flat outline pushed through a
+depth. Its band is glazed as a greenhouse is: purlins across the band at
+even steps of length along its middle, ribs as slices of the depth. A
+spline standing upright with its depth running up is then a curved glass
+wall, its purlins the upright mullions and its ribs the rails. A filled
+spline is a window of its outline (`glass::outline`): a rim a rail wide
+round the edge, at least 2 because it runs at every angle, and posts and
+rails across the opening, counted from the middle of the outline's box so
+that a symmetric outline is glazed symmetrically. It is the arched
+window's glazing without the head and the springing, which an outline
+drawn freely does not have. A spline out of its plane, or a round tube,
+has no band or outline to glaze, and `glass::settle` takes its glass off
+before it is built and says why.
+
+#### Stained glass
+
+Stained glass is the Glass texture's second kind
+([core/src/glass/stained.rs](../core/src/glass/stained.rs)). The user
+asked for it as a kind of glass and not a texture of its own (2026-11-19),
+and for lead round each piece, as real stained glass has, and not a grid
+laid over the colours.
+
+A stained form is laid in three steps. First its cells are fitted exactly
+as the plain form's are: each cell against the frame's solid and against
+the glass's, by the same code. Then the face is drawn as a map of
+coloured pieces, a `Picture`: for each cell of the face, which piece it is
+in, and for each piece its colour. Last, each cell is told lead or glass
+from the map, and takes the shape it was fitted with as frame or as glass.
+Because the shapes are fitted before any colour is chosen, no colour
+changes a cell's shape. A stained form differs from the plain one only
+where a cell is lead or frame in one and glass in the other, and a
+window's outline, its sloped cells, is the plain window's in every slice
+of its depth. The test `stained_glass_keeps_the_plain_forms_outline_and_shapes`
+checks this on every form stained glass is offered on, for every subject.
+
+The lead is drawn from the map (`Picture::lead`). A cell is lead where a
+cell of another piece lies within `width / 2` of it on its low side, or
+within the rest of `width` on its high side, along x or along y. Across
+each edge between two pieces that is `width` whole cells, chosen by the
+cells' middles alone, the rule that lays plain glass's bars. Plain glass
+lays a bar as the cells whose middles lie within half its width of the
+bar's line, and a line one cell wide laid so falls apart at 45 degrees
+into cells that touch only at their corners, which is why a plain bar at
+an angle is at least 2 wide. The lead of 1 does not fall apart, at any
+angle: of two cells of different pieces side by side, the lower always
+has a cell of the other piece on its high side, and is lead. So no two
+pieces meet without lead between them (the test `lead_runs_round_every_colour`),
+and a picture's curves can be leaded at 1. The face's own edge has no
+lead of its own here: it is the frame round it, which plain glass has
+too. Ramps are stretched over gentle slopes (section 7.1) shape first,
+exactly as plain glass stretches them, and each stretched ramp is then
+one colour, its middle cell's. A colour's or a lead's edge on a gentle
+slope therefore comes at the end of a ramp's run and not at a cell, and
+where a ramp crosses a lead line, two colours touch there: on the usual
+stained greenhouse, 44 of some 20,400 faces between cells of glass. The
+alternative, stretching a ramp only over cells of one colour, cut the
+plain form's long ramps into one-cell steps, which changes the form's
+shape; the user's rule is that a texture must not.
+
+What the map holds depends on the face.
+
+| The face | The map |
 |---|---|
-| `one` | Applies one of its rules at one place where it matches, chosen at random. |
-| `all` | Applies its rules at every place they match, leaving out matches that overlap one already taken. |
-| `prl` | Applies its rules at every place they match, all at once. |
-| `path` | Draws a shortest path from one set of cells to another through cells of the kinds it may cross. |
-| `convolution` | Changes each cell by how many of its neighbours hold given values, as a cellular automaton does. |
-| `sequence` | Gives the turn to its first child that still has something to do. |
-| `markov` | Gives the turn to its first child that can do something, starting from the first child every turn. |
-| `map` | Makes a new grid, often larger, by rewriting each small block of the old one. Its children then run on the new grid. |
-| `wfc` | Makes a new grid by wave function collapse: it fills the grid with tiles from a tileset so that every tile agrees with its neighbours. Its children then run on the new grid. |
+| a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's outline, a box's face | a picture drawn by rule (Cathedral, Grisaille or Rose), or for Any the cathedral rose or coloured pieces as the seed chooses |
+| a smaller flat face, or Geometric asked | coloured pieces: a box's square quarries; a grid of quarries in a round or arched window, a ring or an outline, coloured as their own mirror image |
+| a band: a greenhouse's roof, a spline's | stripes along the curve (ribs a piece apart along the depth, lead across the curve only at the feet) or across it (purlins a piece apart round the curve, ribs only at the two ends); or random pieces three times as long round the curve as along the depth, so that the colour changes mostly along the straight depth |
+| a sphere or a dome | the plain geodesic panes, each one colour |
 
-A rule node may also carry `field` elements, which lead its rules
-towards or away from cells of some kind, and a grid may name `union`
-letters that stand for several values at once. The interpreter follows
-the original's C# source turn for turn, since a program is written
-against what the original does. The four buildings on the list are
-`wfc` programs: a few rules draw a plan on a small grid, the `wfc` node
-builds a tile for each cell of the plan (so a plan 8 cells a side
-becomes a grid 40 a side), and several hundred more rules add columns,
-windows, railings and grass.
+**Why 24.** At 24 across a rose has four to six petals of 4 or 5 cells
+round a gold middle of 6. A lead of 1 takes its share of every piece, and
+that is about the least at which the parts still read as a flower. At 12
+a petal would be a cell or two. The old plan's tiers were one colour a pane under about 12
+across and a subject from about 24; here every face under 24 is coloured
+pieces, which at 12 and under is a few pieces each of one colour, the
+first tier. A round window of radius 12 is just large enough.
 
-Four parts of the language are not run: `convchain`, `wfc` from a
-sample picture in place of a tileset, `observe` (which searches for a
-run that reaches a given end state) and rules kept in `.png` pictures.
-A program that uses one is refused with a message that names the part
-and its line.
+**Stripes.** Under Geometric, the pieces may be stripes. On a flat face
+each cell's stripe is counted from the middle of the face across and from
+its bottom up, `piece + lead` apart measured across the stripes
+(`stained::stripe`): upright stripes by the first, level ones by the
+second, diagonal ones by their sum over the square root of two, at a
+slant the seed chooses. The stripes are pieces of the map like any
+others, so the lead runs between them by the same rule, and a lead of 1
+parts two diagonal stripes as it parts any two pieces. On a band the
+frame is the plain greenhouse's, its ribs and purlins a pane apart and
+the whole wall, and the lead lies in the pane's cells alone: along the
+curve, lead a piece apart along the depth, and across the curve none but
+the feet's purlins; across it, lead a piece apart round the curve, and
+none along the depth but the end ribs. The lead's cells are laid against
+a sheet a cell thicker than the pane's on each face, so that where the
+pane's face crosses a cell the lead's is fuller, and a ramp of the pane
+stretched along its prism stops at the lead. Until 2026-11-20 the lead
+was ribs and purlins of the whole wall a piece apart: on a band thickened
+to stand on columns each strip of glass sat at the bottom of a slot, and
+the glass was seen only where the eye looked straight down the slots, at
+the middle of the depth (the user's report). The test
+`a_stained_greenhouse_is_the_plain_ones_frame_on_any_band_and_on_columns`
+holds the frame to the plain one's on bands 4, 6 and 12 thick and on every
+order of column. A diagonal stripe on a band would cross the run of every
+ramp on the curve's gentle slopes; the user decided against it
+(2026-11-19), and a band asked for one is striped along its curve, with a
+note. On a dome the panes are coloured by the height of their middles, in
+bands a pane and a bar tall: rings of whole panes, so the dome is its
+plain frame and panes still.
 
-The two readers are written here. Programs are XML and their tiles are
-MagicaVoxel `.vox` files, and each reader is about two hundred lines
-([xml.rs](../core/src/rewrite/xml.rs), [vox.rs](../core/src/rewrite/vox.rs)),
-which is less than either crate that would do it costs to compile, and
-reads only the part of each format these files use.
+The stripes' colours (`stained::stripe_colour`) are taken in runs as long
+as the set: each run is every colour once, shuffled from the seed and the
+run's number, and where a run would begin with the colour the last ended
+on, its first two are swapped. So every colour is used, no two
+neighbouring stripes are alike, and with three colours or more there is
+no period (with two, the only such order is the two in turn). Any stripe's
+colour is worked out from its number alone, a shuffle of at most eight,
+so a stripe is the same colour wherever it is asked for, with no table
+of stripes kept.
 
-#### The same building on every computer
+**Why bands and domes have no picture.** A band's surface curves along
+its length. A picture there has edges at every angle across the curve,
+and each edge changes colour at a different cell of the curve's
+staircase of ramps and wedges, which breaks the smooth line the sloped
+bricks make. The user asked that a texture not "significantly alter form
+topology or shape" and that colour changes be kept off a curve where they
+would. So a band's pieces are stretched along the curve and its colour
+changes come where the surface is straight; the test
+`a_greenhouse_changes_colour_less_round_its_curve_than_along_its_depth`
+measures this. A dome's panes are already pieces, and the user asked for
+them coloured and otherwise unchanged ("the exact same algorithm as the
+glass but would be coloured", 2026-11-19).
 
-A seed chooses which building a program makes. The same program, grid
-size and seed must give the same cells on every computer, because a
-save keeps those three things and no bricks. Two parts of a run could
-differ between computers, and both are fixed.
+**The pictures** (rebuilt on 2026-11-20 from the written research,
+brickloft-notes/windows-research/report.md). A picture is drawn in four
+steps, each in its own file of `core/src/glass/`: its parts by rule
+(`cathedral.rs`, `grisaille.rs`, or `stained.rs` for the Rose), their colours (`palette.rs`), its cut into
+pieces (`cut.rs`), and its lead (`stained::Picture::lead`).
 
-The random numbers come from the program's own generator
-(SplitMix64, as the patterns use), seeded from the form's seed. The
-original draws its numbers from .NET's library, whose method belongs to
-that library. A seed here therefore gives a different building from the
-same seed in the original, of the same kind.
+A *Floral* rose, laid out as one of three measured roses, was removed on
+2026-11-23 with the Pictorial family, when pictures of things moved to
+the Canvas (see "The Canvas: a face drawn from a picture" below).
 
-The `wfc` node chooses its next cell by an entropy, which needs a
-logarithm, and some rules use a temperature, which needs a power. The
-standard library's `ln` and `exp` may differ in their last digit from
-one processor or system to another, and one digit is enough to change
-which of two nearly equal cells is taken first, and so the whole
-building. Both are therefore worked out by sums and products alone
-(`ln` and `exp` in [nodes.rs](../core/src/rewrite/nodes.rs)), which
-every computer does alike.
+*Grisaille* is white glass in upright lozenge quarries, each one piece,
+with two stems winding up the window as each other's mirror image (round
+a round window, round a ring of it), crossing on its middle line once a
+wave, a leaf on the outer side of each crest and a boss where they
+cross, and the border a coloured fillet (report 3.3 and 5.2f). Its
+quarries are 1.5 times the Piece size across and half as tall again: the
+report gives a period of 6 to 8 and a dark share of about 0.15, and at a
+lead of one cell a lattice of 6 to 8 is a quarter to a third lead, so
+the dark share is kept. A round window under about 54 across has no room
+for the scroll, and the note says so.
 
-#### From a grid to bricks
+*Colours* come from shares (`palette`): each colour family's share of
+the glass as measured on photographed windows (report 4.4); a grisaille
+is nine tenths white, and a Cathedral rose is led by deep blue and
+violet. A picture's parts
+are coloured largest first, each in the family furthest below its share
+so far among those no part beside it has, unless that family has room
+for less than three quarters of it (`palette::colour_groups`). Random
+pieces are drawn from the first Colours of the set. A Period setting once
+chose among the 13th, 14th and 15th centuries' shares; it was cut on
+2026-11-24 at the user's request.
 
-A finished grid is written out by
-[core/src/rewrite/bricks.rs](../core/src/rewrite/bricks.rs). Every cell
-that is not the grid's first value becomes a cube, as many microbricks
-across as **Cell size** says, and cubes of one value are joined into the
-largest boxes. That is the **Plain cells** finish.
+*The cut* is the report's rule for a mosaic (5.1): points thrown as darts
+about 6 cells apart across the drawing and twice that along it (from the
+Piece size), each cell joined to the nearest point of its part by that
+stretched distance, and a sliver joined to the piece beside it. The
+drawing's direction is the rose's own (out along a long compartment,
+round a short one) or, elsewhere, along the edge of the part nearest
+the cell, so that pieces lie along a part's outline. Every change of
+colour is then on a lead line, as real glass needs (report 4.1), since
+each piece lies inside one part. A patch of one or two cells, where an
+edge drawn by rule passes between cells, is joined to the part round
+it first. A border, where asked, is a band of pieces round the picture:
+square, with gold corners, on a box's face; cut by the angle in a round
+or arched window. On a box, each face draws its own picture from a seed
+of its own, so the box shows six and not one six times; a face too small
+for a picture has quarries.
 
-A rule can only say that a cell holds a value, so a program's stairs
-and roofs are steps one cell high. Brickadia has sloped pieces, which a
-grid of cells cannot ask for. The **With wedges** finish reads the grid
-for the steps that stand for a slope and fills them in:
+A picture from a file or from the generator is the Canvas's, drawn by its
+own method, cell by cell, as "The Canvas: a face drawn from a picture"
+below describes.
 
-- A **notch** is an empty cell with a solid cell under it, an empty
-  cell over it, and a step beside it: a solid cell on one side whose
-  top is open, with the opposite side open too.
-- A notch belongs to a **flight** if the cell one step up or one step
-  down the same way is a notch too. A flight's notches are each filled
-  with a ramp, so the flight becomes one slope that a player walks up
-  without jumping.
-- A notch with steps on two sides that meet takes an inner corner
-  piece (a valley). An empty cell with no step beside it but one
-  diagonally, between two flights, takes a hip piece (the corner of a
-  pyramid).
-- The underside of a flight is closed the same way, with the same
-  pieces upside down.
+**Fallbacks.** A picture asked for where none can be drawn is not drawn
+as something else silently. `glass::settle` runs before the form is
+built, as a pillar's order and an arch's column are (7.15 and 7.16), and sets
+the Subject to Geometric with a note saying what was built and why. The
+editor shows the note under the glass until the form's size or the
+subject changes, and MCP tells it as `glass_set_because`. Any never falls
+back: it asks for nothing in particular, and the panel names the subject
+the seed chose.
 
-<img src="images/rule-program-plain.png" width="340" alt="The block of flats with the plain finish: every stair is a row of square steps"> <img src="images/rule-program-flats.png" width="340" alt="The same building with wedges: every stair is a slope">
+**Cost.** The map keeps a piece number and a lead flag for each cell of
+the face, five bytes, and is made once for the face, not for every slice
+of the depth. A round window
+of radius 40 with a picture is drawn in a few milliseconds more than the
+plain one. The parts are joined into bricks a part at a time over the
+whole box, at most nine passes; plain glass's two are joined exactly as
+before, and its bricks are pinned unchanged
+(`plain_glass_is_unchanged`).
 
-No cell is removed. The other reading would cut each step down to a
-ramp, which gives a thinner flight, but some of those cells carry a
-colour that means something (a landing, a window sill) and the grid
-does not say which cells are only steps. A single step is left square,
-because a single step is also the edge of every slab that lies on a
-floor.
+#### The Canvas: a face drawn from a picture
 
-Ramps in a row up a flight are joined into one. A row of ramps is the
-ramps side by side across a flight on one step. A row takes the rows
-above it into itself while each is the same width in the same place and
-stands on solid cells of the ramp's own colour all the way down to the
-foot of the run. Three ramps and the three cells under them are then
-one brick where they were six, and the bricks fill exactly what they
-filled. A flight one cell thick has nothing under its second step but
-that step, so it goes two steps to a ramp. Rows of different widths are
-not joined, because the side of a stepped pyramid is rows that shorten
-as they rise, and joined column by column its middle became long ramps
-and its ends short ones that joined to nothing.
+A Canvas ([core/src/canvas.rs](../core/src/canvas.rs)) is a Texture of
+its own that lays a picture on a form's flat faces: a box's sides, a
+filled arch, a circle or a spline's filled outline, never a sphere. It
+was stained glass's Pictorial family until 2026-11-23, when the user
+moved it ("It is an image to bricks converter, so it belongs in a
+different place"). A Canvas is laid out as the glass above is
+(`canvas::glazed`): the form is treated as a stained-glass window with a
+frame and no border, and the colour of each cell of its face comes from
+the picture instead of from a stained-glass design. The glass layout
+already finds every flat face these forms have, keeps the form at least
+3 microbricks deep, cuts an edge on the slant inside one layer of cells
+and joins each colour's cells into the fewest bricks. Laying plain
+bricks some other way would repeat all of that code. With no picture yet
+the face is one off-white colour (`canvas::BLANK`).
 
-| Program | Grid, cells | Turns | Bricks, plain | Bricks, with wedges | With a ramp to each step |
-|---|---|---|---|---|---|
-| Apartemazements | 40 × 40 × 40 | 269 | 833 | 933 | 1,630 |
-| CarmaTower | 48 × 48 × 72 | 3,231 | 1,937 | 1,987 | 1,994 |
-| ModernHouse | 51 × 51 × 24 | 609 | 557 | 560 | 697 |
-| SeaVilla | 95 × 95 × 24 | 1,286 | 1,105 | 1,257 | not measured at this cell size |
-| PillarsOfEternity | 45 × 45 × 45 | 109 | 391 | 411 | 1,037 |
-| Escher | 40 × 40 × 40 | 100 | 989 | 1,032 | 1,220 |
-| StrangeDungeon | 29 × 29 × 29 | 154 | 1,151 | 1,211 | 1,221 |
+**Which faces have a canvas.** Every flat face large enough to show a
+picture has one of its own
+([core/src/canvas/faces.rs](../core/src/canvas/faces.rs)), as the user
+asked on 2026-11-24: "each face gets a canvas, assuming it is beyond the
+minimum length, width, and height". An arch, a circle or a spline has
+two faces, its front and its back. A box has six, and the sides across
+each of its axes have a canvas where their opening, inside a rim 3
+microbricks wide (`faces::SKIN`), is at least 8 microbricks each way
+(`faces::LEAST_FACE`), so a box 14 or more each way has a canvas on
+every side. Below 8 a picture shows as a few blots. The sides across a
+box's shortest length always have one, as the single window through a
+box had before. A face is named by the side it looks out of (front,
+back, left, right, top or bottom), which stays the same as the form is
+resized, so the panel and MCP can list the faces the form has at any
+moment and a face's own picture can wait for the face to come back.
 
-Each row is the first seed from 1 that can be finished, at the
-program's usual size (`the_bricks_of_the_bundled_programs_counted` in
-[tests.rs](../core/src/rewrite/tests.rs)). The last column is the count
-before ramps were joined up a flight.
-
-Wedges are read only from a grid the program has finished with. While a
-run is still under way its grid is built plain, whatever finish is
-chosen: a flight is told by its neighbours two steps off, so while a
-staircase is being drawn its ramps would come and go with every cell.
-
-Each brick takes the colour of its cell's letter. The form's colours
-are numbered by the letters of all the program's grids, those of its
-last grid first, so a cell keeps its colour when a `map` or `wfc` node
-moves the run to a grid with other letters. They start as the colours
-MarkovJunior's palette gives those letters, and can be changed like any
-form's. A form has 32 colours at most. ModernHouse's grids have 45
-letters between them, and the letters past the thirty-second, which
-only its plan uses, share the last colour.
-
-#### A run as a setting
-
-Every other form's bricks follow from its settings alone, and the
-editor relies on that: a save keeps settings and no bricks, undo keeps
-settings, and a form is built again on another computer from the same
-text. A rule program is a process that someone watches. It fits because
-how far the run has got is one of the settings
-([core/src/rewrite/form.rs](../core/src/rewrite/form.rs)):
+**How deep the picture lies.** The user asked that "the canvas remains
+2-4 microbricks indented into the face with borders at the sides" at any
+depth. Each picture is a pane, one layer of cells, set `faces::INSET`, 2
+cells, in from its face, so the frame stands 2 microbricks proud of it.
+A form too thin for two such panes has one, which then serves both
+faces. `faces::panes` gives the layer of the front pane and of the back
+one, counted from the front, for a depth of `len` cells:
 
 ```rust
-pub struct Program {
-    pub name: String,
-    pub imported: bool,
-    /// the grid it starts on, in cells along x, y and z
-    pub size: [i32; 3],
-    /// microbricks to a cell
-    pub cell: i32,
-    pub seed: u64,
-    pub finish: Finish,
-    /// the most turns a run may take before it is stopped
-    pub limit: u32,
-    /// how many turns have been taken, or none for a run left to reach its end
-    pub stop: Option<u32>,
+pub fn panes(len: i32) -> (i32, i32) {
+    (INSET.min((len - 1) / 2).max(0), (len - 1 - INSET).max(len / 2).min(len - 1).max(0))
 }
 ```
 
-A program, a size, a seed and a number of turns are one grid, wherever
-it is worked out. A run that is playing is therefore a form whose `stop`
-goes up each frame, and nothing else in the editor needs to know that
-it is a run. Paused at turn 312, the form says turn 312 in its settings,
-the bricks on screen are what is copied and saved, and a save of it
-opened anywhere builds the same bricks. In a save the settings are one
-line, such as `program = ModernHouse,9,9,4,3,5,wedges,50000,end`.
+Read plainly: each pane is 2 in from its own face where the depth has
+room, and otherwise as near the middle as keeps the front pane before
+the back one. A depth of 3 gives layers (1, 1), one pane at the middle;
+4 gives (1, 2); 5 gives (2, 2), again one; 6 gives (2, 3); and 40 gives
+(2, 37). A single pane is seen from both sides and is named by the face
+it reads the right way round from (`Face::seen`: the front, the right or
+the top), so a thin slab lying on the ground reads right from above. A
+face seen from the back, the left or the bottom has its picture laid
+mirrored (`Face::mirrored`), so it too reads the right way round from
+outside.
 
-The other design keeps a running machine as the form. A save must then
-either write the grid out, which no other form does, or run the program
-again when it is opened anyway, and undo, copy and paste would each need
-to learn of a form that cannot be rebuilt from its text.
+**One picture per face.** The Canvas's **One picture per face** setting
+(`Canvas::per_face`) lets each face have a picture of its own: "a mode
+which lets you assign a different canvas image per face" (the user,
+2026-11-24). The pictures are kept on the form as a list of faces and
+pictures (`Spec::face_pictures`), saved as one `face_picture` line each.
+`faces::picture_of` gives the picture a face is drawn from: its own,
+where the setting is on and the face has one, and the form's otherwise.
+A face's picture stays in the list while the face is too small for a
+canvas, so it comes back with the face.
 
-Built from its settings, a run paused at turn 3,000 would be 3,000
-turns taken again for every change of colour. So the grid a run comes
-to is remembered under exactly the settings it follows from, and a
-build looks there first. This changes no answer: with nothing
-remembered the same grid is worked out again, which a test checks
-(`a_run_remembered_is_the_run_worked_out`). The turns of a run being
-watched are taken on a second thread
-([editor/src/state/grow.rs](../editor/src/state/grow.rs)). That thread
-leaves each frame's grid in the same memory and tells the frame which
-turn it is, and the frame builds the form from the grid already there,
-by the same code that builds a form opened from a save. There is one
-way from a grid to bricks, and no second copy of it to disagree.
+**Transparency.** The Canvas's Transparency, 0 to 10, plays no part in
+building: the bricks are the same at every value (the core test
+`transparency_changes_no_brick_and_zero_is_opaque`). It sets only how
+opaque the face's bricks are, both on screen and in the file written for
+the game (their alpha, `canvas::alpha`). At 0 they are fully opaque,
+plain bricks in the picture's colours; from 1 to 10 they are glass, with
+the same steps of clearness as the glass textures (`glass::alpha_clear`).
+A change of Transparency therefore recolours the bricks already built and
+builds nothing.
 
-A second thread is needed because one turn can be long. The first turn
-of a `wfc` node tries seeds until one fills the grid, which took up to
-3 seconds for PillarsOfEternity, and a turn of CarmaTower's largest
-node took half a second. Taken in a frame, each would stop the window
-for as long. With the thread the window goes on drawing what it has,
-and the panel says the run is working on a long turn.
+**Placing the picture.** The picture covers the face from its middle,
+keeping its proportions, so it fills the face and whatever reaches past
+the face's proportions is cut off at two sides (`picture::place`).
+Nothing in the picture is looked for or cut out of it: a photograph of a
+window that shows the wall round it builds the wall too. The generator is
+asked for the subject alone, flat and seen from in front, in the face's
+own shape ([generator.md](generator.md)), and that is where a clean
+picture comes from. A picture is kept at most 640 pixels along its
+longer side (`picture::KEPT`), shrunk once when it is read, so a face
+200 across has about three pixels a cell.
 
-A frame of a run costs the editor the writing of the grid as bricks.
-Measured at each program's usual size (`how_long_a_frame_of_a_run_takes`
-in [grow.rs](../editor/src/state/grow.rs)):
+**Two styles.** The Canvas's **Style** chooses how the picture becomes
+bricks (`canvas::Style`). Pixels, the style a Canvas starts in, lays the
+picture in square blocks. Geometrize first redraws the picture as
+flat-colour shapes and then lays the shapes. The user set the order on
+2026-11-24: "Can we ensure that the Geometrize stylization is opt-in,
+that the algorithm type (e.g., circles/trapezoids) can be chosen from a
+dropdown when Geometrize is selected, and that the fallback is just
+trivial pixelation at decreasing resolutions". Each style has its own
+slider ([core/src/canvas/settings.rs](../core/src/canvas/settings.rs)):
+**Block size** for Pixels, in cells, 1 at first, and **Detail** for
+Geometrize, 12 at first. The two once shared one Detail, which had to
+start at a different value for each style and be turned into a block
+size for Pixels; the user chose a slider of its own on 2026-11-24.
 
-Writing the grid out took between 1 and 4 ms a frame on average, and
-20 ms at the most. The slowest was CarmaTower, whose grid part way
-through its run is nearly all solid cells and comes to 6,800 bricks:
-3.6 ms a frame on average. Finding which tiles of ground had changed,
-which the view does next so as to give the graphics card only those
-(see [performance.md](performance.md)), took 0.05 ms. The cells are
-handed to the joiner as rows along x and not one at a time, which
-brought CarmaTower's frame from 10 ms to 3.6.
-
-A program that has never been run is not run in a frame either. The
-form being edited is built behind the window, as any slow form is
-(`State::refresh_behind`), and the other forms of a save that has just
-been opened stand empty until a thread has run them, one at a time.
-
-#### Seeds that cannot be finished
-
-Some seeds of some programs come to nothing. There are two ways.
-
-A `wfc` node may find no arrangement of its tiles. ModernHouse's did
-for 9 of the seeds 1 to 30, each time because the plan drawn before it
-left some cell no tile. The interpreter reports this as a fault.
-
-A program may also fail by its own rules. SeaVilla sometimes draws a
-flight of stairs it cannot use, and it has a rule for that case, which
-its author marked "fail on wrong stair turn": the rule floods the grid a
-cell at a time. The run then ends some 36,000 turns later with a few
-columns standing in the sea, or does not end. This happened for 5 of
-the seeds 1 to 30. No fault is raised, since the program did what it
-says. The editor tells such a run by its turns. A run of SeaVilla that
-works ended within 1,400 turns in every case measured, so a run still
-going at 6,000 has failed and is given up there. The grid offers no
-better test: the failed runs fill as much of it as the good ones do.
-
-In either case the run begins again from the next seed, up to 16 seeds,
-and the panel says which seeds were passed over and why the first could
-not be finished. A run being watched is seen to begin again, and the
-**Seed** box then shows the seed that is on screen.
-
-Whether the original fails on the same share of seeds was not checked.
-Its random numbers differ, so no seed can be compared with the same
-seed there, and .NET, which the original needs, was not on the computer
-this was written on. SeaVilla's failures are the program's own by its
-text. ModernHouse's are reported by the `wfc` node before it places a
-tile, from the plan alone, and a mistake in this interpreter's `path`
-or rule nodes that drew a wrong plan would look the same.
-
-#### Limits and faults
-
-A program may be anyone's file, so every size it gives is held to a
-limit before anything is allocated
-(`Limits::USUAL` in [fault.rs](../core/src/rewrite/fault.rs)):
-
-| What | The most allowed |
-|---|---|
-| A program or tileset file | 1 MB |
-| A `.vox` file | 4 MB |
-| Cells along one side of the starting grid | 128 |
-| Cells in any one grid | 4,000,000 |
-| Rules in one node, counting turned and mirrored copies | 4,096 |
-| Nodes in a program, and nodes one inside another | 4,000, and 64 deep |
-| Tiles in a tileset, counting turned and mirrored copies | 512 |
-| Bricks written | 400,000 |
-| Turns in a run | the form's **Step limit**: 50,000 unless changed, and 5,000,000 at the most |
-
-The largest program that comes with the original, ModernHouse, is
-several times inside each. A run that reaches its step limit is stopped
-and keeps what it made: the bricks stand, and a message where a form's
-problem is shown says that it stopped early and that the limit can be
-raised. A run asked for by something that waits for it (a save's line
-read by a script, or Claude changing a seed) is given up after 20
-seconds with nothing built, and the message says to press Play, which
-runs it on the second thread for as long as it takes.
-
-Every way a program can fail is one value of one type, `Fault`, and the
-words a person reads are written once, in its `Display`. A rule program
-can fail in some thirty ways across four kinds of file that a stranger
-wrote. A message built at each of those places would be thirty wordings
-to keep alike, and none that a test could match on. Each fault carries
-what is known (the file, the line, the figure and its limit), and its
-message ends with what to do. It becomes text only where the rest of
-the editor takes a form's problem as text, and is shown where any
-form's problem is shown.
-
-Files a program names are read by plain name from the folder the
-program is in and a `resources` folder there, and then from the files
-that come with the editor. A name that is not plain letters, digits and
-`_ - .` is refused, and so is a link inside the folder that leads out
-of it, so no name in a program reaches a parent folder or another
-drive.
-
-## 8. Changing a form: added points, mirror, turning, grids
-
-### Added points
-
-A point added at $`a`$ and dragged by an amount $`b`$ moves the form near
-$`a`$ and leaves the rest alone. A point of the form at distance $`d`$ from
-$`a`$ moves by $`b\,w(d)`$, where
+**Pixels.** The face is cut into square blocks of $`b`$ cells a side,
+$`b`$ the Block size, 1 to 21. The blocks are centred on the face's box
+(`picture::block_start`). Across a face $`W`$ cells wide, $`n`$ blocks
+cover it, the fewest with $`n b \ge W`$, and the first starts
 
 ```math
-w(d) = \tfrac{1}{2}\left(1 + \cos\frac{\pi d}{\rho}\right)\ \text{for } d < \rho, \qquad w(d) = 0 \text{ otherwise}
+s = \frac{n b - W}{2}
 ```
 
-and $`\rho`$ is the reach. The weight $`w`$ is 1 at the point itself,
-falls smoothly to 0 at the reach, and stays 0 beyond. The cosine makes the
-fall gentle at both ends, so the bump joins the rest of the form with no
-corner. For example, with a reach of 8 cells and a pull of 6 cells, the
-form moves 6 cells at the point, $`6 \times \tfrac12(1 + \cos 90^\circ) = 3`$
-cells at 4 cells away, and not at all 8 cells away. This is the loop in
-`pulled` in `spec.rs`:
+cells before the face, so that the blocks the face's edges cut are cut
+alike at both sides. Where $`b`$ is odd and $`n b - W`$ is odd, one block
+more makes the difference even; where $`b`$ is even and $`W`$ odd, no
+whole number of cells centres the blocks, and the two edge blocks differ
+by one cell. Counted from the face's lower left corner, as before
+canvas109, a picture that is its own mirror image was laid with a part
+block at one side only (test
+`pixels_blocks_are_centred_so_a_mirrored_picture_lays_a_mirrored_face`).
+Each block
+takes the mean of the pixels it covers, each pixel weighted by how much
+of it the block covers, and the mean is taken in linear light, the light
+the pixel stands for, not of its sRGB bytes (`pixels::area_mean`). The
+difference shows on an edge: a block half black and half white is the
+grey of half the light, byte 188, where the mean of the bytes, 128, is
+much darker than the two look from a few steps away. A block at the
+face's edge, partly outside it, takes the mean of its whole square, so
+that it is the colour it would be on a face that held all of it. Blocks
+of one colour are one tone, and the layout joins each tone's cells into
+the fewest rectangles. Nothing is cut on the slant: a Pixels face is
+cubes and rectangles only (`picture::pixelated`, and the test
+`pixels_are_square_blocks_of_the_block_size_with_no_wedge`).
 
-```rust
-    for (at, by) in pulls {
-        let held = (0..fine.len()).min_by(|a, b| fine[*a].distance_squared(*at).total_cmp(&fine[*b].distance_squared(*at))).unwrap();
-        for i in 0..fine.len() {
-            let mut d = (along[i] - along[held]).abs();
-            if closed {
-                d = d.min(whole - d);
-            }
-            if d < reach {
-                moved[i] += *by * (0.5 * (1.0 + (PI * d / reach).cos()));
-            }
-        }
-    }
+**Geometrize: the fit.** The picture is first redrawn as flat-colour
+shapes by a Rust translation of geometrize-lib, Sam Twidale's library
+after Michael Fogleman's Primitive
+([core/src/canvas/geometrize.rs](../core/src/canvas/geometrize.rs), MIT;
+see [THIRD-PARTY.md](../THIRD-PARTY.md)). The user asked for it with
+geometrize.co.uk as the reference, saying that "stylizing instead of
+simply blurring the bitmap would result in a more interesting cuts of
+larger rectangle/triangle patches". The fit starts from a canvas of the
+picture's mean colour and adds one shape at a time. For each shape,
+each of 8 workers draws 51 random shapes, keeps the one that brings the
+canvas nearest the picture, and changes it at random (moves a corner,
+turns it, resizes it), keeping a change that brings the canvas nearer,
+until 100 changes in a row have failed. This is hill climbing: it finds
+a good shape, not the best one. The best shape of the 8 workers is
+painted in the mean colour of the picture under it, if it brings the
+canvas nearer the picture. Nearness is the root
+mean square difference between the canvas and the picture over every
+pixel. The shapes are opaque, so every place of the redrawn picture is
+exactly one shape's colour. Detail $`d`$ on a face of $`A`$ cells asks
+for
+
+```math
+n = 20 \cdot 1.25^{d} \cdot \frac{\sqrt{A}}{100}
 ```
 
-<img src="images/added-point.png" width="700" alt="An arch with an orange point near its top left pulled outwards: the arch bulges there and is unchanged at its far foot">
+shapes, rounded and held to 8 to 5,000 (`patches::shapes_for`): on a
+face 100 by 100, 20 at Detail 0, 291 at 12, 711 at 16 and 1,730 at 20,
+each step a quarter more. The count goes with the face's width (the
+root of its area A). One count for every face made a face 34 across "a
+busy mosaic" (the user, 2026-11-24); a count in proportion to the area
+left that face about 40 shapes, too few for a detailed picture, so the
+user chose to scale by width. At Detail 12 a face 34 across has about
+100 shapes and one 200 across about 580. The picture is fitted
+at 256 pixels on its longer side (`patches::FIT_LONG`), enough for a
+face 128 across at two pixels a cell, and at the sizes the library's
+random shapes are made for (up to 32 pixels across, moved up to 16 at a
+change). Each worker's random numbers come from its own stream, seeded
+from the seed, the shape's number and the worker's, so the shapes are
+the same on any number of threads (`a_fit_is_the_same_on_any_threads_continued_or_cut_short`).
+The fit is kept with the picture: a lower Detail takes its first shapes,
+which are what a fit of that many would have found, and a higher one
+continues it.
 
-On a curve, $`d`$ is measured along the curve (`along`), not straight
-across. So a pull on one side of a narrow loop leaves the other side alone,
-even though the two are close in space. The polyline is first cut into
-pieces of half a cell, since a straight run is one long segment that could
-only move by its ends. A revolve's profile is pulled the same way.
+The **Shapes** setting chooses which of the library's six area shapes
+are tried: rectangles along the grid, rotated rectangles, triangles,
+ellipses, rotated ellipses and circles, alone, all six, or rotated
+rectangles with triangles, the default. canvas101 compared them on
+three pictures at Detail 12, by the structural similarity (SSIM, Wang
+and others, 2004; it measures how alike two pictures are in brightness,
+contrast and structure, 1 for the same) of a face 200 across against
+its picture: triangles alone 0.608, rotated rectangles with triangles
+0.601, rotated ellipses 0.589, rotated rectangles 0.572, ellipses
+0.536, circles 0.517 and rectangles along the grid 0.470. The default
+scores next to triangles alone and is the user's "rectangle/triangle
+patches". The library's lines and curves are left out: a line a pixel
+wide is narrower than a cell and has no area to make a patch of.
 
-On a sphere or pyramid, $`d`$ is straight-line distance, and the pull acts
-on the distance function instead of on a curve. To answer the pulled form
-at a point $`p`$, the program needs the point that ended up at $`p`$. That
-point is $`p - t\,b`$, where the share $`t`$ satisfies
-$`t = w(\lvert p - t\,b - a\rvert)`$. The share $`t`$ appears on both sides,
-so there is no formula for it. It lies between 0 and 1, and the program
-finds it by bisection: it halves the range 14 times (`Field::Warp` in
-`sdf.rs`). Taking $`w`$ at $`p`$ itself, the easy approximation, is badly
-wrong when the pull is as long as its reach; a sphere pulled six cells
-bulged only three.
+Thin lines, such as a stained-glass picture's lead, vanished at Detail
+12 and below: a line lowers the difference from the picture less than a
+shape that blocks in an area, so the search covered lines over. The
+default mix therefore also tries thin bars (`geometrize::Shape::Bar`), a
+rotated rectangle placed by its two ends, 1 to 4 pixels wide
+(`BAR_WIDEST`, a cell or two on a face 100 to 200 across), set up and
+changed as the library's shapes are, and kept or not by the same
+search. They are tried from the 100th shape on (`BARS_FROM`): among a
+fit's first shapes a bar is a wasted try, and on five pictures 34 across
+at Detail 8 (about 15 shapes) bars from the first shape lowered the
+likeness on four by 0.003 to 0.014. From the 100th shape they raised it
+on faces 100 and 200 across by about 0.005, and the lead lines and
+stems show as lines (brickloft-notes/canvas109/bars). Nothing is
+traced: a bar is a shape the fit chose because it brings the canvas
+nearer the picture.
 
-#### Keeping the layout
+Each shape is scored a row at a time (`geometrize::Sums`). An opaque
+shape's colour is the mean of the picture under it, and the difference
+it leaves is a sum of squares about that colour, so both come from the
+running sums of the picture's channels and squares along each row, and
+the difference it replaces from the running sum of the canvas's
+difference along each row, worked out again for the rows a painted
+shape covers. That is two lookups a scanline in place of a step a pixel,
+in whole numbers, so the scores and the shapes are exactly the library's
+(test `opaque_shapes_scored_by_rows_fit_as_scored_by_pixels`).
 
-A sphere, pyramid or pipe with a point added keeps its own bricks wherever
-the pull does not reach (`patched` and `lifted_tube` in `spec.rs`). A cell
-counts as unchanged if the form's distance function is as it was at the
-cell's centre and one cell to each side. Bricks made only of unchanged
-cells are kept. The changed cells are refitted (by 7.1 for solids, by 7.7
-for tubes) and no others, so no cell is filled twice or left out. Without
-this, one bump on a ring 70 across sent the whole ring to the cell-by-cell
-fitter, and a fifth of its faces became steps.
+**Geometrize: patches on the cells.** The redrawn picture is then laid
+on the face's cells by the user's method (2026-11-24): "apply a uniform
+fine-grid to the 'patches' of colours which are various organic shapes,
+and then find the concave/convex corners in fitting right-angled
+triangles and then filling the rest in with rectangles with the colour
+being the same as in that patch, a rectangle never crossing outside its
+own colour patch so it splits when the colour changes"
+([core/src/canvas/patches.rs](../core/src/canvas/patches.rs),
+`patches::lay`). It goes in five steps.
+
+1. A patch is a colour. Each patch is laid in the mean colour, in
+   linear light, of the picture over the pixels where it shows in the
+   redrawn picture (`patches::shown`), not in the colour the library
+   gave its shapes, the mean of the picture's sRGB bytes under the
+   whole of each shape when it was painted. That colour is darker than
+   the picture mixes to from a few steps away wherever light and dark
+   are averaged, as a pane and its lead are, and later shapes cover
+   part of each shape, so what shows of it has another mean. On the
+   eight test pictures at Detail 12, areas 8 cells square mixed in
+   linear light were up to 0.036 darker in Oklab lightness in the
+   shapes' own colours (0.02 is about the least difference seen), and
+   within 0.004 either way in these. Patches shown in one colour are one
+   patch, so no cut is laid between two shapes of one flat colour, which
+   would show as ramps across a flat field.
+2. Each shape is taken as exact geometry, the area its pixels cover, and
+   not as a raster (`patches::Region`): a polygon is the hull of its
+   corner pixels' squares, and an ellipse is an ellipse. An edge that is
+   one pixel off level or upright over two or more pixels is made the
+   single step its pixels show, since as a line it would slant half a
+   pixel across a straight edge of the picture, a slope the fit never
+   chose. Regions are half-open, their low edges in and their high
+   edges out, so a point on the edge two shapes share belongs to the
+   same one of them whichever is painted last.
+3. Each cell is sampled 6 by 6 times (`patches::SAMPLES`) and belongs to
+   the patch that covers most of its samples; of two that cover as many,
+   the one whose colour the fit first painted later.
+4. Each side of each cell is given the patch at its middle. A side whose
+   patch is neither of its two cells' is crossing a sliver, a patch
+   thinner than half a cell there, which a cut would lay as a lone wedge
+   of it in a field of another. Such a side takes whichever of the two
+   cells' patches is the nearer colour to the sliver's, so the sliver's
+   place looks most like it; of two as near, the one whose colour the
+   fit first painted later. The rule does not depend on which cell is below or to
+   the left. Taking the lower or left cell's patch, as an earlier version
+   did, laid a picture and its mirror image as different faces, so a
+   symmetric picture came out lopsided
+   (`a_mirrored_picture_lays_a_mirrored_face`).
+5. The cells are cut on the slant by the rule the Cathedral's lead is
+   laid by (`snap::patches`, see the module notes of
+   [core/src/snap.rs](../core/src/snap.rs)). A cell whose lower and left
+   sides are one patch's and whose upper and right sides are another's
+   (or the same turned) is cut on its diagonal, a wedge of each colour.
+   Where one patch's edge runs along a row or a column at one slope, the
+   cells of the run are one stretched ramp of each patch, the two halves
+   of the run's box, instead of a staircase of wedges. A cut is made
+   only where the cell's own patch is one of its two. A cell where the
+   edge comes in level at one end of the diagonal and leaves upright at
+   the other is not cut: it is a patch's square corner, the corner of a
+   rectangle along the grid, and cut it was a single bevelled wedge. It
+   is left whole, of the patch on the far side of the corner where its
+   two edges, already moved to the lattice in the cells beside it, meet
+   (`Sides::square`, test `a_rectangle_along_the_axes_keeps_square_corners`).
+   An edge that crosses both lines at an end, or one line at both ends
+   (a step of a gentle or a steep slope), is cut as before; the
+   Cathedral's lead is laid by `Snapped::of` and does not use this. The
+   rest of each
+   patch is joined into rectangles of its own colour, a colour at a
+   time, so no rectangle crosses into another patch
+   (`no_rectangle_crosses_a_patch`), and a sloped brick lies only where
+   two patches meet (`triangles_lie_only_on_patch_boundaries`).
+
+A sample that falls off the redrawn picture, as at the edge of a face
+whose proportions differ from the picture's, takes the nearest sample on
+it, so the picture's edge is drawn outwards; the shapes' outlines run on
+past the picture where its pixels stop, and laid as they are they cut
+the face's border row on the slant. Both halves of every cut are in the
+pane's one layer, so the face is flush: an earlier version laid the
+second ramp in the layer in front, and the user saw "single ramps,
+often in a line, with gaps" (2026-11-24).
+
+**A face smaller than its picture needs.** A picture with fine lines
+needs more cells than a bold one to keep its shapes. The likeness of a
+face's cells to the picture is measured by structural similarity (SSIM,
+above), the mean over every 8 by 8 window of how alike two pictures are
+in mean, contrast and structure, which falls when edges step and small
+shapes vanish (`picture::likeness`). The least size across whose
+likeness reaches 0.45 (`picture::FAITHFUL`, chosen by looking at the
+eight test pictures at a range of sizes) is found by a binary search:
+the range between 20 microbricks and the size at which a cell is one
+pixel of the picture is halved again and again, keeping the half where
+the likeness crosses 0.45 (`picture::least_across`). A smaller face is
+built all the same, at its own coarser resolution; the panel and MCP
+then say from what size it keeps all its shapes and which Radius gives
+that (`canvas::picture_notice`). The size is kept for each picture and
+proportion, so moving Detail never measures it again, and it is found on
+a thread of its own, so it never holds up a build.
+
+**Speed.** A Pixels face reads each block's part of the picture once.
+On `single-rose-large.png` on a 16-thread desktop (brickloft-notes/canvas106,
+the machine otherwise idle), a window 100 across with its Pixels face is
+built in 0.06 to 0.11 s and one 200 across in 0.25 to 0.31 s, at any
+Block size; most of that is the layout joining the bricks. A Geometrize
+face spends most of its time in the fit. Each shape takes 8 hill climbs
+of up to a few hundred tries each, every try scored a row at a time
+(above), so the time grows with the number of shapes. The 8 climbs of a
+step run at once on separate cores. On the same picture and machine,
+idle (brickloft-notes/canvas109/timing), a fresh fit of 291 shapes took
+1.1 to 1.4 s scored a pixel at a time and takes 0.2 s; a window 100
+across at Detail 12 (210 shapes for its round face) is built in 0.2 to
+0.3 s, where it took 1.5 s with 291, and one 200 across (877 shapes) in
+0.8 to 1.0 s. canvas106's 2.3 s at 100 across was measured with the
+machine loaded; idle, that build took 1.5 s, canvas101's figure. The fit
+is made once for a picture and kept with it, so a lower Detail afterwards
+is its first shapes again and costs only the laying, and the size check
+and a change of Transparency never fit again.
+
+#### What it costs
+
+A hexagon dome of radius 60 is built in under a tenth of a second on 16
+threads. It is 10,652 bricks, against the plain dome's 2,248, because the
+sheet of glass at an angle to the grid is laid a cell at a time and its
+cubes join into bricks only along the grid. Glazing keeps three bytes for each
+cell of the form's box (its shape, its part, and its shape again once the
+parts are split), and a form whose box is more than its limit of cells
+(`Spec::most_cells`, 32 million unless the editor's **Most cells in one
+form** says otherwise), the bound of the cell-by-cell fitter, is built
+plain. Every place is decided
+by the form's own distances at the middle of its cell, so a glazed form
+is the same bricks on any number of threads and on any machine.
+
+### 7.15 An arch's legs
+
+An arch can stand on a pier under each foot that reaches the floor
+(`spec/legs.rs`). The user settled the rules on 2026-11-18: the legs
+always reach the floor, with no setting for their length; an impost is
+a tick; a plinth has a height; and an uneven arch, one tilted off level,
+has none. An arch whose feet are at different heights rises square to
+the line through them and leans; one on a grid tilted off level would
+have legs leaning with it, ending in a slope that bricks on that grid can
+only make as steps. Both are refused, and the panel says why.
+
+An arch built as a round tube has its tube's centre line run on straight
+down from each standing foot to half a cell over the ground (the tube is
+run on half a cell past its ends), so the leg is the same tube, fitted
+with it and joined with no seam (`legs::tube_legs`). It has no plinth,
+impost or column, which are laid as the flat band's.
+
+**The ground.** `Legs::ground` is a height in the form's own cells, which
+the core takes as it is. The editor keeps it at the floor the view draws
+under the other forms: the lowest brick of any other form (a
+landscape's being the foot of its edge), less the floor's gap; or the world's 0 where there is no
+other form. The arch's own bricks are left out, or its feet would hold
+the floor at their own height and the legs would have no length; so are
+other arches on legs, each of which would otherwise hold the floor where
+the other's legs end. An arch on legs holds the floor at its legs' foot,
+with no gap under it, so that the floor is drawn where the legs end. When
+a form under an arch already set down is moved, the arch's ground is set
+again and it is built again behind the window.
+
+**A plain pier** is part of the arch's flat outline (section 7.2): the
+band's stroke gains a point under each foot, at the ground, and the band
+is run on straight down. One outline, fitted once, means the pattern runs
+from the pier into the arch with no seam, and nothing in the rule that a
+pattern never reshapes a form is touched, since the pier is part of the
+form. Where the curve leaves its foot at a slant, the band's end is cut
+square to the curve, which leaves a notch on the outer side above the
+pier; a rectangle the band's width runs from the pier up to where the
+band's outer edge crosses the pier's outer side, found by stepping up
+that side, and fills it.
+
+**The report** (`report::analyse`) asks the plinths, imposts and columns
+as well as the arch's outline, so that it draws the columns and does not
+count their bricks as standing where the form has nothing; the user's
+report of an arch on Tuscan columns had no column in its drawing.
+
+**A column's axis** is under the middle of the foot across the arch and
+of the band through its depth; where one of those is a cell's middle and
+the other a lattice line (an arch 6 thick and 13 deep), it is moved half a
+cell outward along the arch, each foot the same way, since only about an
+axis of one kind both ways is a ring of cells its own image under a
+quarter turn.
+
+**A colonnade.** An arch deeper than its column is wide stands on a row
+of columns through its depth under each foot (the user, 2026-11-21: "the
+pillars run along the depth: one at each corner ... and more between them
+as the depth grows"; `legs::column_axes`). The first and last are at the
+corners, each shaft's face flush with the band's face at that end, so no
+corner of the arch juts out past its column; the rest are evenly between.
+The count is the whole number of gaps nearest the depth less a diameter
+over 3.25 diameters (a shaft and Vitruvius's eustyle of 2.25 diameters of
+clear space, the Pillar form's usual spacing), and one gap, two columns,
+at the least; then fewer while the bases or capitals of two neighbours
+would come within 2 cells of each other. Where even two cannot stand
+apart (a depth under about two and a half diameters), the one column
+stays, centred: two touching would read as one wide column with a seam.
+Each axis is moved to the depth middle's kind of place (see the axis
+above): the corner ones inward, so they stay within the depth, the others
+to the nearest, and the second half of the row is the first's mirror
+image, so the row is its own mirror image through the depth and the gaps
+are within a cell of each other. The plinth and the impost run the whole
+depth under and over the row, a stylobate and an architrave; a window on
+a colonnade has the frame between each shaft and its opening's side, row
+by row of cells, where a shaft stands.
+
+**A column** stands in place of the pier: the band is cut level at the
+springing, the same rectangle squares its end above, and a pillar of the
+chosen order (section 7.16) as thick as the arch is thin either way runs
+from the ground (or the plinth) to the springing (or the impost). Under 6
+across a column would be a post, which the pier already is, so the pier
+is built.
+
+**Plinths and imposts** are wider than the band, so they are laid beside
+the outline, in cells it does not hold, after the arch is measured. A
+plinth is the Cube form's own box, a sixth of the arch's thickness wider
+than the pier on every side, so it takes the arch's pattern on its sides
+as a box does. An impost is a ring of whole cells round the pier just
+under the springing, a quarter of the thickness tall and an eighth out;
+on a column it is a block on the capital. Each is in whole cells, so its
+volume is exact and is added to the arch's.
+
+An arch at an angle to the grid stands on plain piers alone, boxes turned
+to it and pushed up from the ground, fitted cell by cell with the arch. An
+arch of hedge has its band run on down to the ground before the hedge is
+grown over it. A filled arch fills down to the ground between its legs.
+
+### 7.16 Pillars
+
+A pillar (`pillar.rs`) is a stack of parts, each owning a slab of whole
+cells in height: a plinth, the mouldings of a base, the shaft, the parts
+of the capital, and a pedestal under it and an entablature over it. Since
+no two slabs share a cell, the bricks need no joining, and each slab is
+laid by the method that suits its shape.
+
+| A slab of | How it is laid | Why |
+|---|---|---|
+| a round part: a shaft, a torus, a scotia, an echinus, a neck, a cushion | stacked rings: each layer a disc (a cushion's, a square cut by a disc) at the part's reach at the layer's middle, to the nearest whole cell, and layers alike one ring, pushed straight up by `fit_planar` | `fit_lathe` laid sloped rings and corner pieces, which on a thin or middling column stood out in points (the user's "jagged protrusions", 2026-11-19); about an axis on a cell's middle one way and a lattice line the other it could not lay them at all, and they were fitted cell by cell. A ring is the same cells at every height and differs from the next by a whole cell all round, so a moulding too small for a cell is not built |
+| a box: a plinth, an abacus, a pilaster's shaft, a pedestal's die | its bricks exactly | |
+| a fluted shaft, a clustered pier's shaft | its plan pushed straight up, fitted cell by cell | each column of cells is then one shape all the way up and joined into one upright brick; `fit_planar` follows one continuous outline and pays for every turn back, and a fluted outline came out an octagon with no flutes |
+| a capital's leaves and scrolls | cell by cell, by `fit_volume`, then every brick standing alone in its layers taken out | a groove or a leaf's edge a cell from another part left single cells standing: nubs, no detail a player can read at that size |
+
+A fluted shaft does not taper. Fitted cell by cell against its smooth
+taper, the flutes' sides changed from ramps to cubes at a different height
+in every column of cells, and the shaft was short bricks of every length,
+which read as rough stone and not as flutes. Laid in steps of half a cell
+in radius instead, the shaft was bands stacked up it, and the user found
+their flutes out of line from one band to the next: "It should just be
+one vertical segment" (2026-11-18). So the fluted part is one plan pushed
+straight up, each flute one upright run of bricks from bottom to top. The
+narrowing to the neck the capital starts from is all in the plain band
+above the flutes, a sixteenth of a diameter tall: a hollow curve in, as
+the classical apophyge is, so the capitals are as they were. A plain
+round shaft is straight as well, and narrows to its neck in a fillet at
+the top: tapered by `fit_lathe`, its long slow slope was rings of every
+height with corner pieces standing out of them.
+
+**Proportions.** Heights are in lower diameters: Tuscan 7 and Greek Doric
+7 (Vitruvius IV.7.2 and IV.1.8), Roman Doric 8, Ionic 9 and Corinthian 10
+(Vignola). The pier and the cushion column 6 and the clustered pier 8 are this design's. A base is
+half a diameter tall, a Tuscan or Doric capital half, an Ionic one tall
+enough for its scrolls to hang under the abacus, and a Corinthian one a
+whole diameter (IV.1.11). Where base and capital would leave the shaft
+less than a third of the height, both are cut down in proportion. A
+pedestal is a third of the column and an entablature a quarter (Vignola).
+A plain shaft narrows by a quarter (Tuscan) or a sixth from a third of
+the way up; the swell of entasis is less than a cell at any size there is
+and is left out.
+
+**Flutes.** A Doric flute is the arc on its breadth that Vitruvius
+draws, a fifth of the breadth deep, with sharp edges between; an Ionic or
+Corinthian flute a half circle with a fillet a quarter of the spacing.
+From 16 across a shaft has `4 floor(pi D / 16)` of them, as many as keep
+them 4 cells apart in a multiple of 4, which keeps the shaft its own image
+under quarter turns; from 32 the full 20 or 24.
+
+**The capitals.** An Ionic scroll is a disc 0.22 diameters in
+radius, its axis front to back, its eye 0.44 diameters out, joined to its
+twin by the channel across the top, with a spiral groove a cell deep in
+each face, its line and its gap each a cell: 1 turn at 12 across, 2 at 24
+and 3 from 32. The Corinthian bell flares from the shaft's top; on it
+stand two rows of eight leaves, the upper turned half a leaf, scalloped
+bumps up to 17 across, with a midrib and lobed edges from 18 and tips
+leaning out from 24; a small scroll on a stalk under each corner of the
+abacus, whose sides are hollowed from 32, with a boss on each from 40.
+Composite has Ionic-sized scrolls on the diagonals over an echinus. The
+cushion is a box cut by a sphere centred on its top face that reaches
+the shaft's circle at its foot.
+
+**A colonnade** is one pillar laid once and copied along X by its pitch,
+a whole number of cells (even for an even count, so that every axis is
+where the middle one would be), at least as wide as the widest part. The
+entablature is one beam swept round a rectangle the row's length.
+
+**Measuring.** Each slab is measured as it is laid, against its own solid
+in its own box: by the fitter that laid it where that fitter measures, a
+box exactly, and a turned part against its section spun round. Measured
+whole afterwards, as a pyramid is, every sample asked each slab where it
+was, and measuring took five times as long as laying. A slab fitted cell
+by cell is held to the mirror images its solid has (`spec::symmetrise`):
+`fit_volume`'s passes after the cells are chosen left a clustered pier's
+capital a cell different on one side.
+
+**A pillar too thin for its order** is set to the order it is built as,
+and the panel says why until its width or its order is changed (the
+user, 2026-11-19: a fallback "must actually set the correct column type
+it is on to avoid user confusion"); MCP tells it back as
+`order_set_because`. The orders too wide for the width are greyed in the
+list. An arch's column is set the same way, and to none (a plain pier)
+under 6 across.
+
+**Detail by size.** Under 6 across every order is a pier; Ionic and
+Corinthian need 12 and are Tuscan below it; a clustered pier 12, a
+cushion 8. The Solomonic (twisted) column was built and taken out: the
+user found it "looks structurally unstable and not aesthetically
+pleasing in voxel form" (2026-11-18).
+
+## 8. Changing a form: mirror, turning, grids
+
+Points could once be added to any form with Alt + click and dragged to
+pull it out of shape, with the form round each point following by less
+the further off it was. They were removed from every form but a patch of
+grass, because they gave bad results on the sphere and on every other
+form. On grass the same points are the touches of the brush that shapes
+its ground (see the lawn in 7.10).
 
 ### Mirror
 
 Mirroring along an axis about the plane $`x_k = c`$ keeps the form's low
 side and replaces the high side with its mirror image. Here $`x_k`$ is the
-coordinate along that axis. For a curve, this is done to the polyline: the
-part with $`x_k \le c`$ is kept and followed by its reflection (`mirrored`
-in `spec.rs`). For a solid, it is done to the distance function, which is
-asked about the point
+coordinate along that axis, and $`c`$ is the middle of the form's points
+along it. For a curve, this is done to the polyline: the part with
+$`x_k \le c`$ is kept and followed by its reflection (`mirrored` in
+`spec.rs`). For example, with the mirror at $`c = 10`$, a point of the
+curve at $`x = 7`$ is kept and gains an image at $`x = 13`$, and a point
+at $`x = 13`$ is dropped.
 
-```math
-x_k' = c - \lvert x_k - c\rvert
-```
-
-instead of the point itself. A point on the low side is left as it is, and
-a point on the high side is reflected onto the low side. For example, with
-the mirror at $`c = 10`$, a point at $`x = 13`$ is answered as if it were at
-$`10 - 3 = 7`$.
-
-<img src="images/added-point-mirrored.png" width="700" alt="The same arch with Mirror X on: the bulge appears on both sides">
-
-Because the mirror is applied to the form before fitting, a lopsided arch
-becomes a symmetric arch and is fitted as one. Added points on the high
-side are moved to the low side first, so a point added on either side
-counts (`folded_pulls`).
+Because the mirror is applied to the curve before fitting, a lopsided arch
+becomes a symmetric arch and is fitted as one. Other forms are not
+reshaped by the mirror. Where a form is its own mirror image, its bricks
+are held to that symmetry (section 11). A sphere or pyramid with points
+added to it was once reshaped too, through its distance function; that
+went when added points were removed from every form but grass.
 
 ### Flip and quarter turns
 
@@ -5367,6 +7719,51 @@ where the other form is $`k`$ away, so the blend is how far the rounding
 reaches along each form, in microbricks. A blend of 0 is the plain union
 with a sharp crease.
 
+That alone adds material wherever the two distances are close, whatever
+the angle between the surfaces. Two cubes side by side with their tops and
+fronts level got a ridge of wedges along the seam, up to $`k / 4`$ proud of
+both faces. So the fillet is scaled by how sharply the two surfaces meet:
+
+```math
+\mathrm{smin}(a, b) = \min(a, b) - w\,\frac{h^2}{4k}, \qquad w = s(1 - \cos\varphi), \qquad s(t) = 3t^2 - 2t^3 \text{ on } [0, 1]
+```
+
+$`\varphi`$ is the angle between the two surfaces' normals. Where the faces
+lie in one plane, $`w = 0`$ and the join is the plain union, brick for
+brick. Where they meet at 90° or more, $`w = 1`$ and the fillet is whole.
+The smoothstep $`s`$ brings it in with no crease of its own. At 45° it is a
+fifth of the fillet, about the depth of a round fillet of radius $`k`$
+there.
+
+The angle is measured at the crease, not at the place asked about
+([core/src/blend/crease.rs](../core/src/blend/crease.rs)). Just
+outside a box's edge the box's distance is measured to the edge, or to the
+plane of a side buried in the other box, so the normals there differ by
+90° where the faces that show are level. The place is therefore moved to
+where the two distances are equal, by one step of Newton's method along
+the difference of their normals, and the plain union is compared a
+quarter of a cell either side of it. In a crease the union bends there:
+for two planes whose normals are $`\varphi`$ apart, its second difference
+at a spacing $`d`$ is $`-2d\sin(\varphi/2)`$, and
+$`1 - \cos\varphi = 2\sin^2(\varphi/2)`$. Where the faces are level it
+does not bend, edges or no. Each form's normal is found from its distance
+at the four corners of a small tetrahedron. All of this is asked only
+where some fillet may reach, at the corners of the cells the surface
+crosses, and is worked out between the corners for the samples inside a
+cell, as a form's own distance is.
+
+| Way | Ridge left at a level seam, blend 4 | Fillet at a crease of 90° |
+|---|---|---|
+| The smooth minimum alone | 0.98 cells | whole |
+| The angle between the normals where asked | 0.45 (a Euclidean edge), 0.95 (a box's top) | whole |
+| The same at the place the distances are equal | 0.1, 0.2 | whole |
+| How the union bends at that place (used) | none | whole |
+
+These were measured on a model of the seam in two dimensions before the
+change was made. A round union of a fixed radius was the other way looked
+at, and set aside: it fills wherever both distances are under the radius,
+and lifts a level seam just the same.
+
 The blend between two forms is the larger of their two, since either may be
 the one that was moved. With more than two forms in one join, each form's
 distance is lowered by the largest of its fillets with the others, and the
@@ -5405,8 +7802,12 @@ larger of $`a`$ and $`-b`$. Its smooth form is the smooth minimum turned
 over, and rounds the rim of the hole as a fillet rounds a crease:
 
 ```math
-\mathrm{smax}(a, -b) = -\mathrm{smin}(-a, b) = \max(a, -b) + \frac{h^2}{4k}, \qquad h = \max\left(k - \lvert a + b\rvert,\ 0\right)
+\mathrm{smax}(a, -b) = -\mathrm{smin}(-a, b) = \max(a, -b) + w\,\frac{h^2}{4k}, \qquad h = \max\left(k - \lvert a + b\rvert,\ 0\right)
 ```
+
+The share $`w`$ is the same as a join's, taken between $`-a`$ and $`b`$.
+Without it, a form taken away whose face lay on a face of the other cut a
+groove $`k / 4`$ deep along it, the mirror of a join's ridge.
 
 Three things differ from a form that adds.
 
@@ -5714,49 +8115,200 @@ rougher inside than the form that made it is outside.
 A joined form is not pushed clear when a form it sits in is reshaped, and
 moving it without Ctrl sets it clear again.
 
-## 9. Fit against brick count
+## 9. Closest fit
 
-### Simplify
+Every form is fitted as closely as its bricks can follow it, whatever
+that costs in bricks. The editor once let a player trade closeness for a
+lower count: **Simplify** put a price on each brick, and a **Brick
+budget** chose larger bricks for a large form. The user removed both on
+2026-11-21: "Do not sacrifice geometric fidelity for sake of lower brick
+count. It's unnecessary. Brickadia and our own renderer already implement
+optimizations to make it so." The reasoning is kept beside the code, in
+a comment in [core/src/spec.rs](../core/src/spec.rs) that begins "Every
+form is fitted as closely as its bricks can follow it".
 
-**Simplify** applies to outlines (7.2). It is added to the corner price
-$`\lambda`$, measured in cells of area. Several short sides then give way to
-one long side wherever that costs less disagreement than the corners it
-saves. The price is judged in the outline alone and not multiplied by the
-form's depth, so making a form deeper never changes how its outline is
-fitted.
+### No price on a brick
 
-Volumes have no such price. One was tried and removed. A tetrahedron or cut
-cube corrects at most a sixth of a cell, so any price large enough to
+Each fitter takes the closest fit it can find. An outline (7.2), and each
+section of a form spun about an axis (7.6), is fitted with the corner
+cost $`\lambda`$ alone, a tenth of a cell of area (`CORNER` in
+[core/src/fit_planar.rs](../core/src/fit_planar.rs)). That is not a price
+on bricks. A step is two corners where a slope is one, so $`\lambda`$
+only decides between a slope and a step that fit about as well: the step
+wins when it is closer by more than a tenth of a cell. A mesh (7.13) lays
+a stretched piece only where it stands no further from the mesh than the
+unit pieces it replaces.
+
+Simplify was added to $`\lambda`$, in cells of area, so that several
+short sides gave way to one long side wherever that cost less
+disagreement than the corners it saved. Most forms started with it at
+0.25. On a mesh it priced a brick in microbricks of disagreement, and at
+0.25 it took about a third off the brick count and nearly doubled the
+discrepancy (the table in 7.13).
+
+Volumes never had a price. One was tried and removed. A tetrahedron or
+cut cube corrects at most a sixth of a cell, so any price large enough to
 matter stripped every tetrahedron and cut cube and left a pit wherever
-three slopes meet. In the plane, a price swaps several short triangles for one long one and the
-outline stays continuous; on a surface made of one-cell bricks there is
-nothing longer to swap to.
+three slopes meet. In the plane, a price swapped several short triangles
+for one long one and the outline stayed continuous; on a surface made of
+one-cell bricks there is nothing longer to swap to.
+
+### Brick length
+
+A brick may be 4,000 microbricks long along any side (`bricks::MOST`):
+800 studs, 8,000 game units. That is the game's own limit, the same for
+every microbrick shape on every axis (micro brick, wedge, every corner
+and half corner) and for the studded brick; the user built a brick that
+long in the game. The studded ramps and corners, the pole and the
+rounded microbricks state no limit of their own, and are held to the
+same; the game's arch is the one brick known to be shorter (80 along
+each side), and no fitter lays it. A **Longest brick**
+setting held every brick to 80 by default until the user removed it on
+2026-11-21. `Spec::max_ext` is that limit in a form's own cells, fewer
+at a larger brick size, and is no longer a setting.
+
+A longer brick changes no shape where it only joins alike cells: boxes
+of whole cells (`fit_volume::merge` and the outline and column fitters'
+runs through a band's depth), and ramps end to end along their prism
+axis. Those all take the game's limit now. A limit that says which
+slopes may be tried is another matter: a piece that reaches further lays
+a gentler slope, and so moves the surface. The user's rule for the change
+was "the same occupied shape, cell for cell and piece for piece of each
+sloped surface, made of fewer bricks". The one such limit that was the
+Longest brick, `spec::REACH`, the user then asked to lift to the game's
+limit too, for the closer fit of gentle slopes; the others keep what
+they were:
+
+| Limit | Where | What it bounds | Kept, and why |
+|---|---|---|---|
+| `spec::REACH`, 4,000 microbricks (80 until 2026-11-21) | `fit_planar` (outlines, turned profiles, columns, mazes, patterns), `fit_pyramid`, `mesh::guided` | how far one sloped piece of an outline, or one level of a pyramid's slope, or a mesh's ramp at a larger brick size, may reach | Lifted to the game's limit at the user's asking: a band rising one cell in a hundred, laid in steps and slopes of 80 before, is now long ramps that follow it, 24.2 cells cubed off its form where it was 112.7, and 132 cells disagreeing with it where 430 did (`core/tests/reach.rs`). No other form held by the tests changed shape, and none fits worse. A solid pyramid whose levels all meet its slopes on whole cells is four flat slopes however many levels it has, and is laid in as few as the game's limit allows: a pyramid 240 across, 29 bricks, is 9. |
+| `LONGEST`, 6 cells | `blend::stretch` | the stretched ramps, tetrahedra and cut cubes tried on a join's slopes | Kept: a longer one is a gentler slope. The ramps it lays are joined along their level axis up to the game's limit. |
+| `MAX_STRETCH`, 6 cells | `fit_volume::stretch_ramps` | a ramp stretched across its slope | Kept, for the same reason; the ramps are joined along their prism axis up to the game's limit. |
+| `LONGEST_RAMP` 12, `LONGEST_CORNER` 6 cells | `mesh::guided`, `mesh::regions` | the rise and run of a mesh's stretched ramps and corner pieces | Kept, for the same reason; joined along the prism axis up to the game's limit. |
+| `MOST_LONG`, 4 studs | `grass::plated` | a plated landscape's ramp | Kept: a longer ramp is a gentler slope, and a choice made for how the ground looks. |
+
+The proof that no shape moved is `occupied`: it turns a brick list into
+the part of each cell it fills, exactly, in whole numbers (a whole cell,
+a convex piece by its corners, or for an inner corner the cell less one).
+A ramp stretched along its axis and the one-cell ramps it replaces give
+the same cells; a surface moved by any amount does not. The pinned
+builds, the furniture and the representative forms keep the cells
+465de9a built (`core/tests/pinned.rs`, `pinned_furniture.rs`,
+`same_shape.rs`), in no more bricks; the gentle spline alone was
+re-pinned, for the reach the user lifted.
+
+Last, every fitted build's alike neighbours are joined whichever fitter
+laid them (`fit_volume::join`): two bricks of the same shape, the same
+way round and the same colour number, side by side along an axis the
+shape is the same all along (any axis for a box, the prism axis for a
+ramp), with the same face where they meet. Every other shape narrows
+along every axis, so no other pair can be one brick. A placed brick is
+never joined: those are the bricks someone chose. Nor is a landscape's: it is laid tile by tile and kept between
+builds, so that a touch of the brush lays again only the tiles it
+reaches, and a brick joined across two tiles would tie them. A run
+becomes the brick of it laid first, so a flipped form, which is its
+bricks mirrored one by one, keeps the same bricks in the same order.
+A run longer than the game's longest brick (4,000) is cut alike from
+both ends (`join::split_run`): the most bricks from each end that fit,
+then the same of what is left, and where the two would overlap, in two
+at its middle or in three about the brick the middle falls in. Cut from
+one end, a run of 4,500 was 4,000 and 500 and its mirror image 500 and
+4,000; now both are 2,250 and 2,250. A run whose middle part is odd
+takes a brick more than cutting from one end would (12,345: five, not
+four), a price only runs over 4,000 cells pay.
+The lawn prints hold each lawn's cells beside its bricks
+(`the_held_lawns_fill_the_room_they_did` in `grass/tests.rs`).
+
+Ramps that run on, two ramps end to end along their own slope, are one
+longer ramp of the same slope where the box under the upper one is wholly
+boxes of their colour and the box over the lower one is empty
+(`fit_volume::join::run_on`, on since 2026-11-21). The solid is the same
+cell for cell (`core/tests/same_shape.rs`). Measured on the forms of
+`same_shape.rs`: the sphere r30 shell 1,637 to 1,517 bricks, r80 shell
+8,553 to 8,241, r80 filled 2,785 to 2,745, the dome 1,304 to 1,248, the
+turned bell 1,778 to 1,754, the arch of span 240 166 to 160, the maze
+1,361 to 1,347, the pillar 1,044 to 1,036, the oak six times its size
+317,332 to 315,949.
+
+Two things follow from a ramp being several ramps' worth:
+
+- Measuring (`report::measure`) counts the middle half of the samples on
+  a brick's sloped face as inside, and the one ramp's middle half is not
+  its ramps' halves. A form whose figures are what measuring finds (a
+  turned form, a sphere, a pyramid) has them moved by what measuring the
+  joined ramps finds otherwise, cell by cell over the ramps the join made
+  (`report::rejoined`), so the figures are still those of its bricks:
+  the bell's error moved by 1.75 cells cubed of 938.9, the solid the same.
+  A patterned form's figures are those of its plain copy (section 7.9),
+  which is joined beside it and moved the same way, so a pattern still
+  measures as the plain form does.
+- A blend or stripes colour a sloped brick where its middle is. A joined
+  ramp keeps where its ramps met (`Built::seams`), and the paint cuts it
+  there again wherever its ramps would not all have been its one colour
+  (`Paint::run_on` in `editor/src/paint.rs`), so no ramp runs on across
+  a change of colour and every colour is what it was (the user,
+  2026-11-21). The build is not made again when the paint changes. A
+  seam is a place along the ramp's first axis across, and a turn may make
+  that its second, so a turned build carries each seam as the point of
+  the slope there, turned (`fit_volume::slope_point`, `spec::try_build`).
+- A piece of furniture names the bricks that carry a light by their
+  place in its model's list (`furniture::Model::lamps`). The join makes
+  each brick a union of whole laid bricks in another order, so the lamps
+  are found by place: a light is a lamp whose box holds a lamp of the
+  model where the build put it (`spec::placed`, `editor/src/brz.rs`).
 
 ### Brick size
 
-**Brick size** $`g`$ fits the form shrunk by $`g`$ and scales the bricks
-back up, so every brick is a multiple of $`g`$ cells (`build_at` in
-`spec.rs`). A sphere of radius 50 at brick size 2 is fitted as a sphere of
-radius 25, and every brick is then doubled. A surface takes about
-$`1/g^2`$ as many bricks, because each brick covers $`g \times g`$ times as
-much of it, and it is followed $`g`$ times as coarsely.
+A form fitted at brick size $`g`$ is shrunk by $`g`$, fitted, and its
+bricks scaled back up, so every brick is a multiple of $`g`$ cells
+(`build_at` in `spec.rs`). A sphere of radius 50 at brick size 2 is
+fitted as a sphere of radius 25, and every brick is then doubled. A
+surface takes about $`1/g^2`$ as many bricks, because each brick covers
+$`g \times g`$ times as much of it, and it is followed $`g`$ times as
+coarsely.
 
 <img src="images/brick-size.png" width="700" alt="The same sphere at brick size 1, on the left, and at brick size 4, on the right, where it has a few large facets">
 
 A sphere of radius 28 at brick size 1 and at brick size 4.
 
-**Automatic** tries sizes 8, 6, 4, 3, 2 and 1 in that order and keeps the
-finest that is within the brick budget. It keeps a wall at least two bricks
-thick and a round solid at least four bricks to its radius. Past those limits the brick count would fall only because the form
-was no longer being built. The search goes from coarse to fine because a fit
-$`g`$ times coarser has about $`g^3`$ fewer cells to look at, so every size
-tried on the way costs less than the one finally kept.
+Every form is therefore fitted at brick size 1, the closest fit. A larger
+size is used only when size 1 is refused: at 1 the form would span more
+cells than **Most cells in one form** allows (32,000,000 to start), or
+need more memory than the computer gives. The form is then fitted at the
+finest of 2, 3, 4, 6 and 8 that is not refused (`finest_that_fits` in
+`spec.rs`), and the editor says so in a note, `size_set_because`. The
+sizes are tried from fine to coarse because the finest is nearly always
+the one kept. A size refused as too large is refused by `check_size`
+before its fitting begins, so each size passed over costs next to
+nothing. The budget's search went the other way, from coarse to fine,
+because a fit $`g`$ times coarser has about $`g^3`$ fewer cells to look
+at; it fitted every size it tried and kept one.
 
-A tile pattern and a plant are fitted at brick size 1 whatever the budget.
-Their detail is a cell or two across, and at a coarser size it is gone
-(7.9, 7.10). A larger brick can still be chosen by name. The one
-exception is a plant too large to be built at brick size 1 at all, which
-is fitted at the finest size that can be built (7.10).
+A form steps up no further than its coarsest allowed size
+(`Spec::coarsest_grain`). A wall or a band stays at least two bricks
+thick: on a shell 2 thick, bricks 2 across left a third of its volume
+wrong, because the wall then straddles the bricks and half fills each. A
+solid sphere keeps four bricks to its radius, and so does a ring (a
+circle built as a round tube) across its thickness (`RING_BRICKS_ACROSS`
+in `spec.rs`). The ring was the torus, a form of its own held to four,
+until it was found to be a circle built as a tube, which as a curve was
+held to two. The torus's rule was kept: a ring of radius 120 and 16
+thick is 929 bricks and 12.6% discrepancy at brick size 4, and 52 bricks
+and 33.3% at size 8, where it no longer reads as round. A flat form's
+depth stays a whole number of bricks, or coarser bricks would change how
+deep it is. Past these sizes the form would no longer be the one asked
+for, so a form too large even at its coarsest allowed size is refused.
+
+Which rule a form takes is one of its facts (`Form::facts` and `Sizing`
+in `spec/form.rs`). Furniture, placed bricks and a pillar are always built at
+size 1, and so is glass, whose bars are one or two cells wide (7.14). A
+maze and an arch of hedge are built at 1 unless refused as too much hedge
+(7.11). A plant may step up as far as 8, with no coarsest size of its
+own: its shoots and leaflets are a cell or two across at any size, and a
+plant large enough to be refused at 1 has boughs thick enough to come
+through in larger bricks (7.10). Every other form takes the finest size
+that fits. The refusals are told apart by their variant of `BuildError`,
+not by the words of their message.
 
 ### Where a form fits cleanly
 
@@ -5887,24 +8439,6 @@ whose chamfer is one cell, can only use slopes of 1 in $`n`$.
 A pipe has one chamfer, so its section is eight-sided whatever its size.
 Building thick tori as spun profiles was tried and measured rougher.
 
-A lifted tube or band is rougher than a flat one, more so the steeper it
-climbs. Where a tube is thinner than it climbs across one cell, that cell
-falls back to a plain block. Where a stretch built in upright columns
-meets one built lying down, the two surfaces do not meet to the cell, and
-the join shows as a seam.
-
-A lifted band keeps its fitted outline only where it climbs gently. Where
-a three-cornered brick of the outline is given up, and everywhere in a
-stretch built lying down, the band's edge is whole cells with their
-notches filled, which follows a slope of one in one and no other, so a
-band climbing two or three cells per cell shows a staircase along its
-edges. A three-cornered brick the band climbs along its long side is
-sloped on top or underneath but not both, and is a little too thick or too
-thin at one end. A band lying down whose curve does not run square to its
-columns is built slanted, as 7.7 describes. A band two cells deep is
-thinner than any of this can follow well: about a tenth of the outside of
-such a ring pulled up steeply is still stepped faces.
-
 A sphere's radius should end on the lattice. With the centre in the middle
 of a cell, a radius of 12.5 or 13.5 ends on a lattice plane, and 13 does
 not.
@@ -5938,7 +8472,7 @@ branch ends. Its smallest parts are two cells thick, so a
 tree under about 40 cells tall has room for an outline and little more.
 The leaves of an oak are balls of clusters and not leaves, and a pine's
 needles are the shoots that carry them. A tree is not its own mirror
-image and takes no added points.
+image.
 
 Stepping stones need a flat band, a filled outline or a cube. Laid with
 the gap at 0 they share their edges, but slivers remain at the rim of the

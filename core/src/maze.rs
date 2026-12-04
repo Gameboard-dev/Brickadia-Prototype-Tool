@@ -28,6 +28,8 @@ use glam::DVec2;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 pub mod walls;
+mod settings;
+pub use settings::{Maze, MazeTable};
 
 /// Which maze.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,39 +41,6 @@ pub enum Kind {
 }
 
 pub const KINDS: [(Kind, &str); 2] = [(Kind::Theta, "theta"), (Kind::Grid, "grid")];
-
-/// How a maze is made: the settings a form carries for it. Its size is the
-/// form's `radius` (to the middle of its outside wall), its walls are the
-/// form's `thick` through and its `rise` tall.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Maze {
-    pub kind: Kind,
-    /// How many rings, the room in the middle counted as the first. The
-    /// corridors are the radius divided by this wide, wall and all.
-    pub rings: i32,
-    /// theta: how many cells the first ring round the room is divided into
-    pub divisions: i32,
-    /// Theta: how the number of cells grows outwards. 0 doubles it
-    /// wherever the cells would otherwise be wider than they are deep;
-    /// any other number doubles it every that many rings.
-    pub grow: i32,
-    /// which maze: any number, each a different one
-    pub seed: u64,
-    /// where on the rim the way in is, in degrees round from the x axis
-    pub entrance: i32,
-    /// how many cells thick the floor under it is; 0 for none
-    pub floor: i32,
-    /// whether the way through is marked, as a strip along the ground
-    pub solution: bool,
-    /// whether the walls are hedge (see [`crate::tree`]) and not built
-    pub hedge: bool,
-}
-
-impl Default for Maze {
-    fn default() -> Self {
-        Maze { kind: Kind::Theta, rings: 6, divisions: 4, grow: 0, seed: 1, entrance: 270, floor: 0, solution: false, hedge: false }
-    }
-}
 
 /// The fewest and the most rings. Two is a room and one ring round it.
 /// Forty rings at the largest radius there is are corridors 25 cells wide,
@@ -87,8 +56,22 @@ pub const MOST_FLOOR: i32 = 8;
 /// The height of a wall when none is given, in cells: a little over a
 /// player's own, so that the maze cannot be seen over.
 pub const USUAL_HEIGHT: f64 = 30.0;
-/// The radius and wall thickness a maze starts at.
-pub const USUAL_SIZE: (f64, f64) = (120.0, 4.0);
+/// The radius and wall thickness a maze starts at. Six rings at 144 are
+/// 24 apart, a corridor 19 wide between walls 5 thick. They were 120 and
+/// 4, a corridor 16 wide; the user asked on 2026-11-18 for slightly
+/// thicker walls and slightly wider gaps between rings. The radius grows
+/// and not the number of rings, which would change the maze and not its
+/// proportions.
+pub const USUAL_SIZE: (f64, f64) = (144.0, 5.0);
+/// The thickness a maze's walls are given when they become hedge, if they
+/// are thinner: four cells over the least a hedge can be ([`LEAST_HEDGE`]).
+/// They started at the least and looked thin beside the corridors, and at
+/// 8 still did (the user, 2026-11-18). At 10 the usual maze's corridors
+/// are 14 wide between the clipped faces, and 15 or more at 99 places in
+/// 100 where the leaves stand out, against a player 13 wide; it is also
+/// the thickest the usual maze's hedge can be at single microbricks (12 is
+/// over [`walls::MOST_HEDGE`], and would be built at a coarser size).
+pub const USUAL_HEDGE: f64 = LEAST_HEDGE + 4.0;
 /// The least open width a corridor, or a cell between two spokes, may
 /// have, in cells. Under this the walls on either side are within a cell
 /// or two of touching and the fit of one runs into the other.
@@ -96,14 +79,6 @@ pub const LEAST_PASSAGE: f64 = 3.0;
 /// The thinnest a hedge wall may be: twice the least spread a hedge has
 /// (see [`crate::tree::LEAST_SPREAD`]).
 pub const LEAST_HEDGE: f64 = 2.0 * crate::tree::LEAST_SPREAD;
-
-impl Maze {
-    /// The same settings, each within what it may be: a maze read from a
-    /// file or sent by another program may say anything.
-    pub fn clamped(self) -> Maze {
-        Maze { rings: self.rings.clamp(RINGS.0, RINGS.1), divisions: self.divisions.clamp(1, MOST_DIVISIONS), grow: self.grow.clamp(0, MOST_GROW), entrance: self.entrance.rem_euclid(360), floor: self.floor.clamp(0, MOST_FLOOR), ..self }
-    }
-}
 
 /// A maze laid out on the ground: where its walls are, which stand, and
 /// the way through.
@@ -658,6 +633,80 @@ impl Layout {
                         }
                     }
                 }
+            }
+        }
+        all
+    }
+
+    /// theta: the walls as lines to be laid in straight segments on turned
+    /// grids (see [`crate::curved`]), each with whether it comes round to
+    /// its start, where it starts along the walls unrolled (as
+    /// [`Layout::along`] has it, so that its bricks are the same pattern),
+    /// and where along it a spoke meets it, where a segment ends so that
+    /// the spoke meets a corner of the ring wall and not the middle of a
+    /// chord: every run of standing arcs of a ring wall, as [`Layout::lines`]
+    /// finds them, and every spoke. Empty for a grid maze, whose walls are
+    /// square to the grid.
+    pub fn turned_lines(&self) -> Vec<(Vec<DVec2>, bool, f64, Vec<f64>)> {
+        let mut all = Vec::new();
+        if self.kind != Kind::Theta {
+            return all;
+        }
+        let (gap, half, rings) = (self.gap, self.half, self.rings);
+        for j in 1..=rings {
+            let (m, radius) = (self.arc_count(j), j as f64 * gap);
+            let slot = TAU / m as f64;
+            let stands = |d: usize| self.standing[self.arc(j, d % m)];
+            // the angles of the spokes that meet this wall, from the ring inside it and the ring outside it
+            let spokes: Vec<f64> = [j.checked_sub(1), Some(j)]
+                .into_iter()
+                .flatten()
+                .filter(|k| *k >= 1 && *k < rings)
+                .flat_map(|k| {
+                    let n = self.counts[k];
+                    (0..n).filter(move |d| self.standing[self.spoke(k, *d)]).map(move |d| (d + 1) as f64 * TAU / n as f64)
+                })
+                .collect();
+            // (a point every half cell round: the line leaves the circle by under a hundredth of a cell)
+            let curve = |from: f64, to: f64| {
+                let steps = (((to - from) * radius / 0.5).ceil() as usize).max(2);
+                (0..=steps).map(|i| self.centre + DVec2::from_angle(from + (to - from) * i as f64 / steps as f64) * radius).collect::<Vec<_>>()
+            };
+            let met = |from: f64, to: f64| spokes.iter().map(|a| if *a < from { a + TAU } else { *a }).filter(|a| *a > from && *a < to).map(|a| (a - from) * radius).collect::<Vec<f64>>();
+            let start = |from: f64| self.strips[j - 1] as f64 + from.rem_euclid(TAU) * radius;
+            let Some(gone) = (0..m).find(|d| !stands(*d)) else {
+                let mut ring = curve(0.0, TAU);
+                ring.pop(); // (a closed line does not repeat its first point)
+                all.push((ring, true, start(0.0), met(0.0, TAU)));
+                continue;
+            };
+            let mut d = gone + 1;
+            while d < gone + m {
+                if !stands(d) {
+                    d += 1;
+                    continue;
+                }
+                let from = d;
+                while stands(d) {
+                    d += 1;
+                }
+                let (a, b) = (from as f64 * slot, d as f64 * slot);
+                all.push((curve(a, b), false, start(a), met(a, b)));
+            }
+        }
+        // A spoke runs from the middle of the ring wall inside it to the
+        // middle of the one outside it, and is then cut back to the ring
+        // walls' faces (`curved::cleared`): run on through them to their far
+        // faces, as its outline is, it laid its cells where theirs are, and
+        // the two showed through each other in stripes on the walls' tops
+        // and on the rim's outer face.
+        let spoke_long = self.spoke_long();
+        for k in 1..rings {
+            let n = self.counts[k];
+            for d in (0..n).filter(|d| self.standing[self.spoke(k, *d)]) {
+                let way = DVec2::from_angle((d + 1) as f64 * TAU / n as f64);
+                let line = vec![self.centre + way * (k as f64 * gap), self.centre + way * ((k + 1) as f64 * gap)];
+                all.push((line, false, (self.strips[rings + k - 1] + d * spoke_long) as f64 + half, Vec::new()));
             }
         }
         all

@@ -24,6 +24,20 @@ use std::collections::HashSet;
 /// from 1 (0 lets the seed pick one); the last is no plant at all.
 pub const CLIMBERS: [&str; 5] = ["Ivy", "Clematis", "Climbing rose", "Wisteria", "A bare trellis"];
 
+/// The lattice a seed picks for a trellis whose lattice is left to it,
+/// from its set's `more` (see `Set`): 1 square, 2 diamond, 3 arched. One
+/// function for the trellis and the panel, which shows the pick beside
+/// Random (`tree::Pot::picked`).
+pub(crate) fn seed_lattice(more: f64) -> i32 {
+    1 + ((more * 3.0) as i32).min(2)
+}
+
+/// The climber a seed picks, a place in [`CLIMBERS`] from 1: never the
+/// bare trellis, which is asked for by name.
+pub(crate) fn seed_climber(more: f64) -> i32 {
+    1 + ((more * 7.0) as i32 % 4)
+}
+
 pub(super) fn trellis(r: &mut Room) {
     let ((w, d, h), lo, hi) = (r.size(), r.lo, r.hi);
     if w < 7 || d < 5 || h < 10 {
@@ -44,7 +58,7 @@ pub(super) fn trellis(r: &mut Room) {
     let open = if r.f.count > 0 { r.f.count + 1 } else { ((x.1 - x.0) / 7).clamp(2, 6) };
     let shape = match r.f.choice {
         n @ 1..=3 => n,
-        _ => 1 + ((r.set.more * 3.0) as i32).min(2),
+        _ => seed_lattice(r.set.more),
     };
     // where its uprights are, the two at its sides among them, as evenly as whole cells allow
     let bays = ((x.1 - x.0 - 1) / (open + 1)).max(1);
@@ -104,7 +118,7 @@ pub(super) fn trellis(r: &mut Room) {
     }
     let climber = match r.f.second {
         n @ 1..=5 => n,
-        _ => 1 + ((r.set.more * 7.0) as i32 % 4),
+        _ => seed_climber(r.set.more),
     };
     if climber < 5 && r.f.books > 0 {
         climb(r, (x, z), back - 2, &uprights, &slats, climber);

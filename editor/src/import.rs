@@ -261,6 +261,8 @@ fn adopt_into(folder: &Path, path: &Path) -> Result<(String, Up, bool), MeshErro
     let smooth = if reconstructed { brickloft_core::mesh::form::USUAL_SMOOTH } else { 0 };
     let mesh = mesh_of(&bytes, kind, up, smooth)?;
     let name = name_of(&bytes, kind);
+    // (an opening cancelled while the file was read stops here, and leaves no copy in the folder: see `State::cancel`)
+    brickloft_core::progress::check();
     let kept = folder.join(&name);
     if !kept.exists() {
         std::fs::create_dir_all(folder).map_err(|e| file_error(folder, e))?;
@@ -324,7 +326,7 @@ pub fn listed() -> Vec<(String, u64)> {
 /// form that asks for none.
 pub fn paint_of(spec: &Spec) -> Option<crate::paint::Paint> {
     let colours = spec.import.mesh.as_ref()?.palette(spec.import.colours.max(0) as usize);
-    (!colours.is_empty()).then(|| crate::paint::Paint { mode: crate::paint::Mode::Pattern, colours, ..crate::paint::Paint::default() })
+    (!colours.is_empty()).then(|| crate::paint::Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::all_opaque(&colours), ..crate::paint::Paint::default() })
 }
 
 /// `brickloft_core::spec::build`, remembering the last mesh built.
@@ -339,19 +341,26 @@ pub fn paint_of(spec: &Spec) -> Option<crate::paint::Paint> {
 /// back. One, since the places that build twice build the same form twice
 /// in a row.
 pub fn built(spec: &Spec) -> Result<Built, String> {
+    try_built(spec).map_err(String::from)
+}
+
+/// [`built`], with why it failed as a [`brickloft_core::spec::BuildError`]
+/// and not as words: for the popup over the view, which advises by which
+/// failure it was (see `state::Failure`).
+pub fn try_built(spec: &Spec) -> Result<Built, brickloft_core::spec::BuildError> {
     if spec.form != Form::Imported {
-        return brickloft_core::spec::build(spec);
+        return brickloft_core::spec::try_build(spec, true, brickloft_core::par::Threads::available());
     }
     static LAST: Mutex<Option<(Spec, u64, Built)>> = Mutex::new(None);
     // (where it stands among other forms changes none of its bricks)
-    let key = Spec { grid: [0.0, 0.0, 0.0, 1.0], grid_at: [0.0; 3], on_grid: 0, blend: None, carve: false, ..spec.clone() };
+    let key = crate::state::as_fitted(spec);
     // (two specs are the same whether or not the mesh is in hand, so which mesh it was is kept beside)
     let id = spec.import.mesh.as_ref().map_or(0, |mesh| mesh.id);
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some((_, _, found)) = last.as_ref().filter(|(of, mesh, _)| *of == key && *mesh == id) {
         return Ok(found.clone());
     }
-    let fresh = brickloft_core::spec::build(spec)?;
+    let fresh = brickloft_core::spec::try_build(spec, true, brickloft_core::par::Threads::available())?;
     *last = Some((key, id, fresh.clone()));
     Ok(fresh)
 }

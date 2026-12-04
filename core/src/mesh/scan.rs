@@ -73,7 +73,7 @@
 //! brick thinner than a cell, the game does not have.
 
 use super::d;
-use super::trial::Stand;
+use super::stand::Stand;
 use crate::fit_volume::{patterns, K};
 use crate::par::Threads;
 use crate::shapes::{least_unshared, CUBE};
@@ -95,6 +95,9 @@ pub struct Scanned {
     pub kept: Vec<usize>,
     /// how long each part took, in milliseconds
     pub stages: Vec<(&'static str, f64)>,
+    /// each cell with each triangle that overlaps it, in order: what the
+    /// regions are found from (see `super::regions`)
+    pub pairs: Vec<(u32, u32)>,
 }
 
 /// How far from a whole number a winding number may be and still be taken
@@ -176,7 +179,7 @@ struct Found {
 
 /// The best unit piece for a cell whose samples and corners are these, of
 /// the pieces `offered`, and how many samples it gets wrong.
-fn piece_for(bits: u64, corners: u8, offered: &[(u8, u64)]) -> (u8, u32) {
+pub(super) fn piece_for(bits: u64, corners: u8, offered: &[(u8, u64)]) -> (u8, u32) {
     let mut scores = [(0u32, 0u32); 30];
     for (score, (mask, pattern)) in scores.iter_mut().zip(offered) {
         *score = ((bits ^ pattern).count_ones(), (corners ^ mask).count_ones());
@@ -186,9 +189,15 @@ fn piece_for(bits: u64, corners: u8, offered: &[(u8, u64)]) -> (u8, u32) {
 }
 
 pub fn scan(stand: &Stand, n: [usize; 3], wedges: bool, threads: Threads) -> Scanned {
-    let mut lap = super::trial::clock();
+    let mut lap = super::stand::clock();
     let mesh = stand.mesh;
     let to_cells = |p: [f32; 3]| stand.from_mesh(d(p));
+    // Each stage's share of a progress bar, from the stages' times on a
+    // mesh of 200,000 triangles fitted 150 long (docs/performance.md,
+    // "Progress"): the samples are three fifths and the runs inside most
+    // of the rest.
+    use crate::progress::{begin, Stage};
+    let part = begin(0.0, 0.03, Stage::Fitting);
     // each triangle into the cells it overlaps
     let pairs = threads.map_ranges(mesh.tris.len(), 200, |range| {
         let mut pairs: Vec<(u32, u32)> = Vec::new();
@@ -215,6 +224,7 @@ pub fn scan(stand: &Stand, n: [usize; 3], wedges: bool, threads: Threads) -> Sca
     let mut starts: Vec<usize> = (0..pairs.len()).filter(|i| *i == 0 || pairs[*i].0 != pairs[*i - 1].0).collect();
     starts.push(pairs.len());
     let mut stages = vec![("triangles laid into cells", lap())];
+    let part = part.then(0.03, 0.6, Stage::Fitting);
 
     let all = patterns();
     let offered = if wedges { all } else { &all[..2] };
@@ -249,6 +259,7 @@ pub fn scan(stand: &Stand, n: [usize; 3], wedges: bool, threads: Threads) -> Sca
         Found { cell, bits, mask, wrong, on: nearest.1, normal: mesh.triangle(nearest.2 as usize).1, tri: nearest.2 }
     });
     stages.push(("samples of the surface's cells", lap()));
+    let part = part.then(0.6, 0.62, Stage::Fitting);
 
     // The cells left empty that a sheet thinner than a cell passes through, to be filled (see the top of this file).
     let triangles_of = |cell: usize| {
@@ -304,6 +315,7 @@ pub fn scan(stand: &Stand, n: [usize; 3], wedges: bool, threads: Threads) -> Sca
         kept.push(cell.cell);
     }
     stages.push(("thin sheets kept", lap()));
+    let _part = part.then(0.62, 1.0, Stage::Fitting);
 
     let mut shape = vec![0u8; n[0] * n[1] * n[2]];
     // 1 for a cell of the surface, until its piece is written over it
@@ -408,5 +420,5 @@ pub fn scan(stand: &Stand, n: [usize; 3], wedges: bool, threads: Threads) -> Sca
         facing.push((cell.on, cell.normal));
         nearest.push(cell.tri);
     }
-    Scanned { shape, sampled, solid, error, facing, nearest, kept, stages }
+    Scanned { shape, sampled, solid, error, facing, nearest, kept, stages, pairs }
 }

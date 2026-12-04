@@ -5,7 +5,7 @@ use std::collections::HashSet;
 /// A bookcase `w` wide, `d` deep and `h` tall with its low corner at the
 /// origin, in bricks up to 80 long and with sloped pieces.
 fn made(f: &Furniture, w: i32, d: i32, h: i32) -> Model {
-    Model::new(f, [(0.0, w as f64), (0.0, d as f64), (0.0, h as f64)], 80, true).unwrap_or_else(|e| panic!("{w} by {d} by {h}: {e}"))
+    Model::new(f, [(0.0, w as f64), (0.0, d as f64), (0.0, h as f64)], 80).unwrap_or_else(|e| panic!("{w} by {d} by {h}: {e}"))
 }
 
 fn plain() -> Furniture {
@@ -251,7 +251,7 @@ fn the_carcass_is_exactly_its_boards_each_one_brick() {
         assert_eq!(model.volume, wanted.len() as f64);
     }
     // a board longer than a brick may be is cut into as few as that allows
-    let long = Model::new(&Furniture { bay: 0, shelves: 1, ..bare }, [(0.0, 200.0), (0.0, 10.0), (0.0, 40.0)], 80, true).unwrap();
+    let long = Model::new(&Furniture { bay: 0, shelves: 1, ..bare }, [(0.0, 200.0), (0.0, 10.0), (0.0, 40.0)], 80).unwrap();
     assert!(long.bricks.iter().all(|b| b.ext.iter().all(|e| *e <= 80)));
     // (top, bottom and shelf in three lengths each, the back in three, and the two sides)
     assert_eq!(long.bricks.len(), 3 * 3 + 3 + 2 + 3);
@@ -284,9 +284,7 @@ fn a_build_of_it_is_exact_and_coloured_wherever_it_stands() {
             // (the volume to within what 64 samples of a cell can say of a corner piece, which is a third of its box)
             assert!(wrong == 0.0 && (volume - built.solid).abs() < 0.5, "{what}: measured {volume} with {wrong} wrong, built {}", built.solid);
         }
-        // the brick size and the budget are not for furniture: it is the same at any
-        let coarse = build(&Spec { grain: 4, budget: 10, ..spec.clone() }).unwrap();
-        assert_eq!((coarse.bricks, coarse.grain), (built.bricks.clone(), 1), "{what}");
+        assert_eq!(built.grain, 1, "{what}");
         // turned and flipped it is the same bricks, each still a brick
         let turned = build(&Spec { turned: 3, flip: [true, false, true], ..spec.clone() }).unwrap();
         assert_eq!((turned.bricks.len(), turned.error), (built.bricks.len(), 0.0), "{what}");
@@ -295,7 +293,7 @@ fn a_build_of_it_is_exact_and_coloured_wherever_it_stands() {
 }
 
 #[test]
-fn mouldings_are_sloped_pieces_inside_the_box_and_square_bands_without_slopes() {
+fn mouldings_are_sloped_pieces_inside_the_box_and_square_bands_in_short_bricks() {
     let f = Furniture { moulding: true, books: 0, ..Furniture::of(Kind::Bookcase) };
     let (with, without) = (made(&f, 36, 10, 60), made(&Furniture { moulding: false, ..f }, 36, 10, 60));
     let sloped = |m: &Model| m.bricks.iter().filter(|b| b.mask != CUBE).count();
@@ -311,10 +309,8 @@ fn mouldings_are_sloped_pieces_inside_the_box_and_square_bands_without_slopes() 
     // the size is the size of the whole, so the carcass is narrower by the mouldings and its top overhangs
     let widest = |m: &Model, z: i32| m.bricks.iter().filter(|b| b.mask == CUBE && b.min[2] <= z && high(b)[2] > z).map(|b| high(b)[0]).max().unwrap() - m.bricks.iter().filter(|b| b.mask == CUBE && b.min[2] <= z && high(b)[2] > z).map(|b| b.min[0]).min().unwrap();
     assert_eq!((widest(&with, 30), widest(&with, 59), widest(&without, 30)), (34, 36, 36));
-    // with no sloped pieces it is boxes only, in the same box; and so it is where a brick may not be as long as the moulding stands out
-    let square = Model::new(&f, [(0.0, 36.0), (0.0, 10.0), (0.0, 60.0)], 80, false).unwrap();
-    assert!(sloped(&square) == 0 && square.bricks.len() > without.bricks.len());
-    let short = Model::new(&Furniture { board: 6, ..f }, [(0.0, 60.0), (0.0, 20.0), (0.0, 80.0)], 2, true).unwrap();
+    // where a brick may not be as long as the moulding stands out it is boxes only, in the same box
+    let short = Model::new(&Furniture { board: 6, ..f }, [(0.0, 60.0), (0.0, 20.0), (0.0, 80.0)], 2).unwrap();
     assert!(sloped(&short) == 0 && short.bricks.iter().all(|b| b.ext.iter().all(|e| *e <= 2)));
     // too small for mouldings and a carcass inside them, it has none and is still built
     assert_eq!(sloped(&made(&f, 6, 2, 8)), 0);
@@ -376,13 +372,13 @@ fn hostile_sizes_and_settings_are_brought_within_bounds_or_refused_and_never_han
     }
     // as large as a form may be, at the closest spacing: refused, and at once
     let close = Furniture { spacing: LEAST_SPACING, bay: LEAST_BAY, board: 1, books: 100, ..all };
-    let refused = Model::new(&close, [(0.0, 2000.0), (0.0, 2000.0), (0.0, 2000.0)], 80, true).err().expect("a wall of 400,000 openings was built");
+    let refused = Model::new(&close, [(0.0, 2000.0), (0.0, 2000.0), (0.0, 2000.0)], 80).err().expect("a wall of 400,000 openings was built");
     assert!(refused.contains("too large") && refused.contains("openings"), "{refused}");
-    let crowded = Model::new(&Furniture { bay: 0, spacing: 20, ..close }, [(0.0, 2000.0), (0.0, 20.0), (0.0, 2000.0)], 80, true).err().expect("a hundred and ninety thousand books were built");
+    let crowded = Model::new(&Furniture { bay: 0, spacing: 20, ..close }, [(0.0, 2000.0), (0.0, 20.0), (0.0, 2000.0)], 80).err().expect("a hundred and ninety thousand books were built");
     assert!(crowded.contains("books"), "{crowded}");
     // sizes that are no sizes
     for bad in [f64::NAN, f64::INFINITY, 1e12] {
-        assert!(Model::new(&all, [(0.0, bad), (0.0, 10.0), (0.0, 60.0)], 80, true).is_err());
+        assert!(Model::new(&all, [(0.0, bad), (0.0, 10.0), (0.0, 60.0)], 80).is_err());
     }
     // through a build: a radius or a stretch past what a form may be
     let spec = Spec { form: Form::Furniture, points: vec![DVec3::splat(0.5)], radius: 30.0, furniture: close, ..Spec::default() };
@@ -390,9 +386,9 @@ fn hostile_sizes_and_settings_are_brought_within_bounds_or_refused_and_never_han
         assert!(build(&bad).is_err(), "{:?} with radius {} was built", bad.stretch, bad.radius);
     }
     // the largest the editor's dots can drag it to, full, at the usual spacing, is built; and a brick one cell long at most still builds it
-    let large = Model::new(&all, [(0.0, 800.0), (0.0, 20.0), (0.0, 800.0)], 80, true).unwrap();
+    let large = Model::new(&all, [(0.0, 800.0), (0.0, 20.0), (0.0, 800.0)], 80).unwrap();
     assert!(large.bricks.len() > 10_000 && large.bricks.len() < 80_000, "{} bricks", large.bricks.len());
-    let single = Model::new(&all, [(0.0, 36.0), (0.0, 10.0), (0.0, 60.0)], 1, true).unwrap();
+    let single = Model::new(&all, [(0.0, 36.0), (0.0, 10.0), (0.0, 60.0)], 1).unwrap();
     assert!(single.bricks.len() > 5000 && single.bricks.iter().all(|b| b.ext == [1, 1, 1]));
     assert!(started.elapsed().as_secs() < 20, "it took {:?}", started.elapsed());
 }
@@ -402,30 +398,13 @@ fn a_bookcase_is_built_in_a_moment() {
     // (a guard against a slow way of laying it being put in, not a measurement: see docs/performance.md for those)
     let f = Furniture::of(Kind::Bookcase);
     let spec = |w: f64, d: f64, h: f64| Spec { form: Form::Furniture, points: vec![DVec3::new(0.5, 0.5, h / 2.0)], radius: d / 2.0, stretch: DVec3::new(w / d, 1.0, h / d), furniture: f, ..Spec::default() };
-    let started = std::time::Instant::now();
-    for _ in 0..20 {
-        assert!(build(&spec(400.0, 12.0, 240.0)).unwrap().bricks.len() > 3000);
-    }
-    assert!(started.elapsed().as_millis() < 4000, "twenty library walls took {:?}", started.elapsed());
-}
-
-/// Prints how long bookcases of three sizes take to build and how many
-/// bricks each is: the figures in docs/performance.md. It tests nothing,
-/// so it is run by name, with `--release -- --ignored --nocapture`.
-#[test]
-#[ignore]
-fn how_long_a_bookcase_takes() {
-    let f = Furniture::of(Kind::Bookcase);
-    for (name, [w, d, h]) in [("a bedside shelf", [20.0, 8.0, 20.0]), ("the usual bookcase", Furniture::usual_size(Kind::Bookcase)), ("a library wall", [400.0, 12.0, 240.0]), ("the largest the dots drag out", [800.0, 20.0, 800.0])] {
-        let spec = Spec { form: Form::Furniture, points: vec![DVec3::new(0.5, 0.5, h / 2.0)], radius: d / 2.0, stretch: DVec3::new(w / d, 1.0, h / d), furniture: f, ..Spec::default() };
-        let rounds = 200;
-        let started = std::time::Instant::now();
-        let mut built = build(&spec).unwrap();
-        for _ in 1..rounds {
-            built = build(&spec).unwrap();
+    // (the processor time of every thread, which a machine busy with the other tests does not lengthen: see `par::meter`)
+    let ((), took) = crate::par::meter::processor_time(|| {
+        for _ in 0..200 {
+            assert!(build(&spec(400.0, 12.0, 240.0)).unwrap().bricks.len() > 3000);
         }
-        let each = started.elapsed().as_secs_f64() * 1000.0 / rounds as f64;
-        let count = Model::new(&f, crate::spec::cube_sides(&spec.snapped(), spec.points[0]), 80, true).unwrap().count;
-        println!("{name}, {w} by {d} by {h}: {} bricks ({} shelves in each of {} bays, {} books and ornaments), {each:.3} ms, discrepancy {}", built.bricks.len(), count.shelves, count.bays, count.books, built.error);
-    }
+    });
+    println!("200 library walls: {took:?} of processor time");
+    // (62.5 ms measured, 2026-11-21: two and a half times that, as the other timing tests)
+    assert!(took.as_millis() < 160, "200 library walls took {took:?} of processor time");
 }

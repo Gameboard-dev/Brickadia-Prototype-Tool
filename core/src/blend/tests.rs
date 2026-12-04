@@ -44,15 +44,22 @@ impl Scene {
         Scene::new(&forms, blend)
     }
 
-    /// The joined solid's distance where the forms' own are `d`: the last
-    /// form joined to the others with `blend`, or taken away from them.
-    fn solid(&self, d: &[f64], blend: f64) -> f64 {
-        let (last, rest) = d.split_last().unwrap();
-        if self.specs.last().unwrap().carve {
-            let rest = rest.iter().copied().fold(f64::INFINITY, f64::min);
-            return -smooth_min(-rest, *last, blend);
+    /// The joined solid's distance at `p`, the forms' own distances being
+    /// `distances` (see [`Scene::distances`]): the last of two forms joined
+    /// to the other with `blend`, or taken away from it, its fillet shared
+    /// out by the angle of the crease (`blended`).
+    fn solid(&self, distances: &dyn Fn(DVec3) -> Vec<f64>, p: DVec3, blend: f64) -> f64 {
+        assert_eq!(self.specs.len(), 2, "a scene of more forms puts them together itself");
+        if self.specs[1].carve {
+            return -blended(|q| {
+                let d = distances(q);
+                (-d[0], d[1])
+            }, p, blend);
         }
-        d.iter().skip(1).fold(d[0], |all, d| smooth_min(all, *d, blend))
+        blended(|q| {
+            let d = distances(q);
+            (d[0], d[1])
+        }, p, blend)
     }
 
     fn members(&self) -> Vec<Member<'_>> {
@@ -165,8 +172,7 @@ fn holes_and_spikes(scene: &Scene, pieces: &[Piece], blend: f64, clear: f64) -> 
     let distances = scene.distances();
     let (mut holes, mut spikes) = (0, 0);
     for p in scene.samples() {
-        let d = distances(p);
-        let solid = scene.solid(&d, blend);
+        let solid = scene.solid(&distances, p, blend);
         if solid.abs() > clear && solid < 4.0 && solid > -UNDER {
             let held = scene.held(pieces, p);
             holes += (solid < 0.0 && !held) as usize;
@@ -287,6 +293,116 @@ fn two_cubes_joined_are_a_few_blocks_and_nothing_sloped() {
         let cells: i32 = pieces.iter().filter(|p| p.member == 1).map(|p| p.brick.ext.iter().product::<i32>()).sum();
         assert!(cells > 17 * 17 * 17 / 2 && cells < 17 * 17 * 17);
     }
+}
+
+/// The cells of the world a join's bricks take, each with the shape of
+/// the brick it is part of and whether that brick is loose: the join brick
+/// for brick, whichever form each brick was counted to.
+fn as_built(scene: &Scene, pieces: &[Piece]) -> Vec<([i32; 3], [i32; 3], u8, bool)> {
+    let mut all: Vec<([i32; 3], [i32; 3], u8, bool)> = pieces.iter().map(|p| ([0, 1, 2].map(|k| p.brick.min[k] + scene.places[p.member][k] / 2), p.brick.ext, p.brick.mask, p.loose)).collect();
+    all.sort_unstable();
+    all
+}
+
+/// Each form's box in the world, in cells: low corner and high.
+fn boxes(scene: &Scene) -> Vec<([i32; 3], [i32; 3])> {
+    scene.built.iter().zip(&scene.places).map(|(built, place)| {
+        let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+        ([0, 1, 2].map(|k| lo[k] + place[k] / 2), [0, 1, 2].map(|k| hi[k] + place[k] / 2))
+    }).collect()
+}
+
+#[test]
+fn two_cubes_with_their_faces_level_are_joined_into_no_more_than_their_two_boxes() {
+    // side by side with their tops, fronts and backs level: flush, overlapping by three cells, and one in the other
+    // (the user's two cubes: a smooth union stood a ridge of wedges proud of both faces all along the seam)
+    // and a smaller cube inside, its faces one and two cells in, which raised the larger one's top over all of its own
+    let smaller = Spec { points: vec![DVec3::new(0.0, 0.0, 7.5)], radius: 7.5, ..cube() };
+    for (what, other, along) in [("flush", cube(), 17.0), ("overlapping by 3", cube(), 14.0), ("one in the other", cube(), 0.0), ("a smaller one inside", smaller, 0.0)] {
+        let hard = Scene::new(&[(cube(), [0.0; 3]), (other.clone(), [along, 0.0, 0.0])], 0.0);
+        for blend in [2.0, 4.0, 6.0] {
+            let scene = Scene::new(&[(cube(), [0.0; 3]), (other.clone(), [along, 0.0, 0.0])], blend);
+            let pieces = scene.pieces();
+            assert!(shares_room(&scene, &pieces).is_none(), "{what}, blend {blend}: two bricks share room");
+            let boxes = boxes(&scene);
+            for (cell, ext, mask, _) in as_built(&scene, &pieces) {
+                for c in cells(&CellBrick { special: Special::NONE, mask, min: cell, ext }) {
+                    assert!(boxes.iter().any(|(lo, hi)| (0..3).all(|k| c[k] >= lo[k] && c[k] < hi[k])), "{what}, blend {blend}: a brick at {c:?}, outside both cubes");
+                }
+            }
+            assert!(as_built(&scene, &pieces) == as_built(&hard, &hard.pieces()), "{what}, blend {blend}: not the hard union brick for brick");
+        }
+    }
+}
+
+#[test]
+fn a_cube_taken_away_against_a_face_cuts_no_groove_in_it() {
+    // The mirror of the ridge: a cube taken away that stands on the cube's
+    // top, or beside it with their tops and fronts level, cut a groove a
+    // quarter of the blend deep all over the face they share. Its edges are
+    // still rounded, where the face the hole leaves meets the cube's sides
+    // square, so the face is looked at a blend clear of them.
+    for (what, at, axis, layer) in [("on top", [0.0, 0.0, 17.0], 2, 16), ("beside", [17.0, 0.0, 0.0], 0, 7)] {
+        for blend in [2.0, 4.0, 6.0] {
+            let scene = Scene::carved(&[(cube(), [0.0; 3]), (cube(), at)], blend);
+            let pieces = scene.pieces();
+            assert!(shares_room(&scene, &pieces).is_none());
+            let whole: HashSet<[i32; 3]> = as_built(&scene, &pieces).into_iter().filter(|e| e.2 == CUBE).flat_map(|(min, ext, mask, _)| cells(&CellBrick { special: Special::NONE, mask, min, ext }).collect::<Vec<_>>()).collect();
+            let (lo, hi) = boxes(&scene)[0];
+            let clear = blend.ceil() as i32 + 1;
+            let mut looked = 0;
+            for c in cells(&CellBrick { special: Special::NONE, mask: CUBE, min: lo, ext: [0, 1, 2].map(|k| hi[k] - lo[k]) }) {
+                if c[axis] == layer && (0..3).all(|k| k == axis || (c[k] >= lo[k] + clear && c[k] < hi[k] - clear)) {
+                    looked += 1;
+                    assert!(whole.contains(&c), "{what}, blend {blend}: the cell {c:?} under the face is cut");
+                }
+            }
+            assert!(looked >= 9, "{what}, blend {blend}: only {looked} cells looked at");
+        }
+    }
+}
+
+#[test]
+fn the_inside_corners_of_two_cubes_stepped_still_get_fillets() {
+    // The second cube beside the first and eleven cells lower: an L's inside
+    // corner above, where its top meets the first's side square, and another
+    // below, where the first's underside meets its side. Both run along y.
+    let scene = Scene::new(&[(cube(), [0.0; 3]), (cube(), [17.0, 0.0, -11.0])], 4.0);
+    let pieces = scene.pieces();
+    assert!(shares_room(&scene, &pieces).is_none());
+    let boxes = boxes(&scene);
+    let (side, top, under) = (boxes[0].1[0], boxes[1].1[2], boxes[0].0[2]);
+    let (mut above, mut below) = (0, 0);
+    for (cell, ext, mask, _) in as_built(&scene, &pieces) {
+        for c in cells(&CellBrick { special: Special::NONE, mask, min: cell, ext }) {
+            if !boxes.iter().any(|(lo, hi)| (0..3).all(|k| c[k] >= lo[k] && c[k] < hi[k])) {
+                // in one corner or the other, within the fillet's reach of both faces
+                let (up, down) = ((side..side + 4).contains(&c[0]) && (top..top + 4).contains(&c[2]), (side - 4..side).contains(&c[0]) && (under - 4..under).contains(&c[2]));
+                assert!(up || down, "a brick at {c:?}, in neither corner");
+                (above, below) = (above + up as usize, below + down as usize);
+            }
+        }
+    }
+    // a fillet the length of each corner, 17 cells, of a few cells' section
+    assert!(above >= 2 * 17 && below >= 2 * 17, "only {above} and {below} cells of fillet");
+    assert!(pieces.iter().any(|p| p.brick.mask != CUBE), "the fillets have no sloped brick");
+}
+
+#[test]
+fn a_sphere_on_a_cube_still_blends() {
+    // a sphere sunk four cells into the middle of the cube's top: their surfaces meet at 120 degrees all round
+    let forms = [(cube(), [0.0; 3]), (ball(8.0), [0.0, 0.0, 21.0])];
+    let (sharp, round) = (Scene::new(&forms, 0.0), Scene::new(&forms, 4.0));
+    let (before, after) = (sharp.pieces(), round.pieces());
+    let distances = sharp.distances();
+    // the whole fillet of the smooth minimum, at every place it fills
+    let outside = |p: &DVec3| distances(*p).iter().all(|d| *d > 0.5);
+    let full: Vec<DVec3> = sharp.samples().into_iter().filter(|p| outside(p) && smooth_min(distances(*p)[0], distances(*p)[1], 4.0) < 0.0).collect();
+    assert!(full.len() > 80 && full.iter().all(|p| round.solid(&distances, *p, 4.0) < 0.0), "the fillet is not whole");
+    // and the bricks follow it, as for any other join
+    let added = sharp.samples().into_iter().filter(|p| outside(p) && round.held(&after, *p) && !sharp.held(&before, *p)).count();
+    assert!(added > 50, "only {added} places filled by the fillet");
+    assert_eq!(holes_and_spikes(&round, &after, 4.0, 0.9), (0, 0));
 }
 
 #[test]
@@ -410,7 +526,8 @@ fn a_joined_form_half_a_cell_off_is_settled_onto_the_other_forms_cells_and_then_
 
 #[test]
 fn forms_built_at_one_brick_size_are_joined_at_that_size_and_at_single_cells_if_out_of_step() {
-    let coarse = |radius: f64| Spec { grain: 2, ..ball(radius) };
+    // (allowed too few cells for single microbricks and enough for bricks of 2, so built in those)
+    let coarse = |radius: f64| Spec { most_cells: 15_000, ..ball(radius) };
     // (the single cells left of cut blocks are joined into blocks by the caller: here as the caller does it)
     let whole_bricks = |pieces: &[Piece]| {
         let loose = crate::pattern::joined(pieces.iter().filter(|p| p.loose).map(|p| (p.brick, p.member as u8)).collect(), 80);
@@ -452,9 +569,12 @@ fn three_forms_joined_in_a_chain_are_one_build() {
     let distances = scene.distances();
     let (mut holes, mut spikes) = (0, 0);
     for p in scene.samples() {
-        let d = distances(p);
         // (the cube and the small sphere are both joined to the middle one, and nowhere near each other)
-        let solid = smooth_min(d[0], d[1], 3.0).min(smooth_min(d[1], d[2], 3.0));
+        let pair = |i: usize, j: usize| blended(|q| {
+            let d = distances(q);
+            (d[i], d[j])
+        }, p, 3.0);
+        let solid = pair(0, 1).min(pair(1, 2));
         if solid.abs() > 0.9 && solid < 4.0 && solid > -UNDER {
             holes += (solid < 0.0 && !scene.held(&pieces, p)) as usize;
             spikes += (solid > 0.0 && scene.held(&pieces, p)) as usize;
@@ -501,7 +621,8 @@ fn seam(scene: &Scene, pieces: &[Piece], blend: f64) -> Seam {
     let near = |p: DVec3| {
         let d = distances(p);
         let (a, b) = (d[0], if scene.specs[1].carve { -d[1] } else { d[1] });
-        ((a - b).abs() < blend + 2.0 && scene.solid(&d, blend).abs() < 2.0).then(|| scene.solid(&d, blend) < 0.0)
+        let solid = scene.solid(&distances, p, blend);
+        ((a - b).abs() < blend + 2.0 && solid.abs() < 2.0).then_some(solid < 0.0)
     };
     // the bricks in each cell of the world
     let mut within: HashMap<[i32; 3], Vec<usize>> = HashMap::new();
@@ -574,7 +695,17 @@ fn a_seam_is_no_rougher_than_it_was_measured_to_be() {
     //   evened out only       513.7  1876.1          1738                6
     //   stretched only        473.2  1968.8          1104               15
     //   both                  466.2  1818.3          1136                1
-    let all: Vec<Seam> = seams().iter().map(|(_, scene, blend)| seam(scene, &scene.pieces(), *blend)).collect();
+    //   fillet by the angle   455.8  1664.0          1152                1
+    //   (measured against the solid with its fillet shared out by the angle, see `crease`)
+    //
+    // Each join's figures are printed, to compare before and after a change
+    // to how a join is fitted (`-- --nocapture`).
+    println!("{:<24} {:>5} {:>7} {:>6} {:>6} {:>6} {:>8} {:>8}", "join", "blend", "bricks", "fresh", "unit", "alone", "wrong", "steps");
+    let all: Vec<Seam> = seams().iter().map(|(name, scene, blend)| {
+        let s = seam(scene, &scene.pieces(), *blend);
+        println!("{name:<24} {blend:>5} {:>7} {:>6} {:>6} {:>6} {:>8.1} {:>8.1}", s.bricks, s.fresh, s.unit_sloped, s.alone, s.wrong, s.steps);
+        s
+    }).collect();
     let (wrong, steps) = (all.iter().map(|s| s.wrong).sum::<f64>(), all.iter().map(|s| s.steps).sum::<f64>());
     let (unit, alone) = (all.iter().map(|s| s.unit_sloped).sum::<usize>(), all.iter().map(|s| s.alone).sum::<usize>());
     assert!(wrong < 485.0 && steps < 1900.0 && unit < 1300 && alone <= 3, "{wrong:.1} cells wrong, {steps:.1} faces of step, {unit} unit sloped bricks and {alone} of them standing alone");
@@ -584,15 +715,18 @@ fn a_seam_is_no_rougher_than_it_was_measured_to_be() {
 /// cell by cell: what a seam's figures are to be read against. (A sphere of
 /// radius 20 has 0.18 cells wrong and 0.08 faces of step for each cell of
 /// its surface from its own fitter, and 0.11 and 0.40 cell by cell: its own
-/// facets are smooth by being further from the sphere, not nearer.)
+/// facets are smooth by being further from the sphere, not nearer.) The
+/// figures are printed (`-- --nocapture`); what is held is that the
+/// sphere's own fitter leaves a fraction of the steps fitting it cell by
+/// cell does. Until 2026-11-21 this only printed, a test marked ignore.
 #[test]
-#[ignore = "prints figures to compare by eye, and asserts nothing"]
-fn how_rough_a_sphere_alone_is() {
+fn a_sphere_alone_has_few_steps_from_its_own_fitter_and_many_cell_by_cell() {
     for r in [12.0, 20.0] {
         let spec = ball(r);
         let built = build(&spec).unwrap();
         let probe = Probe::new(&spec, built.grain).unwrap();
         let fit = crate::fit_volume::fit_volume(&|p| probe.distance(p), [-24; 3], [24; 3], &crate::fit_volume::Opts::default());
+        let mut figures = Vec::new();
         for (name, bricks) in [("round", &built.bricks), ("volume", &fit.bricks)] {
             let mut within: HashMap<[i32; 3], Vec<usize>> = HashMap::new();
             for (n, b) in bricks.iter().enumerate() {
@@ -626,56 +760,69 @@ fn how_rough_a_sphere_alone_is() {
                 }
             }
             let area = 4.0 * std::f64::consts::PI * r * r;
-            println!("sphere {r} {name}: {} bricks, wrong {:.3} a cell of surface, steps {:.3} a cell of surface", bricks.len(), wrong as f64 / 64.0 / area, steps as f64 / 16.0 / area);
+            let (wrong, steps) = (wrong as f64 / 64.0 / area, steps as f64 / 16.0 / area);
+            println!("sphere {r} {name}: {} bricks, wrong {wrong:.3} a cell of surface, steps {steps:.3} a cell of surface", bricks.len());
+            figures.push((wrong, steps));
         }
-    }
-}
-
-/// Prints [`Seam`] for each of [`seams`]: run with `--ignored --nocapture`
-/// before and after a change to how a join is fitted.
-#[test]
-#[ignore = "prints figures to compare by eye, and asserts nothing"]
-fn how_rough_each_seam_is() {
-    println!("{:<24} {:>5} {:>7} {:>6} {:>6} {:>6} {:>8} {:>8}", "join", "blend", "bricks", "fresh", "unit", "alone", "wrong", "steps");
-    for (name, scene, blend) in seams() {
-        let s = seam(&scene, &scene.pieces(), blend);
-        println!("{name:<24} {blend:>5} {:>7} {:>6} {:>6} {:>6} {:>8.1} {:>8.1}", s.bricks, s.fresh, s.unit_sloped, s.alone, s.wrong, s.steps);
+        let [(round_wrong, round_steps), (_, volume_steps)] = figures[..] else { unreachable!() };
+        assert!(round_steps * 2.0 < volume_steps && round_steps < 0.3 && round_wrong < 0.25, "sphere {r}: its own fitter {round_wrong:.3} wrong and {round_steps:.3} steps a cell of surface, cell by cell {volume_steps:.3} steps");
     }
 }
 
 #[test]
 fn an_ordinary_join_is_put_together_in_a_few_milliseconds() {
-    // the least of several runs, since a test shares the machine with the others
+    // The processor time of every thread, which a machine busy with the
+    // other tests does not lengthen (see `par::meter`), of twenty joins,
+    // since it is counted in ticks of 15.6 ms on Windows; the least of two.
     let time = |forms: &[(Spec, [f64; 3])], blend: f64, threads: Threads| {
         let scene = Scene::new(forms, blend);
         let members = scene.members();
-        (0..7).map(|_| {
-            let start = std::time::Instant::now();
-            std::hint::black_box(union_with(&members, threads));
-            start.elapsed().as_secs_f64() * 1000.0
-        })
-        .fold(f64::INFINITY, f64::min)
+        crate::par::meter::least(2, || (0..20).for_each(|_| { std::hint::black_box(union_with(&members, threads)); })).as_secs_f64() * 1000.0 / 20.0
     };
     let pairs = [("a sphere of 20 in a cube of 17", vec![(cube(), [0.0; 3]), (ball(20.0), [24.0, 6.0, 14.0])]), ("two spheres of 20", vec![(ball(20.0), [0.0; 3]), (ball(20.0), [26.0, 8.0, 10.0])])];
     for (name, forms) in pairs {
         for blend in [0.0, 2.0, 6.0] {
             let (one, all) = (time(&forms, blend, Threads::ONE), time(&forms, blend, Threads::available()));
-            println!("{name}, blend {blend}: {one:.2} ms on one thread, {all:.2} ms on {}", Threads::available().count());
+            println!("{name}, blend {blend}: {one:.2} ms of processor time on one thread, {all:.2} ms on {}", Threads::available().count());
             // (an unoptimised build is many times slower, and is not what is being measured)
-            // (the better of the two: with every test running at once there may be no core free to share with)
-            // (80 ms, where alone it takes 6 to 22: at 30 it failed in a full run on a machine busy with other builds and passed by itself)
-            assert!(cfg!(debug_assertions) || one.min(all) < 80.0, "{name}, blend {blend}: {one:.1} ms on one thread, {all:.1} ms on all");
+            // (on one thread: shared out, the processor time is more, the work of starting threads and waiting on them added)
+            // (100 ms: the slowest measured 40 ms alone (2026-11-21), and two and a half times that; on the clock it had to be 80, where alone it took 6 to 22)
+            assert!(cfg!(debug_assertions) || one < 100.0, "{name}, blend {blend}: {one:.1} ms of processor time on one thread, {all:.1} ms on all");
         }
     }
 }
 
 
 
+/// The step 0 join (docs/performance.md, "Large forms, and the chunked
+/// volume"): a solid sphere of radius 150 in the crown of an oak three
+/// times its usual size, at the brick sizes the editor gives them, 3 and
+/// 2. A tree is joined by cutting alone, and each cell of the sphere's
+/// blocks was compared with every brick of the oak that reached the
+/// block: 2.9 to 3.8 s in the editor, and 12 to 15 s on a busy machine,
+/// where it is now 0.2 s. The faster of two, release only.
+#[test]
+#[cfg(not(debug_assertions))]
+fn a_large_sphere_in_a_large_tree_is_joined_quickly() {
+    let oak = Spec { form: crate::spec::Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: 186.0, rise: Some(330.0), tree: crate::tree::Tree { seed: 1, ..crate::tree::Tree::of(crate::tree::Kind::Oak) }, ..Spec::default() };
+    // (the oak is too large for single microbricks and is built in bricks of 2; the sphere is allowed the cells of bricks of 3)
+    let sphere = Spec { most_cells: 2_000_000, blend: Some(2.0), ..ball(150.0) };
+    assert_eq!((build(&oak).unwrap().grain, build(&sphere).unwrap().grain), (2, 3));
+    let (tree, round) = (build(&oak).unwrap(), build(&sphere).unwrap());
+    let (lo, hi) = crate::shapes::bounds(&tree.bricks).unwrap();
+    let crown = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + 3 * (hi[2] - lo[2]) / 4];
+    let members = [Member { spec: &oak, built: &tree, place: [0; 3], grid: 0 }, Member { spec: &sphere, built: &round, place: crown.map(|v| 2 * v), grid: 0 }];
+    // (the processor time of every thread, which a machine busy with the other tests does not lengthen: see `par::meter`; 0.28 s measured, 2026-11-21)
+    let took = crate::par::meter::least(2, || union_with(&members, Threads::available())).as_secs_f64();
+    println!("a sphere of 150 in an oak 3x: {took:.2} s of processor time");
+    assert!(took < 0.7, "the join took {took:.2} s of processor time");
+}
+
 #[test]
 fn a_plant_or_a_pattern_is_joined_by_cutting_alone() {
     // its bricks are leaves and stones, each with a colour of its own, and not the solid its distance describes
     let plant = Spec { form: Form::Tree, points: vec![DVec3::ZERO], radius: 16.0, rise: Some(40.0), ..Spec::default() };
-    let floor = Spec { form: Form::Cube, points: vec![DVec3::new(0.0, 0.0, 1.0)], radius: 16.0, stretch: DVec3::new(1.0, 1.0, 1.0 / 16.0), fill: true, mosaic: Some(crate::pattern::Mosaic { style: 3, size: 2, bevel: false, border: 0, seed: 1, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }), ..Spec::default() };
+    let floor = Spec { form: Form::Cube, points: vec![DVec3::new(0.0, 0.0, 1.0)], radius: 16.0, stretch: DVec3::new(1.0, 1.0, 1.0 / 16.0), fill: true, mosaic: Some(crate::pattern::Mosaic { style: 3, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] }), ..Spec::default() };
     for (name, form, place) in [("a plant", plant, [0.0, 0.0, 6.0]), ("a patterned floor", floor, [4.0, 0.0, 16.0])] {
         let scene = Scene::new(&[(cube(), [0.0; 3]), (form, place)], 3.0);
         assert!(!scene.built[1].shades.is_empty(), "{name} has no colours of its own any more: it could be blended");
@@ -690,7 +837,8 @@ fn a_plant_or_a_pattern_is_joined_by_cutting_alone() {
 #[test]
 fn a_tree_stood_in_grass_is_whole_and_the_grass_gives_way_to_it() {
     use crate::tree::{Kind, Tree};
-    let grass = Spec { form: Form::Tree, tree: Tree::of(Kind::Grass), points: vec![DVec3::new(-20.0, 0.0, 0.0), DVec3::ZERO, DVec3::new(20.0, 0.0, 0.0)], radius: 20.0, rise: Some(5.0), ..Spec::default() };
+    let grass = Spec { form: Form::Landscape, points: vec![DVec3::new(-20.0, 0.0, 0.0), DVec3::ZERO, DVec3::new(20.0, 0.0, 0.0)], radius: 20.0, rise: Some(5.0), grass: crate::grass::Grass { coverage: 100, ..Default::default() }, ..Spec::default() };
+    // (grass at every place, so that there are blades where the trunk stands to give way: at the usual coverage a third of the ground has them)
     let oak = Spec { form: Form::Tree, tree: Tree::of(Kind::Oak), points: vec![DVec3::ZERO], radius: 30.0, rise: Some(60.0), ..Spec::default() };
     // the oak moved into the lawn, its foot a little way into the soil; and the same with the lawn the one moved
     for (name, forms) in [("the oak joined", vec![(grass.clone(), [0.0; 3]), (oak.clone(), [0.0, 0.0, 1.0])]), ("the grass joined", vec![(oak.clone(), [0.0, 0.0, 1.0]), (grass.clone(), [0.0; 3])])] {
@@ -708,3 +856,4 @@ fn a_tree_stood_in_grass_is_whole_and_the_grass_gives_way_to_it() {
         assert!(lawn > 100 && pieces.iter().filter(|p| p.member != tree && p.from.is_some()).count() < scene.built[1 - tree].bricks.len(), "{name}: the grass gave up nothing");
     }
 }
+

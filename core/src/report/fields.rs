@@ -1,0 +1,539 @@
+//! The comma settings of a save (`tree`, `bloom`, `pot`, `grass`, `furniture`, `maze`,
+//! `mosaic`, `stones`, `glass`, `import`, `pillar`, `legs`, `rotunda`), each listed once.
+//!
+//! A comma setting is a list of values by place: `tree = oak,7,80` is an
+//! oak, the seventh of them, 80% full. Its writer and its reader were
+//! written apart, one `format!` and a ladder of `parts.get(n)`, and nothing
+//! tied place 9 of the one to place 9 of the other but a round trip, which
+//! cannot see two values swapped in both; the field names were typed a
+//! third time into the error message. Here each setting has one function,
+//! [`Setting::values`], that visits its values in order, and it is run
+//! three ways: by [`Write`] to write them, by [`Read`] to read them, and by
+//! [`Names`] to name them in an error. A value is in one place, so the
+//! three cannot disagree. (The test
+//! `every_setting_is_read_from_its_place_in_a_version_3_line` pins each
+//! place to what a version-3 save holds there.)
+//!
+//! A visitor is a trait with three plain structs and no trait objects: a
+//! setting is read once a line, and generic calls cost nothing at that rate.
+//!
+//! Reading: the first value (a kind, a flower, a style, a mesh's name)
+//! chooses what the rest start as ([`Setting::start`]); the values given
+//! then replace those in order, and any left out keep what they started
+//! as, which is what lets MCP send `oak` alone. Each number is held to
+//! `i32` as it is read and then to its own range by [`Setting::finish`],
+//! which for most is the setting's own `clamped`: one place for each
+//! range, where the reader once clamped some values itself and then
+//! `clamped` did it again.
+
+use super::error::{ReadError, Value};
+use super::text::{number, parse_number};
+use crate::furniture::Furniture;
+use crate::glass::Glass;
+use crate::grass::Grass;
+use crate::maze::Maze;
+use crate::mesh::form::{FITTERS, UPS};
+use crate::mesh::{Import, Up};
+use crate::pattern::{Mosaic, Stones};
+use crate::pillar::{Pillar, ORDERS};
+use crate::rotunda::Rotunda;
+use crate::spec::Legs;
+use crate::tree::{Bloom, Pot, Tree, FLOWERS};
+
+/// What a comma setting's values are done with, one at a time, in order.
+pub(crate) trait Values {
+    /// One of a list of words: a kind, a flower, a way up.
+    fn word<T: Copy + PartialEq>(&mut self, field: &'static str, value: &mut T, words: &[(T, &'static str)]) -> Result<(), ReadError>;
+    /// Which one of many: any whole number from 0 up.
+    fn seed(&mut self, field: &'static str, value: &mut u64) -> Result<(), ReadError>;
+    fn whole(&mut self, field: &'static str, value: &mut i32) -> Result<(), ReadError>;
+    /// Yes or no, written 1 or 0, and read as anything but 0 for yes.
+    fn flag(&mut self, field: &'static str, value: &mut bool) -> Result<(), ReadError>;
+    /// A length or a share: a number, `inf` or `-inf`.
+    fn number(&mut self, field: &'static str, value: &mut f64) -> Result<(), ReadError>;
+    /// Text as it stands: a mesh's name. What it may be is the setting's to check.
+    fn text(&mut self, field: &'static str, value: &mut String) -> Result<(), ReadError>;
+}
+
+/// A comma setting of a save.
+pub(crate) trait Setting: Clone {
+    /// Its key.
+    const KEY: &'static str;
+    /// How many of its values must be given; the rest may be left out.
+    const LEAST: usize;
+    /// What it is before its values are read, chosen by the first of them.
+    fn start(first: &str, line: usize) -> Result<Self, ReadError>;
+    /// Its values, in the order a save writes them.
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError>;
+    /// Once read: each value brought within what it may be, or refused.
+    fn finish(self, line: usize) -> Result<Self, ReadError>;
+}
+
+/// The setting as a save writes it: its values with commas between.
+pub(crate) fn write<S: Setting>(setting: &S) -> String {
+    let mut out = Write(Vec::new());
+    // (writing takes each value as it is, and cannot fail)
+    let Ok(()) = setting.clone().values(&mut out) else { unreachable!() };
+    out.0.join(",")
+}
+
+/// The setting's values by name, in the order a save writes them, for a
+/// report of settings: `("kind", "theta")`. Named and written by the one
+/// [`Setting::values`], so a name is always its value's.
+pub(crate) fn named<S: Setting>(setting: &S) -> Vec<(&'static str, String)> {
+    let (mut names, mut out) = (Names(Vec::new()), Write(Vec::new()));
+    // (naming and writing take each value as it is, and cannot fail)
+    let (Ok(()), Ok(())) = (setting.clone().values(&mut names), setting.clone().values(&mut out)) else { unreachable!() };
+    names.0.into_iter().zip(out.0).collect()
+}
+
+/// The setting from the values of a line, split at the commas.
+pub(super) fn read<S: Setting>(value: &str, line: usize) -> Result<S, ReadError> {
+    let parts: Vec<&str> = value.split(',').map(str::trim).collect();
+    let mut start = S::start(parts[0], line)?;
+    let mut names = Names(Vec::new());
+    let Ok(()) = start.clone().values(&mut names) else { unreachable!() };
+    if parts.len() < S::LEAST || parts.len() > names.0.len() {
+        return Err(ReadError::WrongCount { line, setting: S::KEY, fields: names.0, least: S::LEAST, none: matches!(S::KEY, "mosaic" | "stones" | "glass") });
+    }
+    start.values(&mut Read { parts: &parts, at: 0, line, setting: S::KEY })?;
+    start.finish(line)
+}
+
+/// Finds a word in a setting's list of them.
+fn word_of<T: Copy>(words: &[(T, &'static str)], word: &str, line: usize, setting: &'static str, field: &'static str) -> Result<T, ReadError> {
+    words.iter().find(|w| w.1 == word).map(|w| w.0).ok_or_else(|| ReadError::UnknownWord { line, setting, field, word: word.to_string(), words: words.iter().map(|w| w.1).collect() })
+}
+
+struct Write(Vec<String>);
+
+impl Values for Write {
+    fn word<T: Copy + PartialEq>(&mut self, _: &'static str, value: &mut T, words: &[(T, &'static str)]) -> Result<(), ReadError> {
+        self.0.push(words.iter().find(|w| w.0 == *value).map_or("", |w| w.1).to_string());
+        Ok(())
+    }
+    fn seed(&mut self, _: &'static str, value: &mut u64) -> Result<(), ReadError> {
+        self.0.push(value.to_string());
+        Ok(())
+    }
+    fn whole(&mut self, _: &'static str, value: &mut i32) -> Result<(), ReadError> {
+        self.0.push(value.to_string());
+        Ok(())
+    }
+    fn flag(&mut self, _: &'static str, value: &mut bool) -> Result<(), ReadError> {
+        self.0.push((*value as u8).to_string());
+        Ok(())
+    }
+    fn number(&mut self, _: &'static str, value: &mut f64) -> Result<(), ReadError> {
+        self.0.push(number(*value));
+        Ok(())
+    }
+    fn text(&mut self, _: &'static str, value: &mut String) -> Result<(), ReadError> {
+        self.0.push(value.clone());
+        Ok(())
+    }
+}
+
+struct Read<'a> {
+    parts: &'a [&'a str],
+    at: usize,
+    line: usize,
+    setting: &'static str,
+}
+
+impl<'a> Read<'a> {
+    /// The next value's text, if it was given, and the place moved on past it.
+    fn next(&mut self) -> Option<&'a str> {
+        self.at += 1;
+        self.parts.get(self.at - 1).copied()
+    }
+
+    fn not_a(&self, field: &'static str, what: Value, text: &str) -> ReadError {
+        ReadError::NotA { line: self.line, setting: self.setting, field, what, text: text.to_string() }
+    }
+}
+
+impl Values for Read<'_> {
+    fn word<T: Copy + PartialEq>(&mut self, field: &'static str, value: &mut T, words: &[(T, &'static str)]) -> Result<(), ReadError> {
+        if let Some(text) = self.next() {
+            *value = word_of(words, text, self.line, self.setting, field)?;
+        }
+        Ok(())
+    }
+    fn seed(&mut self, field: &'static str, value: &mut u64) -> Result<(), ReadError> {
+        if let Some(text) = self.next() {
+            *value = text.parse().map_err(|_| self.not_a(field, Value::Seed, text))?;
+        }
+        Ok(())
+    }
+    fn whole(&mut self, field: &'static str, value: &mut i32) -> Result<(), ReadError> {
+        if let Some(text) = self.next() {
+            // (held to what an i32 holds, and to the value's own range by `finish`)
+            *value = text.parse::<i64>().map_err(|_| self.not_a(field, Value::Whole, text))?.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+        }
+        Ok(())
+    }
+    fn flag(&mut self, field: &'static str, value: &mut bool) -> Result<(), ReadError> {
+        if let Some(text) = self.next() {
+            *value = text.parse::<i64>().map_err(|_| self.not_a(field, Value::Whole, text))? != 0;
+        }
+        Ok(())
+    }
+    fn number(&mut self, field: &'static str, value: &mut f64) -> Result<(), ReadError> {
+        if let Some(text) = self.next() {
+            *value = parse_number(text).ok_or_else(|| self.not_a(field, Value::Number, text))?;
+        }
+        Ok(())
+    }
+    fn text(&mut self, _: &'static str, value: &mut String) -> Result<(), ReadError> {
+        if let Some(text) = self.next() {
+            *value = text.to_string();
+        }
+        Ok(())
+    }
+}
+
+/// Collects the names of a setting's values, for [`ReadError::WrongCount`].
+struct Names(Vec<&'static str>);
+
+impl Values for Names {
+    fn word<T: Copy + PartialEq>(&mut self, field: &'static str, _: &mut T, _: &[(T, &'static str)]) -> Result<(), ReadError> {
+        self.0.push(field);
+        Ok(())
+    }
+    fn seed(&mut self, field: &'static str, _: &mut u64) -> Result<(), ReadError> {
+        self.0.push(field);
+        Ok(())
+    }
+    fn whole(&mut self, field: &'static str, _: &mut i32) -> Result<(), ReadError> {
+        self.0.push(field);
+        Ok(())
+    }
+    fn flag(&mut self, field: &'static str, _: &mut bool) -> Result<(), ReadError> {
+        self.0.push(field);
+        Ok(())
+    }
+    fn number(&mut self, field: &'static str, _: &mut f64) -> Result<(), ReadError> {
+        self.0.push(field);
+        Ok(())
+    }
+    fn text(&mut self, field: &'static str, _: &mut String) -> Result<(), ReadError> {
+        self.0.push(field);
+        Ok(())
+    }
+}
+
+/// A tree: its values are its table's, in the table's order (see
+/// `crate::tree::settings`), and a value not given is the kind's start.
+impl Setting for Tree {
+    const KEY: &'static str = "tree";
+    const LEAST: usize = 1;
+    fn start(first: &str, line: usize) -> Result<Tree, ReadError> {
+        Ok(Tree::of(word_of(&crate::tree::KINDS, first, line, Self::KEY, "kind")?))
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        self.visit(v)
+    }
+    fn finish(self, _: usize) -> Result<Tree, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// A plant in a pot (see [`Pot`]): the pot's shape, the plant in it (-1
+/// for none), the pot's height in tenths, and a trellis's lattice,
+/// microbricks between slats, climber and how much the climber covers.
+impl Setting for Pot {
+    const KEY: &'static str = "pot";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Pot, ReadError> {
+        Ok(Pot::default())
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        v.whole("shape", &mut self.shape)?;
+        v.whole("plant", &mut self.plant)?;
+        v.whole("height", &mut self.height)?;
+        v.whole("lattice", &mut self.lattice)?;
+        v.whole("slats", &mut self.slats)?;
+        v.whole("climber", &mut self.climber)?;
+        v.whole("cover", &mut self.cover)
+    }
+    fn finish(self, _: usize) -> Result<Pot, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// A lawn (the Landscape form): its values are its table's, in the table's
+/// order (see `crate::grass::settings`). A value left out, as MCP may leave
+/// the later ones out, is the table's default for it.
+impl Setting for Grass {
+    const KEY: &'static str = "grass";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Grass, ReadError> {
+        Ok(Grass::default())
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        self.visit(v)
+    }
+    fn finish(self, _: usize) -> Result<Grass, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// A single flower head: which flower, how far it is tipped over and which
+/// way round (degrees), and whether it has a stem and fallen petals. A line
+/// of its own and not more values on the tree's, where it would stand after
+/// six of a pine's decorations: a rose tipped over is then `rose,30` and
+/// not a count to twelve.
+impl Setting for Bloom {
+    const KEY: &'static str = "bloom";
+    const LEAST: usize = 1;
+    fn start(first: &str, line: usize) -> Result<Bloom, ReadError> {
+        Ok(Bloom { flower: word_of(&FLOWERS, first, line, Self::KEY, "flower")?, ..Bloom::default() })
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        v.word("flower", &mut self.flower, &FLOWERS)?;
+        v.whole("tilt", &mut self.tilt)?;
+        v.whole("turn", &mut self.turn)?;
+        v.flag("stem", &mut self.stem)?;
+        v.flag("fallen", &mut self.fallen)
+    }
+    fn finish(self, _: usize) -> Result<Bloom, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// Furniture: its values are its table's, in the table's order (see
+/// `crate::furniture::settings`), and a value not given is the kind's start.
+impl Setting for Furniture {
+    const KEY: &'static str = "furniture";
+    const LEAST: usize = 1;
+    fn start(first: &str, line: usize) -> Result<Furniture, ReadError> {
+        Ok(Furniture::of(word_of(&crate::furniture::KINDS, first, line, Self::KEY, "kind")?))
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        self.visit(v)
+    }
+    fn finish(self, _: usize) -> Result<Furniture, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// A maze: its values are its table's, in the table's order (see
+/// `crate::maze::settings`).
+impl Setting for Maze {
+    const KEY: &'static str = "maze";
+    const LEAST: usize = 1;
+    fn start(first: &str, line: usize) -> Result<Maze, ReadError> {
+        Ok(Maze { kind: word_of(&crate::maze::KINDS, first, line, Self::KEY, "kind")?, ..Maze::default() })
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        // (each value in its place, from the table: see `crate::maze::settings`)
+        self.visit(v)
+    }
+    fn finish(self, _: usize) -> Result<Maze, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// A pillar: its values are its table's, in the table's order (see
+/// `crate::pillar::settings`).
+impl Setting for Pillar {
+    const KEY: &'static str = "pillar";
+    const LEAST: usize = 1;
+    fn start(first: &str, line: usize) -> Result<Pillar, ReadError> {
+        Ok(Pillar { order: word_of(&ORDERS, first, line, Self::KEY, "order")?, ..Pillar::default() })
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        self.visit(v)
+    }
+    fn finish(self, _: usize) -> Result<Pillar, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// How a sphere is drawn out and a round greenhouse's roof: its values are
+/// its table's, in the table's order (see `crate::rotunda::settings`).
+/// Each a word, so the first chooses nothing: `rotunda = vault` is a
+/// vaulted sphere and the usual roof.
+impl Setting for Rotunda {
+    const KEY: &'static str = "rotunda";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Rotunda, ReadError> {
+        Ok(Rotunda::default())
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        self.visit(v)
+    }
+    fn finish(self, _: usize) -> Result<Rotunda, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// An arch's legs: the height of the ground they stand on, whether each
+/// has an impost (1 or 0), how tall its plinth is (0 for none), and its
+/// column's order, or `none` for a plain pier. Numbers first, so the first
+/// chooses nothing: `legs = 0` is plain piers down to 0.
+impl Setting for Legs {
+    const KEY: &'static str = "legs";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Legs, ReadError> {
+        Ok(Legs::default())
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        v.number("ground", &mut self.ground)?;
+        v.flag("impost", &mut self.impost)?;
+        v.whole("plinth", &mut self.plinth)?;
+        v.word("column", &mut self.column, &COLUMNS)
+    }
+    fn finish(self, _: usize) -> Result<Legs, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// A leg's column, as a save words it: `none`, or an order's word.
+const COLUMNS: [(Option<crate::pillar::Order>, &str); 8] = [
+    (None, "none"),
+    (Some(crate::pillar::Order::Pier), "pier"),
+    (Some(crate::pillar::Order::Tuscan), "tuscan"),
+    (Some(crate::pillar::Order::Doric), "doric"),
+    (Some(crate::pillar::Order::Ionic), "ionic"),
+    (Some(crate::pillar::Order::Corinthian), "corinthian"),
+    (Some(crate::pillar::Order::Clustered), "clustered"),
+    (Some(crate::pillar::Order::Cushion), "cushion"),
+];
+
+/// A mesh from a file: its name in the imports folder (or `none`), which
+/// way is up in the file, the fitter, the size under which loose pieces are
+/// dropped (0 keeps all), how many colours its own are reduced to (0 for
+/// none), and how many times over its surface is smoothed before it is
+/// fitted. The mesh itself is found by whoever holds the files, by this
+/// name (see [`Import`]).
+impl Setting for Import {
+    const KEY: &'static str = "import";
+    const LEAST: usize = 1;
+    fn start(first: &str, line: usize) -> Result<Import, ReadError> {
+        let import = Import { colours: crate::mesh::form::USUAL_COLOURS, ..Import::default() };
+        if first == "none" {
+            return Ok(import);
+        }
+        // (a name of anything but the imports folder's own shape is refused here, a path most of all)
+        Import::named(first).map_err(|error| ReadError::Mesh { line, error })?;
+        // (which way up is what it is opened with in the editor, where nothing else is said)
+        Ok(Import { up: Up::usual_for(first), ..import })
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        let mut name = if self.name.is_empty() { "none".to_string() } else { self.name.clone() };
+        v.text("name", &mut name)?;
+        self.name = if name == "none" { String::new() } else { name };
+        v.word("up", &mut self.up, &UPS)?;
+        v.word("fitter", &mut self.fitter, &FITTERS)?;
+        v.whole("loose", &mut self.loose)?;
+        v.whole("colours", &mut self.colours)?;
+        v.whole("smooth", &mut self.smooth)
+    }
+    fn finish(self, _: usize) -> Result<Import, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// A mosaic: which style, the size of its boards or bricks, whether bricks
+/// are bevelled or planks grooved, the border's width, which filling,
+/// whether there is mortar, the stagger, whether the courses are upright,
+/// how uneven they are along and across, and whether the mortar of bricks
+/// or cobblestone is sunk: its table's, in the table's order (see
+/// `crate::pattern::settings`). (Until 2026-11-20 a spare 0 stood before the
+/// last, and planks' grooves were the last value and bricks' bevel the
+/// third: what a version-2 save held. Version 3 was never released, so
+/// its line was made plain: docs/plan/extending.md, rule 15.)
+impl Setting for Mosaic {
+    const KEY: &'static str = "mosaic";
+    const LEAST: usize = 5;
+    fn start(_: &str, _: usize) -> Result<Mosaic, ReadError> {
+        // (the first five are always given; left out, the rest are as MCP documents them, the table's defaults)
+        Ok(Mosaic::default())
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        // (each value in its place, from the table: see `crate::pattern::settings`)
+        self.visit(v)
+    }
+    fn finish(self, _: usize) -> Result<Mosaic, ReadError> {
+        // (only bricks are bevelled and planks grooved, and only cobblestone and bricks given sunk mortar, whatever a save says, by the table's clamp hooks; sizes kept to what the sliders allow)
+        Ok(self.clamped())
+    }
+}
+
+/// Stepping stones: how far apart, the gap, how uneven, and which scattering.
+impl Setting for Stones {
+    const KEY: &'static str = "stones";
+    const LEAST: usize = 4;
+    fn start(_: &str, _: usize) -> Result<Stones, ReadError> {
+        Ok(Stones { size: 0.0, gap: 0.0, uneven: 0.0, seed: 0 })
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        v.number("size", &mut self.size)?;
+        v.number("gap", &mut self.gap)?;
+        v.number("uneven", &mut self.uneven)?;
+        v.seed("seed", &mut self.seed)
+    }
+    fn finish(self, line: usize) -> Result<Stones, ReadError> {
+        // (sizes from a save, which may be anyone's: a size no stone can be is refused, and the rest kept to what a stone can be)
+        let span = crate::spec::MAX_SPAN;
+        for (field, value, high) in [("size", self.size, span), ("gap", self.gap, span), ("uneven", self.uneven, 1.0)] {
+            if !value.is_finite() || value > span {
+                return Err(ReadError::OutOfRange { line, setting: Self::KEY, field, text: number(value), low: 0.0, high });
+            }
+        }
+        Ok(Stones { size: self.size.max(crate::pattern::LEAST_STONE), gap: self.gap.max(crate::pattern::LEAST_GAP), uneven: self.uneven.clamp(0.0, 1.0), ..self })
+    }
+}
+
+/// A Canvas: its Detail and its Transparency, its table's, in the table's
+/// order (see `crate::canvas::settings`); what is left out is as a Canvas
+/// starts. The picture is lines of its own (`prompt`, `made`, `picture`).
+impl Setting for crate::canvas::Canvas {
+    const KEY: &'static str = "canvas";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<crate::canvas::Canvas, ReadError> {
+        Ok(crate::canvas::Canvas::DEFAULT)
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        self.visit(v)
+    }
+    fn finish(self, _: usize) -> Result<crate::canvas::Canvas, ReadError> {
+        // (from a save, which may be anyone's: kept to what the sliders allow)
+        Ok(self.clamped())
+    }
+}
+
+/// Glass: how wide and how tall its panes are, how wide its posts and its
+/// rails, how many corners a dome's panes have at most, how its frame is
+/// built (`blocks` or `poles`), and whether a glass box has a solid floor
+/// (1 or 0); then the stained kind's: the kind (`plain` or `stained`),
+/// the subject, the piece size, the lead's width, how many colours, the
+/// border's width, the seed, the pattern (`random` or `striped`) and the
+/// stripes' direction (`along`, `across` or `diagonal`). How see-through
+/// the panes are is the alpha of their colour, kept with the colours (the
+/// user, 2026-11-18). Numbers only, so the first chooses nothing: what is left out
+/// is as glass starts out ([`Glass::DEFAULT`]), and `glass = 24` is panes 24
+/// wide and as tall as usual, in the usual frame. Corners of 4 or 7, which
+/// the slider once offered, are refused (see [`crate::glass::CORNERS`]);
+/// any other value out of range is held to it, as every setting's is.
+impl Setting for Glass {
+    const KEY: &'static str = "glass";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Glass, ReadError> {
+        Ok(Glass::DEFAULT)
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        // (each value in its place, from the table: see `crate::glass::settings`)
+        self.visit(v)
+    }
+    fn finish(self, line: usize) -> Result<Glass, ReadError> {
+        let offered = crate::glass::CORNERS;
+        if (offered[0]..=offered[offered.len() - 1]).contains(&self.corners) && !offered.contains(&self.corners) {
+            return Err(ReadError::NotOneOf { line, setting: Self::KEY, field: "corners", text: self.corners.to_string(), values: &crate::glass::CORNERS });
+        }
+        // (from a save, which may be anyone's: kept to what the sliders allow)
+        Ok(self.clamped())
+    }
+}

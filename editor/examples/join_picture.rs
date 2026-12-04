@@ -42,7 +42,8 @@ fn main() {
         let overrides: Vec<String> = parts.map(|a| a.replacen('=', " = ", 1)).collect();
         let text = std::fs::read_to_string(from).unwrap_or_else(|e| panic!("could not read {from}: {e}"));
         let spec = parse_spec(&format!("{text}\n[spec]\n{}\n", overrides.join("\n"))).unwrap_or_else(|e| panic!("{from}: {e}"));
-        let paint = Paint { colours: vec![COLOURS[n % COLOURS.len()]], ..Paint::default() };
+        // (a glazed form in glass's own colours, frame and pane, so that its frame shows; see `glass` below)
+        let paint = if brickloft_core::glass::glazed(&spec) { Paint { mode: brickloft_editor::paint::Mode::Pattern, colours: brickloft_editor::paint::palette("glass"), ..Paint::default() } } else { Paint { colours: vec![brickloft_editor::paint::opaque(COLOURS[n % COLOURS.len()])], ..Paint::default() } };
         forms.push((spec, paint, [0, 1, 2].map(|k| (at[k] * 2.0).round() as i32)));
     }
     assert!(!forms.is_empty(), "no forms to draw");
@@ -59,14 +60,21 @@ fn main() {
     let (middle, zoom) = if zoom > 0.0 { (DVec3::new(numbers[3], numbers[4], numbers[5]), zoom) } else { ((lo + hi) / 2.0, 1.0) };
     let mut canvas = Canvas::new(SIZE, 2, middle, zoom * SIZE as f64 / (hi - lo).length() / 1.02, towards);
     let show_zone = args.iter().any(|a| a == "zone");
-    let own: Vec<&[brickloft_core::shapes::CellBrick]> = std::iter::once(&state.built).chain(state.others.iter().map(|o| &o.built)).map(|b| b.bricks.as_slice()).collect();
+    let own: Vec<&[brickloft_core::shapes::CellBrick]> = std::iter::once(&*state.built).chain(state.others.iter().map(|o| &*o.built)).map(|b| b.bricks.as_slice()).collect();
     let mut changed = 0;
-    for brick in &all {
-        let colour = brick.1.unwrap_or(COLOURS[0]).map(f64::from);
+    // A pane of a glazed form, drawn last and seen through as the editor
+    // draws it: by its colour's alpha (see `state::seen_through`).
+    let waters = state.waters();
+    let seen = |b: &brickloft_editor::state::Painted| brickloft_editor::state::seen_through(&waters, b.1, b.2);
+    let pane = |b: &&brickloft_editor::state::Painted| seen(b).is_some();
+    for brick in all.iter().filter(|b| !pane(b)).chain(all.iter().filter(pane)) {
+        canvas.solid = seen(brick).map_or(1.0, |c| c[3] as f64 / 255.0);
+        let [r, g, b, _] = brick.1.unwrap_or(brickloft_editor::paint::opaque(COLOURS[0]));
+        let colour = [r, g, b].map(f64::from);
         let fresh = !own[brick.2].contains(&brick.0);
         changed += fresh as usize;
         canvas.brick = if show_zone && fresh { colour.map(|c| c * 0.72) } else { colour };
-        canvas.shape(brick.0.mask, at(brick, false), DVec3::from_array(brick.0.ext.map(|v| v as f64)));
+        canvas.shape(brickloft_core::special::look(&brick.0), at(brick, false), DVec3::from_array(brick.0.ext.map(|v| v as f64)));
     }
     let file = std::io::BufWriter::new(std::fs::File::create(to).unwrap_or_else(|e| panic!("could not make {to}: {e}")));
     let mut encoder = png::Encoder::new(file, SIZE as u32, SIZE as u32);

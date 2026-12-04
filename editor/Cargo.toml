@@ -32,11 +32,25 @@ three-d = { version = "0.19", default-features = false, features = ["window", "e
 # string escapes again.
 # https://docs.rs/serde_json
 serde_json = "1"
+# Paints the egui panel under OpenGL (see `render::gl`), as three-d's own
+# GUI does: the panel is laid out apart from its painting so that the Vulkan
+# renderer can paint it too (`render::panel`). The version three-d builds
+# already, so it adds nothing to compile.
+# https://docs.rs/egui_glow
+egui_glow = "0.34"
 
 # Only to give the desktop window an icon (see `open_window`). It is the
 # version three-d already builds, so it adds nothing to compile.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 winit = "0.28"
+# Vulkan, for the renderer that draws through it where the card offers it
+# (see docs/plan/rendering.md, branch B). A thin binding of the C API, and
+# not wgpu, which is large to compile and limits a renderer to what every
+# platform shares. `loaded` finds the Vulkan loader at run time, so a
+# computer without Vulkan still starts, and falls back to OpenGL. 18 s to
+# compile once (measured alone); it brings libloading 0.8, built already.
+# https://docs.rs/ash
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
 # Shows a folder in the system's file manager, for the Go to folder button
 # (see `store::show_folder`). Each system has its own way to ask for that
 # (ShellExecute on Windows, `open` on macOS, `xdg-open` on Linux), and this
@@ -50,13 +64,25 @@ open = "5"
 # compile. Writing PNG by hand would mean writing its compression too.
 # https://docs.rs/png
 png = "0.17"
-# Writes Brickadia's own .brz file, for the Copy button (see src/brz.rs). Only
-# its .brz half: the other half is the SQLite world format, which would build
-# all of SQLite to be left unused. The format is a compressed archive of
-# schema-described tables; writing it by hand would mean re-deriving those
-# schemas from the game, with no way here to check the result against it.
+# Reads JPG files, for stained glass drawn from a picture (see
+# src/image_file.rs): the player's picture may be a photograph, which is
+# nearly always a JPG. Pure Rust with no dependencies once its threads are
+# switched off (`default-features = false` drops rayon); about two seconds
+# to compile. Writing a JPG decoder by hand would mean the Huffman tables
+# and the inverse DCT again.
+# https://docs.rs/jpeg-decoder
+jpeg-decoder = { version = "0.3", default-features = false }
+# Writes Brickadia's own files: the .brz prefab, for the Copy button (see
+# src/brz.rs), and the .brdb world, for Save as World (see src/world.rs).
+# The format is a compressed archive of schema-described tables; writing it
+# by hand would mean re-deriving those schemas from the game, with no way
+# here to check the result against it. A world is an SQLite database, so
+# the `brdb` feature builds SQLite itself (rusqlite's `bundled`, compiled
+# from C once and cached: see docs/development.md, Dependencies, for what
+# it costs). Only here, in the desktop program's dependencies: the browser
+# page has no brdb at all, and so no SQLite.
 # https://docs.rs/brdb
-brdb = { version = "1.0.5", default-features = false, features = ["brz"] }
+brdb = { version = "1.0.5", default-features = false, features = ["brz", "brdb"] }
 
 # Puts a file on the Windows clipboard, as Explorer's Copy does. The standard
 # library has no clipboard, and the alternative is the raw Win32 calls this
@@ -72,3 +98,8 @@ clipboard-win = "5"
 wasm-bindgen = "=0.2.129"
 web-sys = { version = "0.3", features = ["Window", "Navigator", "Clipboard", "Storage"] }
 js-sys = "0.3"
+
+# The timing tests hold processor time to their bounds, as core's do
+# (`brickloft_core::par::meter`): load does not lengthen it.
+[dev-dependencies]
+brickloft-core = { path = "../core", features = ["meter"] }

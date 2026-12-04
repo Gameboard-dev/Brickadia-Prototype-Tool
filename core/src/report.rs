@@ -8,482 +8,25 @@
 //!
 //! Plain text rather than JSON: it is read by eye as often as by code, the
 //! maps are pictures, and it needs no parser beyond `split`.
+//!
+//! The spec's part of it is the save format, which has files of its own:
+//! [`text`] writes and reads it, `fields` lists each comma setting once,
+//! and [`error`] is what reading it can fail with.
 
-use crate::curves::{ArchType, ARCH_TYPES};
+pub mod error;
+pub(crate) mod fields;
+pub mod text;
+pub use error::ReadError;
+pub use text::{parse_spec, spec_text};
+
 use crate::fit_volume::{patterns, K};
 use crate::par::Threads;
 use crate::shapes::{inside_sampled, shape_info, CellBrick, Kind, CUBE};
-use crate::spec::{build, plane_axes, Built, Form, Probe, Spec};
+use crate::spec::{build, plane_axes, Built, Probe, Spec};
 use glam::DVec3;
 use std::fmt::Write;
 
 const SAMPLES: u32 = (K * K * K) as u32;
-
-fn form_name(form: Form) -> String {
-    match form {
-        Form::Arc => "arc".into(),
-        Form::Circle => "circle".into(),
-        Form::Arch(kind) => format!("arch {}", format!("{kind:?}").to_lowercase()),
-        Form::Spline => "spline".into(),
-        Form::Bezier => "bezier".into(),
-        Form::Sphere => "sphere".into(),
-        Form::Torus => "torus".into(),
-        Form::Revolve => "revolve".into(),
-        Form::Pyramid => "pyramid".into(),
-        Form::Cube => "cube".into(),
-        Form::Tree => "tree".into(),
-        Form::Furniture => "furniture".into(),
-        Form::Maze => "maze".into(),
-        Form::Imported => "imported".into(),
-        Form::Program => "program".into(),
-    }
-}
-
-fn number(v: f64) -> String {
-    if v == f64::INFINITY {
-        "inf".into()
-    } else if v == f64::NEG_INFINITY {
-        "-inf".into()
-    } else {
-        format!("{v}")
-    }
-}
-
-/// The spec as `key = value` lines.
-pub fn spec_text(spec: &Spec) -> String {
-    let vec3 = |p: &DVec3| format!("{},{},{}", number(p.x), number(p.y), number(p.z));
-    let list = |items: Vec<String>| items.join("; ");
-    let mut s = String::new();
-    let mut line = |key: &str, value: String| writeln!(s, "{key} = {value}").unwrap();
-    line("form", form_name(spec.form));
-    line("points", list(spec.points.iter().map(vec3).collect()));
-    line(
-        "weights",
-        list(spec.weights.iter().map(|w| number(*w)).collect()),
-    );
-    line("radius", number(spec.radius));
-    line("stretch", vec3(&spec.stretch));
-    line("rise", spec.rise.map_or("natural".into(), number));
-    line("thick", number(spec.thick));
-    line("depth", spec.depth.to_string());
-    line("fill", spec.fill.to_string());
-    line("closed", spec.closed.to_string());
-    line("tube", spec.tube.to_string());
-    line("protrude", spec.protrude.to_string());
-    line("plane", spec.plane.to_string());
-    line(
-        "cut",
-        spec.cut.map_or("none".into(), |(lo, hi)| {
-            format!("{},{}", number(lo), number(hi))
-        }),
-    );
-    line("wedges", spec.wedges.to_string());
-    line("flip", spec.flip.map(|f| f.to_string()).join(","));
-    line("symmetric", spec.symmetric.to_string());
-    line("mirror", spec.mirror.map(|f| f.to_string()).join(","));
-    line("turned", spec.turned.to_string());
-    line("grid", spec.grid.map(number).join(","));
-    line("grid_at", spec.grid_at.map(number).join(","));
-    line("on_grid", spec.on_grid.to_string());
-    // each pull as where it takes hold, then how far it moves
-    line("pulls", list(spec.pulls.iter().map(|(at, by)| format!("{} > {}", vec3(at), vec3(by))).collect()));
-    line("pull_reach", number(spec.pull_reach));
-    line("simplify", number(spec.simplify));
-    line("grain", spec.grain.to_string());
-    line("budget", spec.budget.to_string());
-    line("max_ext", spec.max_ext.to_string());
-    // whether it is joined to the forms it stands in, and how far the fillet between them reaches
-    line("blend", spec.blend.map_or("none".into(), number));
-    // whether a joined form is taken away from the forms it joins
-    line("carve", spec.carve.to_string());
-    // whether the form is built as clipped hedge (an arch is); a save from before it could be has no line for it
-    line("hedge", spec.hedge.to_string());
-    // stepping stones: how far apart, the gap, how uneven, and which scattering
-    // a mosaic: which style, the size of its boards or bricks, the bevel of its slabs, the border's width, which filling, and for masonry whether there is mortar (1 or 0), the stagger, whether the courses are upright (1 or 0) and how uneven they are along and across. (The third value is whether bricks are bevelled, 1 or 0. It was once how deep the bevel was, so any number above 0 is read as bevelled. The eleventh was an unevenness in depth, which is gone: it is written as 0 so that the values keep their places, and read and left unused. The twelfth is whether planks are grooved or cobblestone's mortar is sunk, 1 or 0. It is apart from the third because the third was once a bevel that cobblestone had too and was taken from it: a file from then says 1 there, and must not come back with its mortar sunk.)
-    line("mosaic", spec.mosaic.map_or("none".into(), |m| {
-        let name = crate::pattern::STYLES[m.style.min(crate::pattern::STYLES.len() - 1)].name;
-        format!("{},{},{},{},{},{},{},{},{},{},0,{}", name, m.size, (m.bevel && name == "bricks") as u8, m.border, m.seed, m.mortar as u8, m.stagger, m.upright as u8, m.uneven[0], m.uneven[1], (m.bevel && name != "bricks") as u8)
-    }));
-    // a tree: which kind, which one of it, how full, how many (tiers, fronds or limbs), how bent, whether it has its extras (1 or 0), and how thick its trunk is (a percentage of the usual; a save from before trunks could be set has none, and is read as 100)
-    // (and a pine's decorations: how many baubles, whether tinsel, which lights, and whether they shine in the game)
-    line("tree", format!("{},{},{},{},{},{},{},{},{},{},{},{}", crate::tree::KINDS[spec.tree.kind as usize].1, spec.tree.seed, spec.tree.fullness, spec.tree.count, spec.tree.bend, spec.tree.extras as u8, spec.tree.girth, spec.tree.baubles, spec.tree.tinsel as u8, spec.tree.lights, spec.tree.shine as u8, spec.tree.hang));
-    // a single flower head: which flower, how far it is tipped over and which way round (degrees), and whether it has a stem and fallen petals (1 or 0). A line of its own and not more values on the tree's, where it would stand after six of a pine's decorations: a rose tipped over is then `bloom = rose,30` and not a count to twelve. A save from before there were single flowers has no such line.
-    line("bloom", spec.tree.bloom.text());
-    // furniture: which kind, which arrangement of books, how thick its boards are, how many shelves (0 for as many as fit at the spacing), the spacing, the widest a bay may be (0 for no uprights), how tall its plinth is, whether it has a back and mouldings (1 or 0), and how full of books it is, 0 to 100
-    {
-        let f = &spec.furniture;
-        // (and after those, which were all there was while a bookcase was the one kind: its style, a number and two choices of the kind's own, something it may have or not, and whether its lights shine, each 1 or 0)
-        let style = crate::furniture::STYLES.iter().find(|s| s.0 == f.style).map_or("classical", |s| s.1);
-        line("furniture", format!("{},{},{},{},{},{},{},{},{},{},{style},{},{},{},{},{}", crate::furniture::KINDS[f.kind as usize].1, f.seed, f.board, f.shelves, f.spacing, f.bay, f.plinth, f.back as u8, f.moulding as u8, f.books, f.count, f.choice, f.second, f.extra as u8, f.shine as u8));
-    }
-    // a maze: which kind, how many rings, the cells of its first ring, how they grow outwards, which maze, where its way in is (degrees), how thick its floor is, and whether its way through is marked and its walls are hedge (each 1 or 0)
-    let m = &spec.maze;
-    line("maze", format!("{},{},{},{},{},{},{},{},{}", crate::maze::KINDS[m.kind as usize].1, m.rings, m.divisions, m.grow, m.seed, m.entrance, m.floor, m.solution as u8, m.hedge as u8));
-    // a mesh from a file: its name in the imports folder (or `none`), which way is up in the file (x, y or z), the fitter (smoothed or blocks), the size under which loose pieces are dropped (0 keeps all), how many colours its own are reduced to (0 for none), and how many times over its surface is smoothed before it is fitted (0 for not at all). A save from before meshes could be opened has no such line.
-    line("import", spec.import.text());
-    line("stones", spec.stones.map_or("none".into(), |s| format!("{},{},{},{}", number(s.size), number(s.gap), number(s.uneven), s.seed)));
-    // a rule program: which, the size of its grid, microbricks to a cell, the seed, the finish, the step limit, and how many turns it has run or `end` (see `rewrite::form::Program::text`). A save from before there were rule programs has no such line.
-    line("program", spec.program.text());
-    s
-}
-
-/// Read a spec from `key = value` lines: the output of [`spec_text`], or a
-/// whole report, of which only the `[spec]` section is read. Keys left out
-/// keep their defaults, and lines starting with `#` are ignored.
-pub fn parse_spec(text: &str) -> Result<Spec, String> {
-    let mut spec = Spec::default();
-    let mut section = "spec";
-    for (n, raw) in text.lines().enumerate() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if let Some(name) = line.strip_prefix('[') {
-            section = name.trim_end_matches(']');
-            continue;
-        }
-        if section != "spec" {
-            continue;
-        }
-        let bad = |what: &str| format!("line {}: {what}: `{line}`", n + 1);
-        let (key, value) = line
-            .split_once('=')
-            .ok_or_else(|| bad("expected `key = value`"))?;
-        let (key, value) = (key.trim(), value.trim());
-        let num = |v: &str| -> Result<f64, String> {
-            match v.trim() {
-                "inf" => Ok(f64::INFINITY),
-                "-inf" => Ok(f64::NEG_INFINITY),
-                v => v.parse().map_err(|_| bad("not a number")),
-            }
-        };
-        let vec3 = |v: &str| -> Result<DVec3, String> {
-            let n: Vec<f64> = v.split(',').map(num).collect::<Result<_, _>>()?;
-            if n.len() != 3 {
-                return Err(bad("a point needs three numbers"));
-            }
-            Ok(DVec3::new(n[0], n[1], n[2]))
-        };
-        let items = |v: &'_ str| {
-            v.split(';')
-                .map(str::trim)
-                .filter(|i| !i.is_empty())
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        };
-        let flag = |v: &str| v.parse::<bool>().map_err(|_| bad("expected true or false"));
-        let whole = |v: &str| v.parse::<i64>().map_err(|_| bad("expected a whole number"));
-        match key {
-            "form" => {
-                let mut words = value.split_whitespace();
-                spec.form = match (words.next().unwrap_or(""), words.next()) {
-                    ("arc", _) => Form::Arc,
-                    ("circle", _) => Form::Circle,
-                    ("spline", _) => Form::Spline,
-                    ("bezier", _) => Form::Bezier,
-                    ("sphere", _) => Form::Sphere,
-                    ("torus", _) => Form::Torus,
-                    ("revolve", _) => Form::Revolve,
-                    ("pyramid", _) => Form::Pyramid,
-                    ("cube", _) => Form::Cube,
-                    // (a bush or a flower is a tree of another kind)
-                    ("tree" | "plant", _) => Form::Tree,
-                    ("furniture", _) => Form::Furniture,
-                    ("maze", _) => Form::Maze,
-                    ("imported", _) => Form::Imported,
-                    ("program", _) => Form::Program,
-                    ("arch", kind) => {
-                        let kind = kind.unwrap_or("round");
-                        let found: Option<ArchType> = ARCH_TYPES
-                            .into_iter()
-                            .find(|k| format!("{k:?}").to_lowercase() == kind);
-                        Form::Arch(found.ok_or_else(|| bad("unknown arch type"))?)
-                    }
-                    _ => return Err(bad("unknown form")),
-                };
-            }
-            "points" => {
-                spec.points = items(value)
-                    .iter()
-                    .map(|p| vec3(p))
-                    .collect::<Result<_, _>>()?
-            }
-            "weights" => {
-                spec.weights = items(value)
-                    .iter()
-                    .map(|w| num(w))
-                    .collect::<Result<_, _>>()?
-            }
-            "radius" => spec.radius = num(value)?,
-            "stretch" => spec.stretch = vec3(value)?,
-            "rise" => {
-                spec.rise = if value == "natural" {
-                    None
-                } else {
-                    Some(num(value)?)
-                }
-            }
-            "thick" => spec.thick = num(value)?,
-            "depth" => spec.depth = whole(value)? as i32,
-            "fill" => spec.fill = flag(value)?,
-            "closed" => spec.closed = flag(value)?,
-            "tube" => spec.tube = flag(value)?,
-            "protrude" => spec.protrude = flag(value)?,
-            "plane" => spec.plane = whole(value)?.clamp(0, 2) as usize,
-            "cut" => {
-                spec.cut = if value == "none" {
-                    None
-                } else {
-                    let (lo, hi) = value
-                        .split_once(',')
-                        .ok_or_else(|| bad("expected `low,high` or `none`"))?;
-                    Some((num(lo)?, num(hi)?))
-                }
-            }
-            "wedges" => spec.wedges = flag(value)?,
-            "symmetric" => spec.symmetric = flag(value)?,
-            "turned" => spec.turned = (whole(value)?.rem_euclid(24)) as u8,
-            "grid_at" => {
-                let parts: Vec<f64> = value.split(',').map(|v| num(v.trim())).collect::<Result<_, _>>()?;
-                spec.grid_at = <[f64; 3]>::try_from(parts).map_err(|_| bad("expected three numbers"))?.map(|v| if v.is_finite() { v.clamp(-10_000.0, 10_000.0) } else { 0.0 });
-            }
-            "on_grid" => spec.on_grid = whole(value)?.clamp(0, 10_000) as u32,
-            "grid" => {
-                let parts: Vec<f64> = value.split(',').map(|v| num(v.trim())).collect::<Result<_, _>>()?;
-                let q = <[f64; 4]>::try_from(parts).map_err(|_| bad("expected four numbers"))?;
-                // a quaternion of length one, whatever was written
-                let length = q.iter().map(|v| v * v).sum::<f64>().sqrt();
-                spec.grid = if length.is_finite() && length > 1e-9 { q.map(|v| v / length) } else { [0.0, 0.0, 0.0, 1.0] };
-            }
-            "mirror" => {
-                let flags: Vec<bool> = value.split(',').map(|f| flag(f.trim())).collect::<Result<_, _>>()?;
-                spec.mirror = <[bool; 3]>::try_from(flags).map_err(|_| bad("expected three of true or false"))?;
-            }
-            "pulls" => {
-                spec.pulls = items(value)
-                    .iter()
-                    .map(|pull| {
-                        let (at, by) = pull.split_once('>').ok_or_else(|| bad("expected a point, then >, then how far it moves"))?;
-                        Ok((vec3(at.trim())?, vec3(by.trim())?))
-                    })
-                    .collect::<Result<_, String>>()?
-            }
-            "pull_reach" => spec.pull_reach = num(value)?,
-            "flip" => {
-                let flags: Vec<bool> = value.split(',').map(|f| flag(f.trim())).collect::<Result<_, _>>()?;
-                spec.flip = <[bool; 3]>::try_from(flags).map_err(|_| bad("expected three of true or false"))?;
-            }
-            "simplify" => spec.simplify = num(value)?,
-            "grain" => spec.grain = whole(value)? as i32,
-            "budget" => spec.budget = whole(value)?.max(0) as usize,
-            "max_ext" => spec.max_ext = whole(value)? as i32,
-            // (a file from before forms could be joined has no such line, and its form stands clear)
-            "blend" => {
-                spec.blend = if value == "none" {
-                    None
-                } else {
-                    Some(num(value).ok().filter(|k| (0.0..=crate::blend::MAX_BLEND).contains(k)).ok_or_else(|| bad("expected `none`, or a blend from 0 to 6"))?)
-                }
-            }
-            // (a file from before a form could be taken away has no such line, and its form adds)
-            "carve" => spec.carve = flag(value)?,
-            "hedge" => spec.hedge = flag(value)?,
-            "mosaic" => {
-                spec.mosaic = if value == "none" {
-                    None
-                } else {
-                    let parts: Vec<&str> = value.split(',').map(str::trim).collect();
-                    // (five values, or eight, nine, ten or eleven: the later ones came later, and a file from before them means mortar, every course moved by its own amount, level courses, and pieces all alike)
-                    let wrong = || bad("expected `style,size,bevel,border,seed`, with `,mortar,stagger,upright` and then `,uneven_along,uneven_across,uneven_in_depth` and then `,depth` after it or not, or `none`");
-                    let ([style, size, bevel, border, seed], more) = (match parts.get(..5) { Some([a, b, c, d, e]) => [*a, *b, *c, *d, *e], _ => return Err(wrong()) }, &parts[5.min(parts.len())..]);
-                    let share = |text: &str| -> Result<i32, String> { Ok((whole(text)?.clamp(0, 100)) as i32) };
-                    // (the twelfth value, where there is one: see `spec_text`)
-                    let (more, depth) = match more {
-                        [first @ .., depth] if more.len() == 7 => (first, whole(depth)? != 0),
-                        _ => (more, false),
-                    };
-                    let (mortar, stagger, upright, uneven) = match more {
-                        [] => (true, -1, false, None),
-                        [mortar, stagger, upright] => (whole(mortar)? != 0, (whole(stagger)?.clamp(-1, 100)) as i32, whole(upright)? != 0, None),
-                        // (one number for uneven was all there was for a while: it stood for along and across alike)
-                        [mortar, stagger, upright, uneven] => (whole(mortar)? != 0, (whole(stagger)?.clamp(-1, 100)) as i32, whole(upright)? != 0, Some([share(uneven)?, share(uneven)?])),
-                        [mortar, stagger, upright, along, across] | [mortar, stagger, upright, along, across, _] => (whole(mortar)? != 0, (whole(stagger)?.clamp(-1, 100)) as i32, whole(upright)? != 0, Some([share(along)?, share(across)?])),
-                        _ => return Err(wrong()),
-                    };
-                    // Styles that are gone. Masonry was bricks and stones
-                    // in one, told apart by how uneven: it is read as
-                    // whichever it was nearer. Slabs were squared stones
-                    // of many sizes, which uneven bricks are, and their
-                    // bevel was a corner cut off flat, which nothing has
-                    // now. A snowflake is no pattern.
-                    let (style, uneven) = match (style, uneven) {
-                        ("masonry", Some(uneven)) if uneven[0] > 50 => ("cobblestone", uneven),
-                        ("masonry", uneven) => ("bricks", uneven.unwrap_or([0; 2])),
-                        ("slabs", uneven) => ("bricks", uneven.unwrap_or([60, 40])),
-                        (style, uneven) => (style, uneven.unwrap_or([0; 2])),
-                    };
-                    // (slabs' bevel was a corner cut off flat, which nothing has now)
-                    let bevel = (whole(bevel)? > 0 && style == "bricks" && parts[0] != "slabs") || (depth && matches!(style, "planks" | "cobblestone"));
-                    if style == "snowflake" {
-                        spec.mosaic = None;
-                        continue;
-                    }
-                    let style = crate::pattern::STYLES.iter().position(|s| s.name == style).ok_or_else(|| bad("unknown mosaic style"))?;
-                    // (sizes from a file, which may be anyone's: kept to what the sliders allow)
-                    Some(crate::pattern::Mosaic { style, size: (whole(size)?.clamp(1, 16)) as i32, bevel, border: (whole(border)?.clamp(0, 8)) as i32, seed: seed.parse().map_err(|_| bad("the seed is a whole number"))?, mortar, stagger, upright, uneven })
-                }
-            }
-            "tree" => {
-                let parts: Vec<&str> = value.split(',').map(str::trim).collect();
-                // The kind, and then as many of the rest as are given, in
-                // order: `oak` alone is the oak as it starts out, and
-                // `oak,7` the seventh of them.
-                if parts.len() > 12 {
-                    return Err(bad("expected `kind,seed,fullness,count,bend,extras,girth,baubles,tinsel,lights,shine,hang`, or the first few of them"));
-                }
-                // (the rose bush is gone: read as the flower nearest it, the peony)
-                let named = if parts[0] == "rose" { "peony" } else { parts[0] };
-                let kind = crate::tree::KINDS.iter().find(|k| k.1 == named).ok_or_else(|| bad("unknown kind of tree: pine, palm, oak, beech, boxwood, hedge, peony, sunflower, tulip, hydrangea, petunia, reeds, grass, birch, willow, datepalm, scotspine, cypress, yucca, daisy, daffodil, bed, cherry or flower"))?.0;
-                // (a rose's own numbers meant canes and blooms, and are no peony's: it comes as a peony starts out, of the same seed)
-                let parts = if parts[0] == "rose" { &parts[..parts.len().min(2)] } else { &parts[..] };
-                let mut tree = crate::tree::Tree::of(kind);
-                // (which flower a single flower is has a line of its own, which may have been read already)
-                tree.bloom = spec.tree.bloom;
-                // (numbers from a file, which may be anyone's: kept to what the sliders allow)
-                let within = |text: &str| -> Result<i32, String> { Ok(whole(text)?.clamp(0, 100) as i32) };
-                if let Some(seed) = parts.get(1) {
-                    tree.seed = seed.parse().map_err(|_| bad("the seed is a whole number, not negative"))?;
-                }
-                if let Some(fullness) = parts.get(2) {
-                    tree.fullness = within(fullness)?;
-                }
-                if let Some(count) = parts.get(3) {
-                    tree.count = within(count)?;
-                }
-                if let Some(bend) = parts.get(4) {
-                    tree.bend = within(bend)?;
-                }
-                if let Some(extras) = parts.get(5) {
-                    tree.extras = whole(extras)? != 0;
-                }
-                if let Some(girth) = parts.get(6) {
-                    tree.girth = whole(girth)?.clamp(crate::tree::GIRTH.0 as _, crate::tree::GIRTH.1 as _) as i32;
-                }
-                // A pine saved when it had one tickbox for a star and baubles says nothing of how it is dressed: ticked, it is a tree with all of it on.
-                if parts.len() <= 7 && kind == crate::tree::Kind::Pine && tree.extras {
-                    (tree.baubles, tree.tinsel, tree.lights) = (50, true, 1);
-                }
-                if let Some(baubles) = parts.get(7) {
-                    tree.baubles = within(baubles)?;
-                }
-                if let Some(tinsel) = parts.get(8) {
-                    tree.tinsel = whole(tinsel)? != 0;
-                }
-                if let Some(lights) = parts.get(9) {
-                    tree.lights = whole(lights)?.clamp(0, 2) as u8;
-                }
-                if let Some(shine) = parts.get(10) {
-                    tree.shine = whole(shine)? != 0;
-                }
-                // (how far out a pine's tinsel hangs: a save from before it could be set has it where it starts)
-                if let Some(hang) = parts.get(11) {
-                    tree.hang = whole(hang)?.clamp(crate::tree::HANG.0 as _, crate::tree::HANG.1 as _) as i32;
-                }
-                spec.tree = tree.clamped();
-            }
-            "bloom" => spec.tree.bloom = crate::tree::Bloom::read(value).map_err(|e| bad(&e))?,
-            "furniture" => {
-                let parts: Vec<&str> = value.split(',').map(str::trim).collect();
-                // The kind, and then as many of the rest as are given, in
-                // order, as a tree is read: `bookcase` alone is the
-                // bookcase as it starts out.
-                // (a bookcase saved before there were other kinds has ten values, and is read as it was)
-                if parts.len() > 16 {
-                    return Err(bad("expected `kind,seed,board,shelves,spacing,bay,plinth,back,moulding,books,style,count,choice,second,extra,shine`, or the first few of them"));
-                }
-                let kind = crate::furniture::KINDS.iter().find(|k| k.1 == parts[0]).ok_or_else(|| bad("unknown kind of furniture: bookcase, cupboard, drawers, sideboard, kitchen, dining, coffee, side, desk, chair, armchair, stool, bench, sofa, tablelamp, floorlamp, pendant, chandelier, sconce, candlestick or bed"))?.0;
-                let mut furniture = crate::furniture::Furniture::of(kind);
-                if let Some(seed) = parts.get(1) {
-                    furniture.seed = seed.parse().map_err(|_| bad("the seed is a whole number, not negative"))?;
-                }
-                // (numbers from a file, which may be anyone's: brought within what each may be by `clamped`, once they fit a number at all)
-                let within = |text: &str| -> Result<i32, String> { Ok(whole(text)?.clamp(-1, 100_000) as i32) };
-                for (at, field) in [&mut furniture.board, &mut furniture.shelves, &mut furniture.spacing, &mut furniture.bay, &mut furniture.plinth].into_iter().enumerate() {
-                    if let Some(given) = parts.get(2 + at) {
-                        *field = within(given)?;
-                    }
-                }
-                if let Some(back) = parts.get(7) {
-                    furniture.back = whole(back)? != 0;
-                }
-                if let Some(moulding) = parts.get(8) {
-                    furniture.moulding = whole(moulding)? != 0;
-                }
-                if let Some(books) = parts.get(9) {
-                    furniture.books = within(books)?;
-                }
-                if let Some(style) = parts.get(10) {
-                    furniture.style = crate::furniture::STYLES.iter().find(|s| s.1 == *style).ok_or_else(|| bad("unknown style of furniture: modern, farmhouse, classical, rustic, industrial or random"))?.0;
-                }
-                for (at, field) in [&mut furniture.count, &mut furniture.choice, &mut furniture.second].into_iter().enumerate() {
-                    if let Some(given) = parts.get(11 + at) {
-                        *field = within(given)?;
-                    }
-                }
-                if let Some(extra) = parts.get(14) {
-                    furniture.extra = whole(extra)? != 0;
-                }
-                if let Some(shine) = parts.get(15) {
-                    furniture.shine = whole(shine)? != 0;
-                }
-                spec.furniture = furniture.clamped();
-            }
-            "maze" => {
-                let parts: Vec<&str> = value.split(',').map(str::trim).collect();
-                // The kind, and then as many of the rest as are given, in order, as a tree's are.
-                if parts.len() > 9 {
-                    return Err(bad("expected `kind,rings,divisions,grow,seed,entrance,floor,solution,hedge`, or the first few of them"));
-                }
-                let kind = crate::maze::KINDS.iter().find(|k| k.1 == parts[0]).ok_or_else(|| bad("unknown kind of maze: theta or grid"))?.0;
-                let mut maze = crate::maze::Maze { kind, ..crate::maze::Maze::default() };
-                // (numbers from a file, which may be anyone's: brought within what a maze may be by `clamped`)
-                let within = |text: &str| -> Result<i32, String> { Ok(whole(text)?.clamp(-100_000, 100_000) as i32) };
-                for (n, part) in parts.iter().enumerate().skip(1) {
-                    match n {
-                        1 => maze.rings = within(part)?,
-                        2 => maze.divisions = within(part)?,
-                        3 => maze.grow = within(part)?,
-                        4 => maze.seed = part.parse().map_err(|_| bad("the seed is a whole number, not negative"))?,
-                        5 => maze.entrance = within(part)?,
-                        6 => maze.floor = within(part)?,
-                        7 => maze.solution = whole(part)? != 0,
-                        _ => maze.hedge = whole(part)? != 0,
-                    }
-                }
-                spec.maze = maze.clamped();
-            }
-            // (the mesh itself is found by whoever holds the files, by this name: see `mesh::Import`)
-            "import" => spec.import = crate::mesh::Import::read(value).map_err(|e| bad(&e.to_string()))?,
-            "program" => spec.program = crate::rewrite::form::Program::read(value).map_err(|fault| bad(&fault.to_string()))?,
-            "stones" => {
-                spec.stones = if value == "none" {
-                    None
-                } else {
-                    let parts: Vec<&str> = value.split(',').map(str::trim).collect();
-                    let [size, gap, uneven, seed] = parts.as_slice() else { return Err(bad("expected `size,gap,uneven,seed` or `none`")) };
-                    let (size, gap, uneven) = (num(size)?, num(gap)?, num(uneven)?);
-                    // (sizes from a file, which may be anyone's: kept to what a stone can be)
-                    if !(size.is_finite() && gap.is_finite() && uneven.is_finite()) || size > crate::spec::MAX_SPAN || gap > crate::spec::MAX_SPAN {
-                        return Err(bad("a stone's size and gap are lengths in microbricks"));
-                    }
-                    Some(crate::pattern::Stones { size: size.max(crate::pattern::LEAST_STONE), gap: gap.max(crate::pattern::LEAST_GAP), uneven: uneven.clamp(0.0, 1.0), seed: seed.parse().map_err(|_| bad("the seed is a whole number"))? })
-                }
-            }
-            _ => return Err(bad("unknown key")),
-        }
-    }
-    Ok(spec)
-}
 
 /// One cell where the bricks and the form disagree.
 #[derive(Clone, Copy, Debug)]
@@ -537,8 +80,13 @@ pub fn analyse_probe(probe: &Probe, built: &Built) -> Result<Analysis, String> {
     scan(probe, built, true, None, Threads::available())
 }
 
-/// Most cells [`measure`] will look at: 4 bytes each.
-const MAX_MEASURE_CELLS: usize = 32_000_000;
+/// Most cells [`measure`] will look at, 4 bytes each, is the form's own
+/// limit ([`crate::spec::Spec::most_cells`], carried on its `Probe`): it
+/// was a constant of its own, 32,000,000, the same as the build's. A
+/// limit raised past it built a sphere that could not then be measured,
+/// which fell back to fitting it cell by cell (see `spec::build_at`). The
+/// analysis a report keeps, [`MAX_ANALYSIS_CELLS`], is held apart: it is
+/// 16 bytes a cell and more, and only a report asks for it, never a build.
 
 /// How well bricks fit a form, as the form's volume and the volume where the
 /// two disagree, without the cell-by-cell record [`analyse_probe`] keeps.
@@ -569,6 +117,149 @@ pub(crate) type Seen = std::collections::HashMap<[i32; 3], (u64, u64)>;
 pub(crate) fn measure_with(probe: &Probe, built: &Built, seen: &mut Seen, threads: Threads) -> Result<(f64, f64), String> {
     let found = scan(probe, built, false, Some(seen), threads)?;
     Ok((found.form_volume, found.missing + found.extra))
+}
+
+/// Where sample `s` of a cell is, from the cell's low corner (as
+/// `fit_volume::sample`).
+fn sample(s: usize) -> DVec3 {
+    DVec3::new((s % K) as f64 + 0.5, (s / K % K) as f64 + 0.5, (s / (K * K)) as f64 + 0.5) / K as f64
+}
+
+/// The samples of the cell at `corner` that the brick `b` fills, its box
+/// holding the cell.
+fn samples_of(corner: DVec3, b: CellBrick) -> Result<u64, String> {
+    // (a pole or a round brick fills its own shape in its box, see `special`)
+    if b.is_special() {
+        return Ok((0..K * K * K).fold(0u64, |bits, s| {
+            let p = corner + sample(s);
+            bits | (b.special.inside([0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64)) as u64) << s
+        }));
+    }
+    if b.mask == CUBE {
+        return Ok(u64::MAX);
+    }
+    let info = shape_info(b.mask).ok_or("a brick has a mask that is not a shape")?;
+    // (a cell wholly in or out of its brick's flat faces, as most of a large sloped brick's are, needs no samples)
+    let lo = [0, 1, 2].map(|k| (corner[k] - b.min[k] as f64) / b.ext[k] as f64);
+    let hi = [0, 1, 2].map(|k| (corner[k] + 1.0 - b.min[k] as f64) / b.ext[k] as f64);
+    if let Some(within) = crate::shapes::box_within(info, lo, hi) {
+        return Ok(if within { u64::MAX } else { 0 });
+    }
+    Ok((0..K * K * K).fold(0u64, |bits, s| {
+        let p = corner + sample(s);
+        let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
+        bits | (inside_sampled(info, u[0], u[1], u[2]) as u64) << s
+    }))
+}
+
+/// The samples of the cell at `corner` that the bricks `here` fill
+/// together: each brick whose box holds the cell, the one it belongs to
+/// first.
+fn bricks_bits(corner: DVec3, here: &[CellBrick]) -> Result<u64, String> {
+    let mut bricks = 0;
+    for b in here {
+        bricks |= samples_of(corner, *b)?;
+    }
+    if here.len() > 1 {
+        // A sample on the face two half bricks share is inside
+        // the two of them together, though each alone counts
+        // only the middle half of the samples on its sloped
+        // face (see `inside_sampled`): two ramps filling a cell
+        // measured an eighth of it empty, and a disc laid in
+        // diagonally cut tiles read 9.5% wrong where the same
+        // disc plain read 1.3%. Such a sample has a brick on
+        // every side of it, which is asked of points a little
+        // off it each way. One on an open sloped face has not,
+        // and keeps the count its own brick gave it.
+        let within = |p: DVec3| {
+            here.iter().any(|b| {
+                let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
+                if b.is_special() {
+                    return b.special.inside(u);
+                }
+                b.mask == CUBE || shape_info(b.mask).is_some_and(|info| crate::shapes::inside_shape(info, u[0], u[1], u[2]))
+            })
+        };
+        let open = !bricks;
+        for s in (0..K * K * K).filter(|s| open >> s & 1 == 1) {
+            let p = corner + sample(s);
+            if (0..8).all(|n| within(p + DVec3::new(if n & 1 == 0 { -1e-4 } else { 1e-4 }, if n & 2 == 0 { -1e-4 } else { 1e-4 }, if n & 4 == 0 { -1e-4 } else { 1e-4 }))) {
+                bricks |= 1 << s;
+            }
+        }
+    }
+    Ok(bricks)
+}
+
+/// How many more samples disagree with the form `probe` measured against
+/// the bricks `after` than against `before`, the same solid joined into
+/// fewer bricks (`fit_volume::join_alike`), as [`measure`] counts them.
+///
+/// Two ramps that run on and the one ramp they become fill the same cells,
+/// but the samples on a sloped face that count as inside are the middle
+/// half of each brick's face (`inside_sampled`), and the one ramp's middle
+/// half is not the two ramps' two. Where the form's surface passes near,
+/// [`measure`] then finds the one ramp a few samples further from the form
+/// or nearer to it: a turned bell, 1.75 cells cubed of its 938.9. A form
+/// whose figures are [`measure`]'s has them moved by this, and so they are
+/// still what measuring its bricks finds (`spec::build_at`); measuring them
+/// all again would take as long as the first time. Only the cells of the
+/// ramps the join made are looked at, since no other cell's samples change,
+/// and the form is asked only about the samples that do.
+pub(crate) fn rejoined(probe: &Probe, before: &[CellBrick], after: &[CellBrick]) -> Result<i64, String> {
+    let sloped = |b: &CellBrick| b.mask != CUBE && !b.is_special();
+    let was: std::collections::HashSet<([i32; 3], [i32; 3], u8)> = before.iter().filter(|b| sloped(b)).map(|b| (b.min, b.ext, b.mask)).collect();
+    let made: Vec<crate::fit_volume::Room> = after.iter().filter(|b| sloped(b) && !was.contains(&(b.min, b.ext, b.mask))).map(crate::fit_volume::room).collect();
+    if made.is_empty() {
+        return Ok(0);
+    }
+    let grid = crate::fit_volume::Grid::new(&made);
+    // the bricks before and after whose boxes meet each made ramp's
+    let near = |bricks: &[CellBrick]| {
+        let mut near: Vec<Vec<u32>> = vec![Vec::new(); made.len()];
+        for (k, b) in bricks.iter().enumerate() {
+            grid.meeting(crate::fit_volume::room(b), |n, _| near[n].push(k as u32), &made);
+        }
+        near
+    };
+    let (near_before, near_after) = (near(before), near(after));
+    let holding = |bricks: &[CellBrick], near: &[u32], c: [i32; 3]| -> Vec<CellBrick> {
+        near.iter().map(|&k| bricks[k as usize]).filter(|b| (0..3).all(|q| b.min[q] <= c[q] && c[q] < b.min[q] + b.ext[q])).collect()
+    };
+    let mut done = std::collections::HashSet::new();
+    let mut more = 0i64;
+    for (n, r) in made.iter().enumerate() {
+        for z in r.0[2]..r.1[2] {
+            for y in r.0[1]..r.1[1] {
+                for x in r.0[0]..r.1[0] {
+                    let c = [x, y, z];
+                    if !done.insert(c) {
+                        continue;
+                    }
+                    let corner = DVec3::new(x as f64, y as f64, z as f64);
+                    let (old, new) = (bricks_bits(corner, &holding(before, &near_before[n], c))?, bricks_bits(corner, &holding(after, &near_after[n], c))?);
+                    if old == new {
+                        continue;
+                    }
+                    // the form's samples and those on its surface, as `scan` finds them
+                    let centre = probe.distance(corner + 0.5);
+                    let (form, edge) = if centre > 0.87 {
+                        (0, 0)
+                    } else if centre < -0.87 {
+                        (u64::MAX, 0)
+                    } else {
+                        (0..K * K * K).fold((0u64, 0u64), |(bits, edge), s| {
+                            let d = probe.distance(corner + sample(s));
+                            (bits | ((d < 0.0) as u64) << s, edge | ((d.abs() < 1e-9) as u64) << s)
+                        })
+                    };
+                    let wrong = |bricks: u64| ((form ^ bricks) & !edge).count_ones() as i64;
+                    more += wrong(new) - wrong(old);
+                }
+            }
+        }
+    }
+    Ok(more)
 }
 
 /// What [`scan`] finds in some of the layers of cells it looks at.
@@ -615,24 +306,15 @@ const CELLS_A_THREAD: usize = 8_000;
 /// looked at, on one thread, and for the same sphere that was another
 /// sixth of the measuring.
 fn scan(probe: &Probe, built: &Built, keep: bool, mut seen: Option<&mut Seen>, threads: Threads) -> Result<Analysis, String> {
-    if built.bricks.is_empty() {
+    let Some((low, high)) = crate::shapes::bounds(&built.bricks) else {
         return Err("there are no bricks to analyse".into());
-    }
+    };
     // every brick, and a margin around them for parts of the form left unbuilt
     let pad = built.grain.max(1) + 1;
-    let min = [0, 1, 2].map(|i| built.bricks.iter().map(|b| b.min[i]).min().unwrap() - pad);
-    let max = [0, 1, 2].map(|i| {
-        built
-            .bricks
-            .iter()
-            .map(|b| b.min[i] + b.ext[i])
-            .max()
-            .unwrap()
-            + pad
-    });
+    let (min, max) = (low.map(|v| v - pad), high.map(|v| v + pad));
     let dims = [0, 1, 2].map(|i| (max[i] - min[i]) as usize);
     let count = dims[0] * dims[1] * dims[2];
-    let limit = if keep { MAX_ANALYSIS_CELLS } else { MAX_MEASURE_CELLS };
+    let limit = if keep { MAX_ANALYSIS_CELLS } else { probe.most_cells.max(0) as usize };
     if count > limit {
         return Err(format!("the build spans {count} cells, too many to analyse cell by cell (the limit is {limit})"));
     }
@@ -641,13 +323,6 @@ fn scan(probe: &Probe, built: &Built, keep: bool, mut seen: Option<&mut Seen>, t
             + dims[0] * ((c[1] - min[1]) as usize + dims[1] * (c[2] - min[2]) as usize)
     };
 
-    let sample = |s: usize| {
-        DVec3::new(
-            (s % K) as f64 + 0.5,
-            (s / K % K) as f64 + 0.5,
-            (s / (K * K)) as f64 + 0.5,
-        ) / K as f64
-    };
     // The form is asked about once for each block of cells before any cell
     // in it: where the block's middle is further from the surface than its
     // own corners are, every cell in it is wholly in or wholly out, and
@@ -737,52 +412,11 @@ fn scan(probe: &Probe, built: &Built, keep: bool, mut seen: Option<&mut Seen>, t
                         }
                     };
                     let holds = (owner[i] > 0).then(|| owner[i] as usize - 1);
-                    let samples_of = |b: CellBrick| -> Result<u64, String> {
-                        if b.mask == CUBE {
-                            return Ok(u64::MAX);
-                        }
-                        let info = shape_info(b.mask).ok_or("a brick has a mask that is not a shape")?;
-                        Ok((0..K * K * K).fold(0u64, |bits, s| {
-                            let p = corner + sample(s);
-                            let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
-                            bits | (inside_sampled(info, u[0], u[1], u[2]) as u64) << s
-                        }))
+                    let bricks = match (holds, shared.get(&i)) {
+                        (None, _) => 0,
+                        (Some(h), None) => bricks_bits(corner, std::slice::from_ref(&built.bricks[h]))?,
+                        (Some(h), Some(others)) => bricks_bits(corner, &std::iter::once(&h).chain(others).map(|&b| built.bricks[b]).collect::<Vec<_>>())?,
                     };
-                    let mut bricks = match holds {
-                        None => 0,
-                        Some(h) => samples_of(built.bricks[h])?,
-                    };
-                    if let Some(others) = shared.get(&i) {
-                        for &other in others {
-                            bricks |= samples_of(built.bricks[other])?;
-                        }
-                        // A sample on the face two half bricks share is inside
-                        // the two of them together, though each alone counts
-                        // only the middle half of the samples on its sloped
-                        // face (see `inside_sampled`): two ramps filling a cell
-                        // measured an eighth of it empty, and a disc laid in
-                        // diagonally cut tiles read 9.5% wrong where the same
-                        // disc plain read 1.3%. Such a sample has a brick on
-                        // every side of it, which is asked of points a little
-                        // off it each way. One on an open sloped face has not,
-                        // and keeps the count its own brick gave it.
-                        let here: Vec<CellBrick> = holds.iter().chain(others).map(|&b| built.bricks[b]).collect();
-                        let within = |p: DVec3| {
-                            here.iter().any(|b| {
-                                b.mask == CUBE || shape_info(b.mask).is_some_and(|info| {
-                                    let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
-                                    crate::shapes::inside_shape(info, u[0], u[1], u[2])
-                                })
-                            })
-                        };
-                        let open = !bricks;
-                        for s in (0..K * K * K).filter(|s| open >> s & 1 == 1) {
-                            let p = corner + sample(s);
-                            if (0..8).all(|n| within(p + DVec3::new(if n & 1 == 0 { -1e-4 } else { 1e-4 }, if n & 2 == 0 { -1e-4 } else { 1e-4 }, if n & 4 == 0 { -1e-4 } else { 1e-4 }))) {
-                                bricks |= 1 << s;
-                            }
-                        }
-                    }
                     // A sample exactly on the form's surface is on neither side of
                     // it, so it agrees with whatever the bricks do there. Counted
                     // as outside, as a strict test has it, every sloped brick
@@ -1038,6 +672,17 @@ fn pieces(built: &Built, probe: &Probe, axis: usize, layer: i32, out: &mut Strin
     writeln!(out).unwrap();
 }
 
+/// The settings of `spec` alone, every value, with nothing built: a
+/// report of a form too large to build, which [`report`] refuses as its
+/// build does (the user, 2026-11-20: "I should be able to report just the
+/// values for each setting as well, which shouldn't have a brick limit").
+/// Its first line says it is settings only, and its `[spec]` section opens
+/// as a report's does, so it is read back as the form it reports.
+pub fn settings_report(spec: &Spec) -> String {
+    // (the heading keeps the format's mark, as `report`'s does)
+    format!("# arcs report 1, settings only: the form was not built, so there is no fit or comparison, and no limit on its size. Each comma setting's values are named under it.\n[spec]\n{}", text::settings_text(spec))
+}
+
 /// Build `spec` and describe the result. See the module documentation.
 pub fn report(spec: &Spec) -> Result<String, String> {
     let built = build(spec)?;
@@ -1053,14 +698,15 @@ pub fn report(spec: &Spec) -> Result<String, String> {
         built
             .bricks
             .iter()
-            .filter(|b| shape_info(b.mask).is_some_and(|s| s.kind == kind))
+            .filter(|b| !b.is_special() && shape_info(b.mask).is_some_and(|s| s.kind == kind))
             .count()
     };
+    let special = built.bricks.iter().filter(|b| b.is_special()).count();
     writeln!(w, "[fit]").unwrap();
     writeln!(w, "brick size = {}", built.grain).unwrap();
     writeln!(
         w,
-        "bricks = {} ({} cubes, {} ramps, {} tetrahedra, {} cut cubes, {} hips, {} inner corners, {} half corners)",
+        "bricks = {} ({} cubes, {} ramps, {} tetrahedra, {} cut cubes, {} hips, {} inner corners, {} half corners, {} poles, round and octagonal bricks)",
         built.bricks.len(),
         count(Kind::Cube),
         count(Kind::Ramp),
@@ -1068,7 +714,8 @@ pub fn report(spec: &Spec) -> Result<String, String> {
         count(Kind::Cut),
         count(Kind::Hip),
         count(Kind::Inner),
-        count(Kind::HalfOuter) + count(Kind::HalfInner) + count(Kind::HalfInnerInv)
+        count(Kind::HalfOuter) + count(Kind::HalfInner) + count(Kind::HalfInnerInv),
+        special
     )
     .unwrap();
     writeln!(w, "form volume = {:.2}", built.solid).unwrap();
@@ -1196,168 +843,11 @@ pub fn report(spec: &Spec) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::curves::ArchType;
+    use crate::spec::Form;
 
     fn at(x: f64, y: f64, z: f64) -> DVec3 {
         DVec3::new(x + 0.5, y + 0.5, z + 0.5)
-    }
-
-    #[test]
-    fn a_mosaic_is_read_in_every_form_it_has_been_written_in() {
-        let read = |values: &str| parse_spec(&format!("[spec]
-form = circle
-points = 0.5,0.5,0.5
-mosaic = {values}
-")).map(|spec| spec.mosaic);
-        let named = |mosaic: &crate::pattern::Mosaic| crate::pattern::STYLES[mosaic.style].name;
-        // five values, as at first: mortar, courses each moved by their own amount, level, all alike
-        let short = read("bricks,2,1,0,7").unwrap().unwrap();
-        assert_eq!((named(&short), short.size, short.bevel, short.seed, short.mortar, short.stagger, short.upright, short.uneven), ("bricks", 2, true, 7, true, -1, false, [0, 0]));
-        // eight, nine (one number for uneven), ten, and eleven (with an unevenness in depth that is no more)
-        assert_eq!(read("bricks,2,0,0,7,0,50,1").unwrap().unwrap().stagger, 50);
-        assert_eq!(read("bricks,2,0,0,7,0,50,1,30").unwrap().unwrap().uneven, [30, 30]);
-        let ten = read("bricks,3,1,0,7,0,50,1,40,30").unwrap().unwrap();
-        assert_eq!((ten.bevel, ten.mortar, ten.upright, ten.uneven), (true, false, true, [40, 30]));
-        assert_eq!(read("cobblestone,2,0,0,7,1,-1,0,60,50,70").unwrap().unwrap().uneven, [60, 50]);
-        // only bricks are bevelled, whatever a file says; a bevel once had a depth, and any depth is a bevel
-        assert!(!read("cobblestone,2,1,0,7").unwrap().unwrap().bevel && read("bricks,2,3,0,7").unwrap().unwrap().bevel);
-        // planks' grooves and cobblestone's sunk mortar are the twelfth value, and are written and read back as it
-        assert!(read("cobblestone,2,0,0,7,1,-1,0,60,60,0,1").unwrap().unwrap().bevel && read("planks,2,0,0,7,1,-1,0,0,0,0,1").unwrap().unwrap().bevel);
-        assert!(!read("cobblestone,2,1,0,7,1,-1,0,60,60,0,0").unwrap().unwrap().bevel && !read("rug,2,0,0,7,1,-1,0,0,0,0,1").unwrap().unwrap().bevel);
-        for style in ["planks", "cobblestone", "bricks"] {
-            let depth = crate::pattern::Mosaic { style: crate::pattern::STYLES.iter().position(|s| s.name == style).unwrap(), bevel: true, ..ten };
-            assert_eq!(parse_spec(&spec_text(&Spec { mosaic: Some(depth), ..Spec::default() })).unwrap().mosaic, Some(depth), "{style}");
-        }
-        // the styles that are gone: masonry by how uneven it was, slabs as uneven bricks with no bevel, a snowflake as no pattern
-        assert_eq!(named(&read("masonry,2,1,0,7,1,-1,0,20").unwrap().unwrap()), "bricks");
-        assert_eq!(named(&read("masonry,2,1,0,7,1,-1,0,80").unwrap().unwrap()), "cobblestone");
-        let slabs = read("slabs,2,2,0,7").unwrap().unwrap();
-        assert_eq!((named(&slabs), slabs.bevel, slabs.uneven), ("bricks", false, [60, 40]));
-        assert_eq!(read("snowflake,2,1,0,7").unwrap(), None);
-        assert_eq!(read("none").unwrap(), None);
-        // what is written is read back the same
-        let text = spec_text(&Spec { mosaic: Some(ten), ..Spec::default() });
-        assert_eq!(parse_spec(&text).unwrap().mosaic, Some(ten));
-        // and what is no mosaic is refused
-        for wrong in ["bricks,2,0,0", "bricks,2,0,0,7,1", "bricks,2,0,0,7,1,50,0,1,2,3,1,4", "tartan,2,0,0,7", "bricks,2,x,0,7"] {
-            assert!(read(wrong).is_err(), "{wrong} was read");
-        }
-    }
-
-    #[test]
-    fn a_spec_survives_being_written_and_read() {
-        let specs = [
-            Spec::default(),
-            Spec {
-                form: Form::Arch(ArchType::Catenary),
-                points: vec![at(-8.0, 0.0, 0.0), at(8.0, 0.0, 2.5)],
-                weights: vec![1.0, 2.5],
-                rise: Some(6.5),
-                stretch: DVec3::new(1.0, 0.5, 2.0),
-                cut: Some((-0.5, f64::INFINITY)),
-                fill: true,
-                closed: true,
-                tube: true,
-                protrude: true,
-                plane: 0,
-                wedges: false,
-                flip: [true, false, true],
-                symmetric: true,
-                mirror: [false, true, false],
-                turned: 7,
-                grid: [0.0, 0.6, 0.0, 0.8],
-                grid_at: [3.0, -1.5, 20.0],
-                on_grid: 2,
-                pulls: vec![(DVec3::new(1.0, 2.5, -3.0), DVec3::new(0.0, 0.5, 4.0))],
-                pull_reach: 6.5,
-                simplify: 0.25,
-                grain: 0,
-                budget: 2500,
-                thick: 3.5,
-                depth: 7,
-                radius: 12.5,
-                max_ext: 40,
-                stones: Some(crate::pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
-                mosaic: Some(crate::pattern::Mosaic { style: 1, size: 3, bevel: false, border: 2, seed: 41, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }),
-                blend: Some(2.5),
-                carve: true,
-                hedge: true,
-                tree: crate::tree::Tree { kind: crate::tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, hang: 55, lights: 2, shine: false, bloom: crate::tree::Bloom { flower: crate::tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: true } },
-                furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 9, board: 1, shelves: 0, spacing: 8, bay: 0, plinth: 0, back: true, moulding: false, books: 100, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) },
-                maze: crate::maze::Maze { kind: crate::maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: true },
-                import: crate::mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: crate::mesh::Up::X, fitter: crate::mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
-                program: crate::rewrite::form::Program { name: "My castle-2".into(), imported: true, size: [7, 128, 1], cell: 20, seed: 18446744073709551615, finish: crate::rewrite::Finish::Plain, limit: 123456, stop: Some(4321) },
-            },
-            Spec { form: Form::Imported, points: vec![at(0.5, 0.5, 20.0)], radius: 20.0, fill: true, import: crate::mesh::Import { name: "fedcba9876543210.ply".into(), mesh: None, up: crate::mesh::Up::Z, fitter: crate::mesh::Fitter::Smoothed, loose: 0, colours: 0, smooth: 0 }, ..Spec::default() },
-            Spec { form: Form::Program, points: vec![at(2.0, -3.0, 0.0)], program: crate::rewrite::form::Program { seed: 6, stop: None, ..crate::rewrite::form::Program::of("ModernHouse", false) }, ..Spec::default() },
-            Spec { form: Form::Tree, points: vec![at(3.0, -4.0, 0.0)], radius: 30.0, rise: Some(90.0), tree: crate::tree::Tree { kind: crate::tree::Kind::Oak, seed: 7, fullness: 100, count: 2, bend: 0, extras: false, girth: 50, baubles: 0, tinsel: false, hang: 80, lights: 0, shine: true, bloom: Default::default() }, ..Spec::default() },
-            Spec { form: Form::Tree, points: vec![at(0.0, 0.0, 0.0)], radius: 20.0, rise: Some(24.0), tree: crate::tree::Tree { seed: 4, fullness: 80, bend: 15, extras: true, bloom: crate::tree::Bloom { flower: crate::tree::Flower::WaterLily, tilt: 90, turn: 359, stem: false, fallen: true }, ..crate::tree::Tree::of(crate::tree::Kind::Flower) }, ..Spec::default() },
-            Spec { form: Form::Furniture, points: vec![at(0.0, 2.0, 30.0)], radius: 30.0, stretch: DVec3::new(0.6, 0.15, 1.0), furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 12345678901234567890, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: false, moulding: true, books: 35, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) }, ..Spec::default() },
-            Spec { form: Form::Furniture, points: vec![at(1.0, 2.0, 11.5)], radius: 5.5, stretch: DVec3::new(1.0, 1.0, 2.0), furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Chair, seed: 77, books: 40, style: crate::furniture::Style::Industrial, count: 3, choice: 2, second: 1, extra: true, shine: false, ..crate::furniture::Furniture::of(crate::furniture::Kind::Chair) }, ..Spec::default() },
-            Spec { form: Form::Furniture, points: vec![at(1.0, 2.0, 28.0)], radius: 5.0, furniture: crate::furniture::Furniture { style: crate::furniture::Style::Random, ..crate::furniture::Furniture::of(crate::furniture::Kind::Trellis) }, ..Spec::default() },
-        ];
-        // a save from before a trunk's width could be set has no number for it, and its tree is as it was
-        assert_eq!(parse_spec("form = tree
-tree = oak,7,100,2,0,0").unwrap().tree.girth, 100);
-        assert_eq!(parse_spec("form = tree
-tree = oak,7,100,2,0,0,900").unwrap().tree.girth, 200);
-        // a pine from when it had one tickbox for its decorations: ticked, it has them all; unticked, none
-        let old = parse_spec("form = tree
-tree = pine,1,60,15,50,1").unwrap().tree;
-        assert_eq!((old.extras, old.baubles, old.tinsel, old.lights, old.shine), (true, 50, true, 1, true));
-        let plain = parse_spec("form = tree
-tree = pine,1,60,15,50,0").unwrap().tree;
-        assert_eq!((plain.extras, plain.baubles, plain.tinsel, plain.lights), (false, 0, false, 0));
-        // a save from before forms could be joined has no line for it, and one out of range is refused
-        assert_eq!(parse_spec("form = sphere").unwrap().blend, None);
-        assert_eq!(parse_spec("blend = 0").unwrap().blend, Some(0.0));
-        assert!(["blend = 7", "blend = -1", "blend = inf", "blend = nan", "blend = round"].iter().all(|line| parse_spec(line).is_err()));
-        // a save from before meshes could be opened has no line for one; a name that is not a mesh's own name is refused, a path most of all
-        assert_eq!(parse_spec("form = sphere").unwrap().import, Spec::default().import);
-        assert_eq!(parse_spec("form = imported").unwrap().import.name, "");
-        assert!(["import = ../../x.glb", "import = C:\\x.glb", "import = model.glb", "import = 0123456789abcdef.glb,q"].iter().all(|line| parse_spec(line).is_err()));
-        // nor has one from before a form could be taken away
-        assert!(!parse_spec("blend = 2").unwrap().carve && parse_spec("carve = true").unwrap().carve && parse_spec("carve = 1").is_err());
-        let old = parse_spec("form = furniture
-furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
-        assert_eq!(old, crate::furniture::Furniture { seed: 7, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: false, moulding: true, books: 35, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) });
-        assert!(parse_spec("furniture = chair,1,2,0,11,34,3,1,1,85,gothic").is_err() && parse_spec("furniture = chair,1,2,0,11,34,3,1,1,85,modern,1,2,3,1,1,9").is_err());
-        // nor has one from before a form could be built as hedge
-        assert!(!parse_spec("form = arch round").unwrap().hedge && parse_spec("hedge = true").unwrap().hedge && parse_spec("hedge = 1").is_err());
-        // a save from before there were rule programs has no line for one; a name alone is the program as it starts; numbers out of range are brought within it; and what is no plain name, a path most of all, is refused
-        assert_eq!(parse_spec("form = sphere").unwrap().program, crate::rewrite::form::Program::default());
-        assert_eq!(parse_spec("form = program\nprogram = SeaVilla").unwrap().program, crate::rewrite::form::Program::of("SeaVilla", false));
-        let wild = parse_spec("program = imported:Castle,0,9999,-4,99,3,plain,99999999,88888888").unwrap().program;
-        assert_eq!((wild.size, wild.cell, wild.limit, wild.stop), ([1, crate::rewrite::form::MOST_SIDE, 1], crate::rewrite::bricks::MOST_SCALE, crate::rewrite::form::MOST_LIMIT, Some(crate::rewrite::form::MOST_LIMIT)));
-        for bad in ["program = ../secrets", "program = C:/Users/me/x.xml", "program = imported:a/b", "program = ", "program = Escher,8,8,8,4,1,rounded", "program = Escher,8,8,8,4,-1", "program = Escher,8,8,8,4,1,plain,5,end,more"] {
-            assert!(parse_spec(bad).is_err(), "{bad} was read");
-        }
-        for spec in specs {
-            assert_eq!(parse_spec(&spec_text(&spec)).unwrap(), spec);
-        }
-        for form in [
-            Form::Arc,
-            Form::Circle,
-            Form::Spline,
-            Form::Bezier,
-            Form::Sphere,
-            Form::Torus,
-            Form::Revolve,
-            Form::Pyramid,
-            Form::Cube,
-        ] {
-            let spec = Spec {
-                form,
-                ..Spec::default()
-            };
-            assert_eq!(parse_spec(&spec_text(&spec)).unwrap().form, form);
-        }
-        assert!(parse_spec("form = teapot")
-            .unwrap_err()
-            .contains("unknown form"));
-        assert!(parse_spec("radius = wide").unwrap_err().contains("line 1"));
-        assert!(parse_spec("colour = red")
-            .unwrap_err()
-            .contains("unknown key"));
     }
 
     #[test]
@@ -1367,7 +857,6 @@ furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
             points: vec![at(0.0, 0.0, 6.0)],
             radius: 6.0,
             fill: true,
-            simplify: 0.25,
             ..Spec::default()
         };
         let text = report(&spec).unwrap();
@@ -1510,7 +999,6 @@ furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
                     rise,
                     thick,
                     depth: 1,
-                    simplify: 0.25,
                     ..Spec::default()
                 };
                 let built = build(&spec).unwrap();
@@ -1550,7 +1038,6 @@ furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
             points: vec![at(0.0, 0.0, 0.0)],
             radius: 9.0,
             fill: true,
-            simplify: 0.25,
             ..Spec::default()
         };
         let built = build(&spec).unwrap();
@@ -1602,5 +1089,22 @@ furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
         // and with nothing kept of what the form holds, as a form measured once is
         let unkept = scan(&probe, &built, true, None, Threads::forced(3)).unwrap();
         assert!(told(&one) == told(&unkept));
+    }
+
+    /// A report of the settings alone is written for a form far over the
+    /// limits, which a cell-by-cell report refuses as its build does: it
+    /// builds nothing, says so on its first line, names each comma
+    /// setting's values, and reads back as the form it reports.
+    #[test]
+    fn a_settings_report_is_written_for_a_form_too_large_to_build() {
+        let maze = crate::maze::Maze { rings: 6, ..crate::maze::Maze::default() };
+        let spec = Spec { form: crate::spec::Form::Maze, points: vec![DVec3::splat(0.5)], radius: 30_000.0, thick: 3.0, rise: Some(8.0), maze, most_cells: 1_000, ..Spec::default() };
+        assert!(report(&spec).is_err());
+        // (processor time, which a machine busy with the other tests does not lengthen: see `par::meter`)
+        let (text, took) = crate::par::meter::processor_time(|| settings_report(&spec));
+        assert!(took.as_secs_f64() < 0.5, "{took:?} of processor time");
+        assert!(text.lines().next().unwrap().contains("settings only") && !text.contains("[fit]"), "{text}");
+        assert!(text.contains("\nmaze = theta,6,") && text.contains("\n#   kind = theta\n#   rings = 6\n"), "{text}");
+        assert_eq!(spec_text(&parse_spec(&text).unwrap()), spec_text(&spec));
     }
 }

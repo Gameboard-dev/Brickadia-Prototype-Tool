@@ -1,11 +1,10 @@
 # Future work
 
 What is planned and not yet built: more for Claude to do, what remains
-for joined forms, the patterns, the plants and the furniture, what
-remains for rule programs (MarkovJunior's language, which the editor now
-runs), and a plan for forms made by other programs (meshes generated
-from a prompt). None of it changes how forms are fitted today
-(see [algorithm.md](algorithm.md)).
+for joined forms, the patterns, the plants and the furniture, and what
+the fitter for meshes made by other programs still lacks. None of it
+changes how forms are fitted today (see [algorithm.md](algorithm.md)).
+The overhaul under way is planned in [plan/README.md](plan/README.md).
 
 ## More for Claude to do through MCP
 
@@ -39,6 +38,8 @@ settled onto the cells of the form it joins, and is joined at the forms'
 own brick size where they share one. How it is done, what it costs and
 where it falls short are in [algorithm.md](algorithm.md), "Forms joined on
 purpose". What remains:
+
+- **One Plant size for a whole landscape.** A slider on the Landscape that makes every plant Randomize set larger or smaller at once, as one step to undo (the user, 2026-11-20, for later).
 
 - **A layout for the seam.** The seam is evened out and laid with
   stretched ramps and corner pieces, which took a tenth off its
@@ -111,15 +112,10 @@ and gives the reasons.
 | Mosaic floor | **medallions**, **planks** | a few figures repeated, with bands of a distance measure switched on and off; boards of lengths drawn from the seed |
 | Persian rug | **rug** | a medallion carpet: borders, a medallion of lobed layers, corner pieces, and a field of scrolls packed circle by circle |
 
-A save made by an earlier version may name a pattern that is gone. It
-opens as bricks or cobblestone, whichever is nearer, or with no pattern.
-
-Wave function collapse was written and tried, and the solver remains in
-[core/src/wfc.rs](../core/src/wfc.rs) with its tests. Its rules reach a
-few tiles, so it could not give a stone a size, a rug a medallion at its
-middle, or a floor its symmetry, and the floors it made from small samples
-were even and aimless. A pattern made only of small repeated motifs is
-the case it still suits, and no such pattern is planned yet.
+Wave function collapse was written and tried, and later removed. Its
+rules reach a few tiles, so it could not give a stone a size, a rug a
+medallion at its middle, or a floor its symmetry, and the floors it made
+from small samples were even and aimless.
 
 What remains:
 
@@ -173,8 +169,8 @@ flowers and a bed of them, a single flower head, reeds and grass, each
 grown by its own method ([algorithm.md](algorithm.md), section 7.10).
 What remains:
 
-- **More plants still.** A lily, a fern, a cactus and a bamboo have rules
-  of their own that are not written. A hedge still cannot fork or meet
+- **More plants still.** A lily and a fern other than the tree fern have
+  rules of their own that are not written. A hedge still cannot fork or meet
   another at a tee.
 - **Hedge on other forms.** An arch can be built as hedge, grown over
   its distance function ([algorithm.md](algorithm.md), section 7.10). A
@@ -192,7 +188,7 @@ What remains:
   from one kind of petal. A dahlia was built from it and taken out: sixty
   petals four cells wide were confetti from above at 48 cells across. It
   would read at twice the size, so it could be offered above some spread.
-  A camellia, a lily and an orchid are not written.
+  A camellia and a lily are not written.
 - **A rose from straight above.** From the side and at three quarters
   the rose shows separate cupped petals. From straight above it shows
   arcs of petal with dark gaps between them and no clear spiral in its
@@ -301,27 +297,16 @@ be. That rules out the GPL generators (Veloren's `tree.rs`,
 friggog/tree-gen, Blender's Sapling add-on and Arbaro) and proctree.js,
 which carries no licence.
 
-## Forms made by other programs
+## Meshes made by other programs
 
-Two requests share one piece of work. A MarkovJunior model produces a grid
-of coloured cells, and a text-to-3D model produces a triangle mesh. Neither
-is one of the editor's forms, so each needs a way in, and both then need
-fitting with bricks. Of the plan below, the MarkovJunior part is built
-and the rest is not. It was written on
-2026-11-16 from each project's public page and licence file, read that day.
-
-One part of it has since been built: a mesh from a file. Four ways of
-fitting one were tried and measured, and the Imported form builds a
-mesh by the best of them, from a `.glb`, `.obj` or `.ply` file, in the
-mesh's own colours
+The Imported form builds a mesh from a `.glb`, `.obj` or `.ply` file, in
+the mesh's own colours
 ([algorithm.md, section 7.13](algorithm.md#713-meshes-made-by-other-programs),
-[features.md](features.md#meshes-from-files)). The rest of the plan
-below is not built: grids of coloured cells and MarkovJunior, the
-generator that would make a mesh from a prompt, and the `.vox` and
-picture readers. What the mesh fitter itself still lacks is listed at
-the end of that section of algorithm.md.
+[features.md](features.md#meshes-from-files)). Making a mesh from a typed
+prompt, on the player's own computer, is planned for phase 9 of the
+overhaul in [plan/trellis.md](plan/trellis.md).
 
-The largest thing it lacks, measured on real meshes from a
+The largest thing the fitter lacks, measured on real meshes from a
 reconstruction network, is a layout for a whole face. A roof that is one
 slope comes out as a field of mixed pieces, because each stretched piece
 is chosen by the triangle nearest it and a real mesh's triangles all
@@ -344,263 +329,26 @@ done:
 4. Cut the search for stretched pieces down to the sizes a region's
    plane allows, and share their laying over threads by region.
 
-### What the two need in common
+Zhou, Chen and Xu's method for building architectural models from bricks
+([doi:10.1111/cgf.13603](https://doi.org/10.1111/cgf.13603)) suggests two
+more steps before fitting. Its abstract names the features it keeps as
+repeating components, shape details and planarity; the full text could
+not be opened when this was written, so both are to be checked against
+the paper before either is built.
 
-A new form, **Imported**, holds what another program made: a grid of
-cells, or a mesh. It has a size in microbricks, a seed where the source has
-one, and the usual place, grid, colours and quarter turns. Its bricks come
-from one of two fitters, chosen in the panel.
-
-- **Blocks.** Each cell of a grid becomes a cube of a whole number of
-  microbricks, and cubes of one colour are joined into the largest boxes
-  ([`pattern::joined`](../core/src/pattern.rs) does this today for the
-  tiles of a pattern). The result is exact and has no sloped brick. It
-  suits a model whose cells are meant to be seen as cells, such as a
-  dungeon or a pixel picture.
-- **Smoothed.** The grid or mesh is turned into a distance function and
-  given to the fitters every other form uses, so a staircase of cells that
-  stands for a roof becomes ramps and a round tower becomes wedges
-  ([algorithm.md](algorithm.md), sections 4 and 5). A grid's distance
-  function is read from its cells, smoothed over one cell. A mesh's is its
-  distance to the nearest triangle, signed by the winding number, which
-  still gives an inside and an outside when the mesh has holes or
-  overlapping shells, as generated meshes often have.
-
-The second fitter is where Zhou, Chen and Xu's method applies
-([doi:10.1111/cgf.13603](https://doi.org/10.1111/cgf.13603)). Their
-abstract says the system keeps an architectural model's visual features,
-which it names as repeating components, shape details and planarity, and
-maps them to brick types, after deforming the mesh so that it agrees with
-the positions bricks can take. Its brick library is 11 cuboid, 13 sloping
-and 5 circular bricks. The full text could not be opened when this was
-written, so the three ideas below are taken from the abstract and are to be
-checked against the paper before any is built.
-
-- **Planes snapped to the grid.** A large flat face a fraction of a cell
-  off the grid is fitted as a ragged surface. Finding the mesh's large
-  planes and moving each to the nearest grid plane first makes a wall one
-  layer of boxes. This is the paper's deformation step, and it matters
-  only for meshes: a MarkovJunior grid is on the grid already.
 - **Repeats fitted once.** A model built from tiles repeats the same block
-  of cells many times. Fitting each distinct block once and copying its
-  bricks gives every window the same bricks and costs one fit, where
-  fitting the whole grid would cost one for each copy and could lay two
-  identical windows differently.
+  many times. Fitting each distinct block once and copying its bricks
+  gives every window the same bricks and costs one fit.
 - **Features kept at least two cells thick.** A railing or a mullion
   thinner than a brick is lost by any fitter. Thickening it to the least a
   brick can show keeps it, at the cost of exactness there.
 
-Brickadia's wedges stretch to any whole-number slope, which the paper's 13
-fixed sloping bricks do not, so the existing fitters are kept and the paper
-supplies the three steps before them. Its layout search for bricks that
-hold together is not needed: a brick in the game does not fall.
+What could go wrong:
 
-A form has eight colour numbers today
-([`MOST_COLOURS`](../editor/src/paint.rs)). MarkovJunior's palette has 16
-and more, and a mesh's texture has thousands. An Imported form therefore
-carries its own list of colours, reduced to 32 at most by grouping the
-nearest together, and each brick takes the colour of the cell or the
-triangle nearest its middle. A sloped brick is one colour, as everywhere.
-
-### MarkovJunior
-
-This part is built, and differently from the plan that stood here. The
-plan was to start the original C# program and read the file it wrote,
-and to port the language to Rust later only if that was used. The port
-came first: an interpreter for the language is in
-[core/src/rewrite/](../core/src/rewrite.rs), the form is **Rule
-program**, and seven of the original's programs come with the editor
-(see [features.md](features.md#rule-programs) and
-[algorithm.md](algorithm.md), section 7.14). Starting the original was
-dropped because it needs .NET installed and gives a result only when it
-has finished, and the point of these programs in an editor is to watch
-them grow and stop them.
-
-What remains:
-
-- **`observe`.** A rule node may name an end state, and the original
-  then searches for a sequence of rule applications that reaches it.
-  Its Sokoban and path-finding programs depend on this. It is the
-  largest missing part for programs written by other people: about 400
-  lines in the original (`Observation.cs` and `Search.cs`), a backward
-  pass that finds how far each cell is from its goal and a best-first
-  search over whole grids. A program that uses it is refused today.
-- **Rules kept as `.png` pictures, `convchain`, and `wfc` from a sample
-  picture.** These three serve the original's flat programs. The first
-  needs only the `png` crate the editor already builds. Each is refused
-  today with a message that names it.
-- **A check against the original.** No run of the C# program has been
-  compared with this interpreter, because .NET was not installed where
-  it was written. The random numbers differ on purpose, so the check is
-  of kind and of rates: whether ModernHouse fails on about one seed in
-  three there too, and whether each program's results look alike.
-- **Brick shapes written for a tile.** A program's cornices, railings
-  and window sills are single cells. A tileset could carry, for each
-  tile, the bricks to build it from in place of its cells, so that a
-  cornice is a wedge. This was not tried: it needs shapes drawn by hand
-  for each of the original's tilesets, and it should be shown in
-  pictures to improve a building before it is kept.
-- **Roofs and slopes that are not flights.** The wedge finish fills
-  flights of two steps or more. A single step is left square, since it
-  is also the edge of every slab, so a low parapet or a one-step roof
-  edge stays stepped.
-- **A file dropped on the window, tried by hand.** A dropped `.xml`
-  file is brought in as a program (`State::drop_file`, which the
-  window's loop over dropped files offers each file to before it opens
-  one as a mesh). The function is tested; a file has not been dragged
-  onto the window to see it happen.
-- **A picker for the file.** A path is typed or pasted. A file dialog
-  is a crate for each of three systems' dialogs, which the project has
-  so far done without.
-- **The time to open a save.** A save keeps settings and no bricks, so
-  opening one runs each program again: ten seconds for a CarmaTower.
-  The window keeps answering while it does. Keeping finished grids in a
-  folder beside the saves would make this instant, at the price of a
-  second place for a form to be read from.
-
-### A form from a prompt
-
-**Cube cannot be used as asked.** The licence file in
-[Roblox/cube](https://github.com/Roblox/cube/blob/main/LICENSE) is titled
-"CUBE3D RESEARCH-ONLY RAIL-MS LICENSE", covers "Cube3d-v0.1 and related
-inference code", and allows academic or research use only. Making builds
-to play with in Brickadia is not research, so wiring Cube into Brickloft
-would put every player who used it outside the licence. Two things are
-unclear and would need Roblox's answer: the model card for the current
-weights, `cube3d-v0.5`, says only "openrail", and the licence file names
-the older version. Until Roblox says otherwise the research-only text is
-the one to go by. Cube would also be a poor fit on other grounds: it asks
-for a graphics card with 16 GB of memory, or 24 GB for its fast mode, and
-its meshes have no colour.
-
-**The route chosen: Rust from the prompt to the bricks.** The player asked
-for no Python, and a second search (2026-11-16) found the parts in Rust.
-No model that turns text straight into a mesh has been ported to Rust, so
-the prompt goes by way of a picture:
-
-1. **Prompt to picture.** [Candle](https://github.com/huggingface/candle),
-   Hugging Face's machine-learning library in Rust (MIT or Apache 2.0),
-   runs Stable Diffusion 1.5, 2.1 and SDXL. The picture asked for is one
-   object, whole, on a plain ground.
-2. **Picture to mesh.** [Lux3D](https://github.com/FerrisMind/candle-3d)
-   (Apache 2.0) runs TripoSR in Rust on Candle and writes the mesh as OBJ,
-   GLB or PLY. TripoSR's code and weights are MIT, and it asks for about
-   6 GB of graphics memory. Lux3D's page gives 1.2 s for the neural pass
-   on an RTX 3060 with CUDA and 3 to 5 s on its Vulkan and WGPU backends,
-   which it calls experimental.
-3. **Mesh to bricks**, as described above.
-
-The computer this was planned on has an RTX 4060 Ti with 8 GB and 32 GB of
-memory, which is enough for both steps one after the other and not for
-TRELLIS (16 GB).
-
-**What trying it showed.** The four things that were not known when this
-was planned have been tried, first in a trial and then in the generator
-itself, which is built and described in [generate.md](generate.md).
-
-- Lux3D builds and runs here, on CUDA and on Vulkan. It is still one
-  author's project with no release, and it depends on that author's fork
-  of Candle, so the generator pins both by commit.
-- Stable Diffusion's pictures give TripoSR a clean single object less
-  than half the time. The ground is removed without a model, by its
-  colour, because the ground removers that were found are licensed for
-  non-commercial use or state no licence. Several pictures are therefore
-  made for a prompt and ranked, and the player chooses.
-- The meshes are good enough to fit when the picture is good: one whole
-  object, on a plain ground, seen from near level. generate.md has what
-  the five prompts tried gave.
-- Stable Diffusion 1.5 is under CreativeML OpenRAIL-M, which restricts
-  uses and not who may use the model. Its list of restricted uses is
-  shown before the weights are downloaded. Versions 2.1, SDXL and Turbo
-  were not needed and their licences were not read further.
-
-**How it sits in Brickloft.** The machine-learning libraries are large
-and slow to compile, and the editor's rule is few dependencies. The
-generator is therefore a second program, `brickloft-generate`, in Rust,
-in a workspace of its own beside the editor's, built only when asked
-for. The editor is to start it as a program and a list of arguments,
-never through a shell. That part is not built; generate.md lists what
-it needs. The plan for it:
-
-1. **Settings.** The panel's Imported form has a "Generative prompt" box
-   and a Generate button.
-2. **Asking whether it can run.** The editor starts the generator with
-   `check`. It answers in one line of JSON: which device it would use,
-   how much memory that device has free, and whether the weights are in
-   the editor's own folder. For each of the two steps it says whether the
-   step can run, and why not in a sentence the panel can show, such as
-   "making a mesh needs about 3.6 GB of free graphics memory and there is
-   2.1 GB". The weights are 3.8 GB; they are downloaded once, when the
-   player asks, after the panel has shown each model's licence.
-3. **Generating.** The prompt is one argument, 500 characters at most.
-   The generator prints a line of progress for each step. It makes
-   several pictures and returns them ranked; the panel shows them and
-   the player picks one, which is then made into a mesh. Cancel closes
-   the generator's input, which stops it. Generation takes from ten
-   seconds to a few minutes, so it runs beside the editor and never
-   holds the window.
-4. **Reading the mesh.** The generator writes a `.glb` file with a
-   colour for each vertex, Y up and standing on the ground. The Imported
-   form opens it with the editor's own reader, which refuses what is too
-   large or malformed, and fits it as described above.
-5. **Keeping it.** The same prompt and seed give the same picture on one
-   computer, and nearly the same on another. The mesh is still saved in
-   the editor's own folder like any opened mesh, and a save names it, so
-   a form does not depend on the generator being there.
-
-Nothing leaves the computer but the one download of the weights.
-
-**Models set aside.** Each would need Python, which is why none is used.
-
-| Model | Licence | Why not |
-|---|---|---|
-| [TRELLIS](https://github.com/microsoft/TRELLIS) (Microsoft) | MIT for models and most code | Python; 16 GB NVIDIA card; Lux3D lists a TRELLIS.2 family in Rust, not yet looked at |
-| [Shap-E](https://github.com/openai/shap-e) (OpenAI) | MIT for the code | Python; no port to Rust was found |
-| LLaMA-Mesh (NVIDIA) | its page says non-commercial (NSCLv1) | a language model that writes a mesh as text; licence and coarse results |
-| Hunyuan3D-2 (Tencent) | excludes the European Union, the United Kingdom and South Korea, as copies of its licence read | Python; not usable where the licence does not reach |
-| Cube (Roblox) | research only | see above |
-
-### Order of work
-
-| Step | What it gives | Depends on |
-|---|---|---|
-| 1 | The Imported form, the `.vox` and picture readers, the Blocks fitter, its own colours | nothing; any MagicaVoxel file can be opened |
-| 2 | Calling MarkovJunior: dropped, since its language is now run in Rust (see MarkovJunior above) | |
-| 3 | The Smoothed fitter for grids, with repeats fitted once | step 1 |
-| 4 | The OBJ reader, a mesh's distance function, the Smoothed fitter for meshes | step 3 |
-| 5 | `brickloft-generate` (built: [generate.md](generate.md)) and the panel's prompt box (not built) | the Imported form, which is built |
-| 6 | Planes snapped to the grid, thin features kept | step 4, and a reading of the paper |
-| 7 | MarkovJunior read in Rust: built, as the Rule program form | |
-
-The player asked for the prompt first (2026-11-16), so the order worked
-in is the trial of Candle and Lux3D, then steps 1, 4 and 5 with the Blocks
-fitter left out, and MarkovJunior (steps 2, 3 and 7) afterwards.
-
-### What is to be decided first
-
-- Two questions that stood here are settled. The player looked at the
-  trial's meshes and said to go on (2026-11-16), and chose the local
-  route knowing that it means a second program and several gigabytes of
-  weights downloaded when asked for.
-- Whether to ship the generator built for Vulkan or for CUDA.
-  [generate.md](generate.md#measurements) has what each costs.
-- Whether to ask Roblox about Cube's licence, or to leave Cube out.
-
-### What could go wrong
-
-- **A grid made for cells may not want smoothing.** A staircase in a
-  MarkovJunior model may be meant as a staircase. Blocks stays the usual
-  fitter for grids, and Smoothed is chosen by the player.
-- **Brick counts.** A grid 100 cells a side at 4 microbricks a cell is 64
-  million cells before joining. The limits a form already has apply, and
-  the size offered is held to what they allow.
 - **Generated meshes are rough.** They have thin sheets, floating pieces
   and no flat faces. The winding number handles the first two; a mesh may
-  still fit badly, and the panel should show the mesh beside its bricks so
-  the player can judge.
-- **Licences change.** The generator records the licence each model's
-  weights were under when it was written, and shows it before the
-  download.
-- **A young dependency.** Lux3D may stop being kept up. The generator is
-  a program of its own so that it can be replaced without touching the
-  editor.
+  still fit badly, and the editor should show the mesh beside its bricks
+  so the player can judge.
+- **Brick counts.** A mesh fitted at a large size can ask for millions of
+  cells. The limits a form already has apply, and the size offered is held
+  to what they allow.

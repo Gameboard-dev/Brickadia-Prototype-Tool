@@ -117,9 +117,18 @@ pub enum ArchType {
     /// two straight sides
     Triangular,
     Elliptical,
-    Parabolic,
     /// the shape a hanging chain takes, upside down
     Catenary,
+    /// Two feet and a control point off the curve, with a weight: the
+    /// rational quadratic Bézier curve through the feet, pulled towards the
+    /// control (see [`Control`]). At weight 1 it is a parabola, under 1
+    /// part of an ellipse and over 1 part of a hyperbola, and with the
+    /// control where the feet's tangents meet and the weight the cosine of
+    /// half the arc's angle, an exact arc of a circle (docs/plan/
+    /// architecture.md §3.1). It took the place of the Parabolic type on
+    /// 2026-11-18: the user asked for it, and the parabola is this at
+    /// weight 1.
+    Conic,
 }
 
 pub const ARCH_TYPES: [ArchType; 6] = [
@@ -127,9 +136,32 @@ pub const ARCH_TYPES: [ArchType; 6] = [
     ArchType::Pointed,
     ArchType::Triangular,
     ArchType::Elliptical,
-    ArchType::Parabolic,
     ArchType::Catenary,
+    ArchType::Conic,
 ];
+
+/// A Conic arch's control point and weight (see [`ArchType::Conic`]). The
+/// other types take no notice of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Control {
+    /// the point the curve is pulled towards, which it does not pass through
+    pub at: DVec3,
+    /// how hard it pulls, above 0
+    pub weight: f64,
+}
+
+impl Control {
+    /// The control over the middle of feet `a` and `b`, along `up`, that
+    /// with `weight` puts the crown `rise` above them: at `rise (1 + w) / w`,
+    /// since the crown of a rational quadratic Bézier with end weights 1 is
+    /// at `w H / (1 + w)` of the control's height `H` (architecture.md
+    /// §3.1). A stained-glass window's head is made by this and [`arch`].
+    pub fn over(a: DVec3, b: DVec3, rise: f64, weight: f64, up: DVec3) -> Control {
+        let x = (b - a).normalize_or_zero();
+        let y = (up - x * up.dot(x)).normalize_or_zero();
+        Control { at: (a + b) / 2.0 + y * rise * (1.0 + weight) / weight, weight }
+    }
+}
 
 impl ArchType {
     /// The crown height that suits a half-span of `h`: a semicircle's, or an
@@ -144,12 +176,20 @@ impl ArchType {
 
 /// An arch springing from `a` and `b` and rising `rise` above the chord along
 /// `up`. Returns the path and the normal of the plane it lies in.
+///
+/// A Conic arch is pulled towards `control` and does not read `rise`. With
+/// no control it is the one over the middle that crowns at `rise` with
+/// weight 1 (see [`Control::over`]), which is a parabola: what the
+/// Parabolic type was. Every arch type goes through here, the Conic among
+/// them, so that whatever takes its head from an arch (the stained-glass
+/// window of phase 6) has all of them.
 pub fn arch(
     a: DVec3,
     b: DVec3,
     kind: ArchType,
     rise: f64,
     up: DVec3,
+    control: Option<Control>,
 ) -> Result<(Vec<DVec3>, DVec3), String> {
     let h = a.distance(b) / 2.0;
     if h < 1e-9 {
@@ -167,6 +207,18 @@ pub fn arch(
     let mid = (a + b) / 2.0;
     let at = |px: f64, py: f64| mid + x * px + y * py;
     let s = rise;
+    if kind == ArchType::Conic {
+        let c = control.unwrap_or_else(|| Control::over(a, b, s, 1.0, up));
+        if !(c.weight > 0.0 && c.weight.is_finite()) {
+            return Err("the conic arch's weight must be above 0".into());
+        }
+        // (its plane is the feet's and the control's, as a circle's is its three points': see `circle3`)
+        let n = (b - a).cross(c.at - a);
+        if n.length_squared() <= 1e-12 * (b - a).length_squared() * (c.at - a).length_squared() {
+            return Err("the conic arch's control point is in line with its feet".into());
+        }
+        return Ok((rational_bezier(&[a, c.at, b], &[1.0, c.weight, 1.0])?, n.normalize()));
+    }
     let path = match kind {
         ArchType::Round => {
             let r = (h * h + s * s) / (2.0 * s);
@@ -190,7 +242,6 @@ pub fn arch(
         }
         ArchType::Triangular => vec![a, at(0.0, s), b],
         ArchType::Elliptical => flatten(|t| at(-h * t.cos(), s * t.sin()), 0.0, PI),
-        ArchType::Parabolic => flatten(|t| at(t, s * (1.0 - (t / h) * (t / h))), -h, h),
         ArchType::Catenary => {
             // solve k (cosh(h / k) - 1) = s for k; the left side falls as k grows
             let (mut lo, mut hi) = (h * 1e-3, h * 1e6);
@@ -205,6 +256,7 @@ pub fn arch(
             let k = (lo * hi).sqrt();
             flatten(|t| at(t, s - k * ((t / k).cosh() - 1.0)), -h, h)
         }
+        ArchType::Conic => unreachable!("laid above"),
     };
     Ok((dedupe(path), x.cross(y)))
 }
@@ -236,28 +288,31 @@ pub fn catmull_rom(points: &[DVec3], closed: bool) -> Result<Vec<DVec3>, String>
     let mut out = Vec::new();
     let spans = if closed { n } else { n - 1 };
     for i in 0..spans as isize {
-        let (p0, p1, p2, p3) = (get(i - 1), get(i), get(i + 1), get(i + 2));
-        let t1 = p0.distance(p1).sqrt().max(1e-6);
-        let t2 = t1 + p1.distance(p2).sqrt();
-        let t3 = t2 + p2.distance(p3).sqrt().max(1e-6);
-        let mix = |a: DVec3, b: DVec3, ta: f64, tb: f64, t: f64| a.lerp(b, (t - ta) / (tb - ta));
-        // the Barry-Goldman pyramid
-        let piece = flatten(
-            |t| {
-                let (a1, a2, a3) = (
-                    mix(p0, p1, 0.0, t1, t),
-                    mix(p1, p2, t1, t2, t),
-                    mix(p2, p3, t2, t3, t),
-                );
-                let (b1, b2) = (mix(a1, a2, 0.0, t2, t), mix(a2, a3, t1, t3, t));
-                mix(b1, b2, t1, t2, t)
-            },
-            t1,
-            t2,
-        );
+        let (span, t1, t2) = catmull_rom_span(get(i - 1), get(i), get(i + 1), get(i + 2));
+        let piece = flatten(span, t1, t2);
         out.extend(piece.into_iter().skip((i > 0) as usize));
     }
     Ok(dedupe(out))
+}
+
+/// One span of [`catmull_rom`], from `p1` to `p2` with `p0` and `p3` the
+/// points either side: the curve as a function of its knot `t`, and the
+/// knots `p1` and `p2` are at, between which the span runs. For whatever
+/// reads a spline a span at a time and not as a whole polyline: a
+/// landscape's pond, whose outline is a closed one of these through points
+/// round its middle (`grass::profile::pond_distance`).
+pub fn catmull_rom_span(p0: DVec3, p1: DVec3, p2: DVec3, p3: DVec3) -> (impl Fn(f64) -> DVec3, f64, f64) {
+    let t1 = p0.distance(p1).sqrt().max(1e-6);
+    let t2 = t1 + p1.distance(p2).sqrt();
+    let t3 = t2 + p2.distance(p3).sqrt().max(1e-6);
+    let mix = |a: DVec3, b: DVec3, ta: f64, tb: f64, t: f64| a.lerp(b, (t - ta) / (tb - ta));
+    // the Barry-Goldman pyramid
+    let span = move |t: f64| {
+        let (a1, a2, a3) = (mix(p0, p1, 0.0, t1, t), mix(p1, p2, t1, t2, t), mix(p2, p3, t2, t3, t));
+        let (b1, b2) = (mix(a1, a2, 0.0, t2, t), mix(a2, a3, t1, t3, t));
+        mix(b1, b2, t1, t2, t)
+    };
+    (span, t1, t2)
 }
 
 /// Rational Bézier curve: the points are handles, and a weight above 1 pulls
@@ -335,7 +390,7 @@ mod tests {
         let (a, b) = (DVec3::new(-6.0, 2.0, 1.0), DVec3::new(6.0, 2.0, 1.0));
         for kind in ARCH_TYPES {
             let rise = kind.default_rise(6.0) * 1.2;
-            let (path, normal) = arch(a, b, kind, rise, DVec3::Z).unwrap();
+            let (path, normal) = arch(a, b, kind, rise, DVec3::Z, None).unwrap();
             assert!(path[0].distance(a) < 1e-6, "{kind:?}");
             assert!(path.last().unwrap().distance(b) < 1e-6, "{kind:?}");
             let top = path.iter().map(|p| p.z).fold(f64::MIN, f64::max);
@@ -343,8 +398,49 @@ mod tests {
             assert!(path.iter().all(|p| (p.y - 2.0).abs() < 1e-9));
             assert!(normal.distance(-DVec3::Y) < 1e-9);
         }
-        assert!(arch(a, a, ArchType::Round, 1.0, DVec3::Z).is_err());
-        assert!(arch(a, a + DVec3::Z, ArchType::Round, 1.0, DVec3::Z).is_err());
+        assert!(arch(a, a, ArchType::Round, 1.0, DVec3::Z, None).is_err());
+        assert!(arch(a, a + DVec3::Z, ArchType::Round, 1.0, DVec3::Z, None).is_err());
+    }
+
+    /// The Conic arch (architecture.md §3.6): the very path of a
+    /// three-point rational Bézier; at weight 1 and no control, the
+    /// parabola the Parabolic type drew; with the control where the feet's
+    /// tangents meet and the weight `cos α`, an exact segment of a circle;
+    /// its crown at `w H / (1 + w)`; an ellipse's arc under weight 1 and a
+    /// hyperbola's over it; and a control in line with the feet refused.
+    #[test]
+    fn a_conic_arch_is_the_rational_bezier_through_its_feet() {
+        let (a, b, up) = (DVec3::new(-20.0, 3.0, 1.0), DVec3::new(20.0, 3.0, 1.0), DVec3::Z);
+        let c = DVec3::new(4.0, 3.0, 30.0);
+        for w in [0.5, 1.0, 2.0, 5.0] {
+            let (path, normal) = arch(a, b, ArchType::Conic, 1.0, up, Some(Control { at: c, weight: w })).unwrap();
+            assert_eq!(path, rational_bezier(&[a, c, b], &[1.0, w, 1.0]).unwrap());
+            assert!(normal.distance(-DVec3::Y) < 1e-9);
+            // the denominator 1 + 2(w - 1)t + 2(1 - w)t², whose discriminant 4(w² - 1) has the sign of w - 1
+            let (d0, d1, d2) = (1.0, 2.0 * (w - 1.0), 2.0 * (1.0 - w));
+            assert_eq!((d1 * d1 - 4.0 * d0 * d2).partial_cmp(&0.0), (w - 1.0).partial_cmp(&0.0));
+            // over the middle, the crown at w H / (1 + w)
+            let over = Control::over(a, b, 12.0, w, up);
+            assert!((over.at.z - 1.0 - 12.0 * (1.0 + w) / w).abs() < 1e-9);
+            let (path, _) = arch(a, b, ArchType::Conic, 1.0, up, Some(over)).unwrap();
+            let top = path.iter().map(|p| p.z).fold(f64::MIN, f64::max);
+            assert!((top - 1.0 - 12.0).abs() < 0.03, "weight {w}: crown {top}");
+        }
+        // no control: the parabola of the rise, as the Parabolic type was
+        let (path, _) = arch(a, b, ArchType::Conic, 12.0, up, None).unwrap();
+        assert!(path.iter().all(|p| (p.z - 1.0 - 12.0 * (1.0 - (p.x / 20.0).powi(2))).abs() < 1e-9));
+        // a segment of a circle: rise 12 over half a span of 20, the control where the tangents at the feet meet
+        let r: f64 = (20.0 * 20.0 + 12.0 * 12.0) / 24.0;
+        let half = (20.0 / r).asin();
+        let tangents = DVec3::new(0.0, 3.0, 1.0 + 12.0 - r + r / half.cos());
+        let (path, _) = arch(a, b, ArchType::Conic, 1.0, up, Some(Control { at: tangents, weight: half.cos() })).unwrap();
+        let centre = DVec3::new(0.0, 3.0, 1.0 + 12.0 - r);
+        assert!(path.iter().all(|p| (p.distance(centre) - r).abs() < 1e-9));
+        let (round, _) = arch(a, b, ArchType::Round, 12.0, up, None).unwrap();
+        assert!(round.iter().all(|p| (p.distance(centre) - r).abs() < 1e-6));
+        // refused: in line with its feet, or no weight
+        assert!(arch(a, b, ArchType::Conic, 1.0, up, Some(Control { at: DVec3::new(50.0, 3.0, 1.0), weight: 1.0 })).unwrap_err().contains("in line"));
+        assert!(arch(a, b, ArchType::Conic, 1.0, up, Some(Control { at: c, weight: 0.0 })).is_err());
     }
 
     #[test]

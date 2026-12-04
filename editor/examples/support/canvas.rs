@@ -9,7 +9,7 @@
 #![allow(dead_code)]
 
 use brickloft_core::DVec3;
-use brickloft_editor::mesh::shape_mesh;
+use brickloft_editor::mesh::look_mesh;
 
 pub const BRICK: [f64; 3] = [242.0, 199.0, 68.0];
 const EDGE: [f64; 3] = [70.0, 52.0, 12.0];
@@ -28,6 +28,11 @@ pub struct Canvas {
     /// laid over what is drawn already and leaves no depth of its own, so
     /// it is to be drawn after everything solid (a pond's water)
     pub solid: f64,
+    /// whether faces turned away from the viewer are left out, as the
+    /// editor leaves them out of what it draws seen through (`Cull::Back`
+    /// on its water meshes): a glass shell then shows its far wall from
+    /// inside once, and not its outside and its inside over each other
+    pub cull: bool,
     pub colour: Vec<[f64; 4]>,
     pub depth: Vec<f64>,
     pub right: DVec3,
@@ -41,7 +46,7 @@ impl Canvas {
     pub fn new(size: usize, fine: usize, middle: DVec3, scale: f64, towards: DVec3) -> Canvas {
         let side = size * fine;
         let right = DVec3::Z.cross(towards).normalize();
-        Canvas { side, fine, middle, scale: scale * fine as f64, brick: BRICK, solid: 1.0, colour: vec![[0.0; 4]; side * side], depth: vec![f64::NEG_INFINITY; side * side], right, up: towards.cross(right), towards }
+        Canvas { side, fine, middle, scale: scale * fine as f64, brick: BRICK, solid: 1.0, cull: false, colour: vec![[0.0; 4]; side * side], depth: vec![f64::NEG_INFINITY; side * side], right, up: towards.cross(right), towards }
     }
 
     /// Where a point of the scene lands: across, down, and how near.
@@ -139,11 +144,103 @@ impl Canvas {
 }
 
 impl Canvas {
-    /// Draw the shape with corner mask `mask` filling the box from `min`,
-    /// `ext` along each side, lit from over the viewer's left shoulder.
-    pub fn shape(&mut self, mask: u8, min: DVec3, ext: DVec3) {
+    /// Draw a brick standing with its low corner at `min`: in the boxes it
+    /// is drawn as (a ramp at other than its least size, or a composed
+    /// plate, in parts: see `brickloft_core::special::each_drawn`), each
+    /// with the studs of a studded brick's top raised on it and the inlets
+    /// under it darkened, a stud's mark for every stud across, as the
+    /// editor's shader draws them. A ramp's speckle is left out: at the
+    /// scale of these pictures its specks are under a pixel.
+    pub fn brick(&mut self, brick: &brickloft_core::shapes::CellBrick, min: DVec3) {
+        let ext = DVec3::from_array(brick.ext.map(|v| v as f64));
+        brickloft_core::special::each_drawn(brick, |look, lo, share| {
+            let (lo, share) = (DVec3::from_array(lo.map(f64::from)), DVec3::from_array(share.map(f64::from)));
+            let (at, size) = (min + lo * ext, share * ext);
+            self.shape(look, at, size);
+            self.studs(look, at, size);
+        });
+    }
+
+    /// The stud marks of the studded faces of look `look` filling the box
+    /// from `min`, `ext` along each side (see `brick`): on each such face
+    /// that looks towards the viewer, for each stud across it, a square 40%
+    /// of the stud across raised on four sloping sides; or under it, a dark
+    /// square. Drawn a hair out from the face, so that they are in front.
+    fn studs(&mut self, look: u16, min: DVec3, ext: DVec3) {
+        let Some(k) = brickloft_editor::mesh::look_stud_axis(look) else { return };
+        let mesh = look_mesh(look);
+        let stud = brickloft_core::studded::STUD as f64;
+        let (i, j) = ((k + 1) % 3, (k + 2) % 3);
         let light = (self.towards - self.right * 0.6 + DVec3::Z * 0.5).normalize();
-        let mesh = shape_mesh(mask);
+        // each studded face once: its corners' box across i and j, which end it is on, and which way it looks
+        let mut faces: Vec<([f64; 4], f64, bool)> = Vec::new();
+        for t in (0..mesh.positions.len()).step_by(3) {
+            let code = mesh.decal[t][0];
+            if !(brickloft_editor::mesh::STUD_TOP..brickloft_editor::mesh::DOTTED).contains(&code) {
+                continue;
+            }
+            let p = |v: usize| min + ext * DVec3::from_array(mesh.positions[t + v].map(f64::from));
+            let box_ = [0, 1, 2].map(p).iter().fold([f64::MAX, f64::MIN, f64::MAX, f64::MIN], |b, c| [b[0].min(c[i]), b[1].max(c[i]), b[2].min(c[j]), b[3].max(c[j])]);
+            let face = (box_, p(0)[k], code >= brickloft_editor::mesh::STUD_UNDER);
+            // (the triangles of one face overlap round its middle, and two faces of one look only touch: a ramp corner's two flats)
+            match faces.iter_mut().find(|f| (f.1 - face.1).abs() < 1e-6 && f.2 == face.2 && f.0[0] < face.0[1] - 1e-6 && face.0[0] < f.0[1] - 1e-6 && f.0[2] < face.0[3] - 1e-6 && face.0[2] < f.0[3] - 1e-6) {
+                Some(f) => f.0 = [f.0[0].min(face.0[0]), f.0[1].max(face.0[1]), f.0[2].min(face.0[2]), f.0[3].max(face.0[3])],
+                None => faces.push(face),
+            }
+        }
+        for (b, level, under) in faces {
+            // the way the face looks: out of the box, along k
+            let out = if (level - min[k]).abs() < 1e-6 { -1.0 } else { 1.0 };
+            let mut normal = DVec3::ZERO;
+            normal[k] = out;
+            if normal.dot(self.towards) <= 0.0 {
+                continue;
+            }
+            let point = |u: f64, v: f64| {
+                let mut q = DVec3::ZERO;
+                (q[i], q[j], q[k]) = (u, v, level + out * 0.02);
+                q
+            };
+            let lit = |n: DVec3| 0.5 + 0.5 * n.normalize().dot(light).max(0.0);
+            // (studs counted from the box's corner, which a part's face starts a whole number of studs from)
+            let (first_u, first_v) = (min[i] + ((b[0] - min[i]) / stud).round() * stud, min[j] + ((b[2] - min[j]) / stud).round() * stud);
+            let mut u = first_u;
+            while u + stud <= b[1] + 1e-6 {
+                let mut v = first_v;
+                while v + stud <= b[3] + 1e-6 {
+                    let (cu, cv) = (u + stud / 2.0, v + stud / 2.0);
+                    let square = |w: f64| [point(cu - w, cv - w), point(cu + w, cv - w), point(cu + w, cv + w), point(cu - w, cv + w)];
+                    let (inner, outer) = (square(0.2 * stud), square(0.5 * stud));
+                    let none = [1.0; 3];
+                    if under {
+                        let shade = lit(normal) * 0.22;
+                        self.triangle([inner[0], inner[1], inner[2]], none, shade);
+                        self.triangle([inner[0], inner[2], inner[3]], none, shade);
+                    } else {
+                        let mut across = [DVec3::ZERO; 2];
+                        across[0][i] = 1.0;
+                        across[1][j] = 1.0;
+                        // the four sloping sides, each tilted out along the way it faces
+                        for (from, way) in [(0, -across[1]), (1, across[0]), (2, across[1]), (3, -across[0])] {
+                            let to = (from + 1) % 4;
+                            let shade = lit(normal + way * 0.7);
+                            self.triangle([inner[from], outer[from], outer[to]], none, shade);
+                            self.triangle([inner[from], outer[to], inner[to]], none, shade);
+                        }
+                    }
+                    v += stud;
+                }
+                u += stud;
+            }
+        }
+    }
+
+    /// Draw the shape with look number `look` (a corner mask, or a pole's,
+    /// a round or an octagonal brick's: see `brickloft_core::special::look`) filling the box from `min`,
+    /// `ext` along each side, lit from over the viewer's left shoulder.
+    pub fn shape(&mut self, look: u16, min: DVec3, ext: DVec3) {
+        let light = (self.towards - self.right * 0.6 + DVec3::Z * 0.5).normalize();
+        let mesh = look_mesh(look);
         let point = |i: usize| min + ext * DVec3::new(mesh.positions[i][0] as f64, mesh.positions[i][1] as f64, mesh.positions[i][2] as f64);
         // edge lines are drawn within 0.014 of a unit of a face's outline (see
         // `triangle`), which suits one shape filling the picture; in a picture
@@ -158,6 +255,9 @@ impl Canvas {
             let mut normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]).normalize();
             if normal.dot(unit / ext) < 0.0 {
                 normal = -normal;
+            }
+            if self.cull && normal.dot(self.towards) <= 0.0 {
+                continue;
             }
             // the mesh marks the face's middle 1 and its outline 0; the middle
             // is this far from the outline, which turns the mark into a distance

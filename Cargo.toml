@@ -2,16 +2,13 @@
 resolver = "2"
 # Every member listed here must exist: cargo (and so rust-analyzer) fails to
 # load the whole workspace if one is missing.
-members = ["core", "editor"]
+members = ["core", "editor", "generator"]
 # The editor is a default member so that `cargo test` covers its logic too.
 # Its renderer is compiled once (about 50 s) and cached after that.
+# The picture generator is not a default member: a plain `cargo build`
+# builds the editor alone, and `--workspace` or `-p brickloft-generator`
+# adds it (docs/generator.md).
 default-members = ["core", "editor"]
-# The generator (docs/generate.md) is a workspace of its own with its own
-# lock file, and is named here only so that cargo does not take it for a
-# member that was forgotten. Nothing built or tested from this folder reads
-# it: its four hundred dependencies, two of them git repositories, are
-# resolved and compiled only by `cargo build` run inside generate/.
-exclude = ["generate"]
 
 [workspace.package]
 version = "0.3.0"

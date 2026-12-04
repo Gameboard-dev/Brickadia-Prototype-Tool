@@ -44,7 +44,7 @@
 
 use crate::fit_volume::{patterns, K};
 use crate::par::Threads;
-use crate::shapes::{inside_sampled, shape_info, CellBrick, Kind};
+use crate::shapes::{inside_sampled, shape_info, CellBrick, Kind, Special};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -254,7 +254,7 @@ pub(super) fn stretch(shape: &mut [u8], crossed: &[(usize, u64)], slopes: &[[f64
                 taken[k] = true;
                 shape[k] = 0;
             }
-            bricks.push(CellBrick { mask: c.mask, min: [c.start % n[0], c.start / n[0] % n[1], c.start / (n[0] * n[1])].map(|v| v as i32), ext: c.ext });
+            bricks.push(CellBrick { special: Special::NONE, mask: c.mask, min: [c.start % n[0], c.start / n[0] % n[1], c.start / (n[0] * n[1])].map(|v| v as i32), ext: c.ext });
         }
         at = end;
     }
@@ -303,7 +303,7 @@ mod tests {
         // what is left of the unit bricks, and each stretched brick against the plane's samples in its cells
         let mut after: u32 = crossed.iter().map(|c| (c.1 ^ unit(shape[c.0])).count_ones()).sum();
         for b in &bricks {
-            for (at, brick) in cells(&CellBrick { mask: b.mask, min: [0; 3], ext: b.ext }).zip(samples(b.mask, b.ext).iter()) {
+            for (at, brick) in cells(&CellBrick { special: Special::NONE, mask: b.mask, min: [0; 3], ext: b.ext }).zip(samples(b.mask, b.ext).iter()) {
                 let solid = crossed[index([0, 1, 2].map(|k| b.min[k] + at[k]), n)].1;
                 // (the cell was counted above as empty, the brick having taken it)
                 after = after + (solid ^ brick).count_ones() - solid.count_ones();
@@ -321,7 +321,7 @@ mod tests {
         assert!(whole.len() >= 12 && whole.iter().any(|b| kind(b) == Kind::Tet) && whole.iter().any(|b| kind(b) == Kind::Cut), "{} bricks 4 by 2 by 1 of {}: {bricks:?}", whole.len(), bricks.len());
         // every one of them has its sloped face in the plane: none of its samples differs from the plane's
         for b in &whole {
-            for (at, brick) in cells(&CellBrick { mask: b.mask, min: [0; 3], ext: b.ext }).zip(samples(b.mask, b.ext).iter()) {
+            for (at, brick) in cells(&CellBrick { special: Special::NONE, mask: b.mask, min: [0; 3], ext: b.ext }).zip(samples(b.mask, b.ext).iter()) {
                 let cell = [0, 1, 2].map(|k| (b.min[k] + at[k]) as f64);
                 let solid = (0..K * K * K).fold(0u64, |bits, s| bits | (((DVec3::from_array(cell) + DVec3::new((s % K) as f64 + 0.5, (s / K % K) as f64 + 0.5, (s / (K * K)) as f64 + 0.5) / K as f64 - DVec3::new(8.0, 6.0, 7.0)).dot(DVec3::new(-0.25, -0.5, 1.0)) < 0.0) as u64) << s);
                 assert!((solid ^ brick).count_ones() <= 4, "{b:?} is {} samples off the plane in the cell {at:?} of it", (solid ^ brick).count_ones());

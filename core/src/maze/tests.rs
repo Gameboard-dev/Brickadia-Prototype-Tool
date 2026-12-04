@@ -161,7 +161,7 @@ fn rings_are_divided_as_the_rule_says() {
 
 #[test]
 fn hostile_settings_are_refused_or_brought_within_bounds() {
-    let wild = Maze { kind: Kind::Theta, rings: i32::MAX, divisions: i32::MIN, grow: -9, seed: u64::MAX, entrance: i32::MIN, floor: i32::MAX, solution: true, hedge: false };
+    let wild = Maze { kind: Kind::Theta, rings: i32::MAX, divisions: i32::MIN, grow: -9, seed: u64::MAX, entrance: i32::MIN, floor: i32::MAX, solution: true, hedge: false, path: false };
     let tame = wild.clamped();
     assert_eq!((tame.rings, tame.divisions, tame.grow, tame.floor), (RINGS.1, 1, 0, MOST_FLOOR));
     assert!((0..360).contains(&tame.entrance));
@@ -176,9 +176,9 @@ fn hostile_settings_are_refused_or_brought_within_bounds() {
     let start = std::time::Instant::now();
     let huge = build(&Spec { thick: 2.0, rise: Some(4.0), ..spec(Maze { rings: RINGS.1, divisions: MOST_DIVISIONS, grow: 1, ..Maze::default() }, crate::spec::MAX_SPAN) });
     assert!(huge.is_err_and(|e| e.contains("too large")), "the largest maze was built");
-    // too much hedge is refused by name
-    let hedge = build(&Spec { thick: 20.0, rise: Some(60.0), ..spec(Maze { hedge: true, rings: 8, ..Maze::default() }, 400.0) });
-    assert!(hedge.is_err_and(|e| e.contains("hedge")));
+    // too much hedge is refused by name at single microbricks (and steps up from there: see `a_maze_of_too_much_hedge_for_single_microbricks_is_built_at_a_larger_size`)
+    let hedge = crate::spec::build_in(&Spec { thick: 20.0, rise: Some(60.0), ..spec(Maze { hedge: true, rings: 8, ..Maze::default() }, 400.0) }, 1);
+    assert!(hedge.is_err_and(|e| String::from(e).contains("hedge")));
     // a size no form may be
     assert!(build(&spec(Maze::default(), 5000.0)).is_err());
     // (a busy machine is allowed for: each of these is a fraction of a second on an idle one)
@@ -250,7 +250,7 @@ fn walls_stand_where_the_layout_says_and_the_way_through_is_open() {
 
 #[test]
 fn a_maze_is_the_same_bricks_on_any_number_of_threads() {
-    let mosaic = |style: usize| Mosaic { style, size: 2, bevel: false, border: 0, seed: 3, mortar: true, stagger: 50, upright: false, uneven: [30; 2] };
+    let mosaic = |style: usize| Mosaic { style, size: 2, bevel: false, border: 0, seed: 3, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [30; 2] };
     let bricks = crate::pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap();
     let cobbles = crate::pattern::STYLES.iter().position(|s| s.name == "cobblestone").unwrap();
     let plain = spec(Maze { floor: 2, solution: true, ..maze(Kind::Theta, 4, 5) }, 64.0);
@@ -292,8 +292,15 @@ fn a_texture_colours_the_walls_and_never_moves_them() {
     };
     let shape = solid(&bare);
     for (n, style) in crate::pattern::STYLES.iter().enumerate() {
-        let mosaic = Mosaic { style: n, size: 2, bevel: true, border: 3, seed: 1, mortar: true, stagger: 50, upright: false, uneven: [40; 2] };
+        let mosaic = Mosaic { style: n, size: 2, bevel: true, border: 3, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [40; 2] };
         let built = build(&Spec { mosaic: Some(mosaic), ..plain.clone() }).unwrap();
+        // (bricks and cobbles are laid as a builder lays a curved wall, straight pieces on turned grids: see `crate::curved`, and its tests for where they stand)
+        if crate::curved::laid_turned(&mosaic) {
+            assert!(built.bricks.is_empty() && !built.turned.is_empty(), "{}: the walls are not on turned grids", style.name);
+            let shades: HashSet<u8> = built.turned.iter().flat_map(|p| p.shades.iter().copied()).collect();
+            assert!(shades.len() > 1 && !shades.contains(&SOLUTION), "{}: {shades:?}", style.name);
+            continue;
+        }
         assert!(solid(&built) == shape, "{}: the walls are not where they were", style.name);
         assert_eq!((built.solid, built.error), (bare.solid, bare.error), "{}", style.name);
         let shades: HashSet<u8> = built.shades.iter().copied().collect();
@@ -306,7 +313,7 @@ fn a_texture_colours_the_walls_and_never_moves_them() {
 #[test]
 fn courses_of_bricks_run_level_round_every_ring() {
     let bricks = crate::pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap();
-    let mosaic = Mosaic { style: bricks, size: 2, bevel: false, border: 0, seed: 1, mortar: true, stagger: 50, upright: false, uneven: [0; 2] };
+    let mosaic = Mosaic { style: bricks, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] };
     let built = build(&Spec { mosaic: Some(mosaic), rise: Some(16.0), ..spec(maze(Kind::Theta, 4, 2), 64.0) }).unwrap();
     // At size 2 with mortar a course is 3 cells of brick and 1 of mortar
     // (`pattern::Masonry`). Laid along the walls, every fourth layer of
@@ -314,7 +321,10 @@ fn courses_of_bricks_run_level_round_every_ring() {
     // the three between hold bricks. Pushed straight through the maze
     // from above, as a floor's pattern is, every layer would be alike.
     let mut layers: Vec<(usize, usize)> = vec![(0, 0); 16];
-    for (brick, shade) in built.bricks.iter().zip(&built.shades) {
+    // (the walls on their turned grids, each level, so a brick's height in its grid is its height in the maze's: see `crate::curved`)
+    let walls = built.turned.iter().flat_map(|p| p.bricks.iter().zip(&p.shades));
+    assert!(built.turned.iter().all(|p| p.at.z == 0.0 && p.turn.z_axis == glam::DVec3::Z));
+    for (brick, shade) in built.bricks.iter().zip(&built.shades).chain(walls) {
         for z in brick.min[2]..brick.min[2] + brick.ext[2] {
             let layer = &mut layers[z as usize];
             if *shade == FLOOR { layer.0 += 1 } else { layer.1 += 1 }
@@ -330,7 +340,7 @@ fn courses_of_bricks_run_level_round_every_ring() {
 #[test]
 fn where_two_walls_of_a_grid_cross_no_joint_is_smeared_across_the_corner() {
     let bricks = crate::pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap();
-    let mosaic = Mosaic { style: bricks, size: 2, bevel: false, border: 0, seed: 1, mortar: true, stagger: 50, upright: false, uneven: [0; 2] };
+    let mosaic = Mosaic { style: bricks, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, horizontal_stagger: false, vertical_stagger: false, uneven: [0; 2] };
     let m = maze(Kind::Grid, 4, 3);
     let built = build(&Spec { mosaic: Some(mosaic), thick: 4.0, rise: Some(16.0), ..spec(m, 84.0) }).unwrap();
     let layout = laid(&m, 84.0, 4.0);
@@ -415,27 +425,27 @@ fn hedge_walls_are_the_plants_hedge_along_every_wall() {
 
 #[test]
 fn the_spec_text_of_a_maze_reads_back_as_it_was() {
-    let spec = Spec { maze: Maze { kind: Kind::Grid, rings: 9, divisions: 7, grow: 3, seed: 18_446_744_073_709_551_615, entrance: 123, floor: 3, solution: true, hedge: true }, ..spec(Maze::default(), 77.0) };
+    let spec = Spec { maze: Maze { kind: Kind::Grid, rings: 9, divisions: 7, grow: 3, seed: 18_446_744_073_709_551_615, entrance: 123, floor: 3, solution: true, hedge: true, path: false }, ..spec(Maze::default(), 77.0) };
     let text = crate::report::spec_text(&spec);
     assert_eq!(crate::report::parse_spec(&text).unwrap(), spec);
     // a few of the numbers alone, and numbers no maze may have
     let short = crate::report::parse_spec("form = maze\nmaze = theta,9").unwrap();
     assert_eq!((short.form, short.maze), (Form::Maze, Maze { rings: 9, ..Maze::default() }));
     let wild = crate::report::parse_spec("form = maze\nmaze = grid,99999999999,-4,400,5,-725,77,1,0").unwrap();
-    assert_eq!(wild.maze, Maze { kind: Kind::Grid, rings: RINGS.1, divisions: 1, grow: MOST_GROW, seed: 5, entrance: 355, floor: MOST_FLOOR, solution: true, hedge: false });
+    assert_eq!(wild.maze, Maze { kind: Kind::Grid, rings: RINGS.1, divisions: 1, grow: MOST_GROW, seed: 5, entrance: 355, floor: MOST_FLOOR, solution: true, hedge: false, path: false });
     assert!(crate::report::parse_spec("maze = hexagons,3").is_err());
 }
 
 #[test]
 fn a_maze_of_too_much_hedge_for_single_microbricks_is_built_at_a_larger_size() {
-    // the usual maze, with hedges 14 thick: over the limit at single microbricks, as asking for that size by name says
+    // the usual maze, with hedges 14 thick: over the limit at single microbricks
     let thick = Spec { thick: 14.0, rise: Some(30.0), ..spec(Maze { hedge: true, ..Maze::default() }, 120.0) };
-    assert!(build(&Spec { grain: 1, ..thick.clone() }).is_err_and(|e| e.contains("too much hedge")));
-    let built = build(&Spec { grain: 0, ..thick.clone() }).unwrap();
+    assert!(matches!(crate::spec::build_in(&thick, 1), Err(crate::spec::BuildError::TooMuchHedge { maze: true, .. })));
+    let built = build(&Spec { ..thick.clone() }).unwrap();
     assert!(built.grain > 1 && built.bricks.len() > 1000, "grain {}, {} bricks", built.grain, built.bricks.len());
     // and thicker than the same maze with hedges 8 thick
     let cells = |built: &crate::spec::Built| built.bricks.iter().map(|b| b.ext.iter().map(|e| (*e * built.grain) as i64).product::<i64>()).sum::<i64>();
-    let thin = build(&Spec { grain: 0, thick: 8.0, ..thick }).unwrap();
+    let thin = build(&Spec { thick: 8.0, ..thick }).unwrap();
     assert!(cells(&built) > cells(&thin) * 5 / 4, "{} cells at 14 thick, {} at 8", cells(&built), cells(&thin));
 }
 
@@ -443,7 +453,7 @@ fn a_maze_of_too_much_hedge_for_single_microbricks_is_built_at_a_larger_size() {
 fn walls_asked_thicker_than_the_rings_allow_are_built_as_thick_as_they_allow() {
     // rings 20 apart: walls of 17 leave the least corridor, and anything thicker is built as 17
     for hedge in [false, true] {
-        let of = |thick: f64| build(&Spec { grain: 0, thick, rise: Some(12.0), ..spec(Maze { hedge, ..maze(Kind::Theta, 3, 5) }, 60.0) }).unwrap_or_else(|e| panic!("{thick} thick, hedge {hedge}: {e}"));
+        let of = |thick: f64| build(&Spec { thick, rise: Some(12.0), ..spec(Maze { hedge, ..maze(Kind::Theta, 3, 5) }, 60.0) }).unwrap_or_else(|e| panic!("{thick} thick, hedge {hedge}: {e}"));
         let (fits, over) = (of(17.0), of(40.0));
         assert_eq!(over.bricks, fits.bricks, "hedge {hedge}");
         assert_ne!(of(8.0).bricks, fits.bricks, "hedge {hedge}");
@@ -451,4 +461,147 @@ fn walls_asked_thicker_than_the_rings_allow_are_built_as_thick_as_they_allow() {
     // rings too close for any hedge are still refused, and say so
     let close = build(&Spec { thick: 6.0, rise: Some(12.0), ..spec(Maze { hedge: true, ..maze(Kind::Theta, 3, 5) }, 21.0) });
     assert!(close.is_err_and(|e| e.contains("too close for hedges")));
+}
+
+/// A hedge maze's footpath (the user, 2026-11-18): stepping stones a cell
+/// thick in the layer the hedges stand in, on the floor if there is one,
+/// apart from one another, clear of the hedges, and close enough along
+/// every corridor to walk from one to the next. The stones were laid edge
+/// to edge filling the corridors to the hedges' foot, which the user
+/// judged too close together and hugging the edges.
+///
+/// - Clear of the hedges: no cell of a stone's bricks within two cells of
+///   a cell any hedge brick stands over, along a row, a column or a
+///   diagonal.
+/// - Apart: between two stones at least one cell no brick of either holds,
+///   and no group of touching cells larger than one stone can be. Each
+///   stone's bricks share a number and a stone's neighbours mostly have
+///   others, so two stones that touched would show as two numbers side by
+///   side; with a number shared, as one group too large for a stone.
+/// - Walkable: every cell of the corridors, the hedges' footprint left
+///   out, is within seven cells of a stone (the margin and half a gap from
+///   each of two hedges, across the corner they make); and the stones are
+///   one group when those whose cells are within five of each other (four
+///   clear cells: the gap and the fitter's half cell either side) are
+///   joined, so the path runs on through the way in, every corridor and
+///   the room.
+/// - The way through, if marked, is the strip on the floor in the gaps
+///   between the stones, a cell thick; the stones keep their own colours
+///   (the user, 2026-11-20, of the stones on the way taking the strip's
+///   yellow: a bug). No cell of the strip is under a stone's brick or a
+///   hedge's, and the strip with the stones it runs under is one line.
+#[test]
+fn a_footpath_is_stepping_stones_apart_from_each_other_and_the_hedges_along_every_corridor() {
+    use super::walls::PATH;
+    for (floor, solution, kind, seed) in [(0, false, Kind::Theta, 5), (2, true, Kind::Theta, 5), (0, true, Kind::Grid, 5), (0, false, Kind::Theta, 8)] {
+        let maze = Maze { hedge: true, path: true, floor, solution, ..maze(kind, 3, seed) };
+        let name = format!("{kind:?} seed {seed} floor {floor}{}", if solution { " marked" } else { "" });
+        let built = build(&Spec { thick: 10.0, rise: Some(14.0), ..spec(maze, 72.0) }).unwrap();
+        let (stones, others): (Vec<_>, Vec<_>) = built.bricks.iter().zip(&built.shades).filter(|(b, _)| b.min[2] >= floor).partition(|(_, s)| **s >= PATH);
+        let (strip, others): (Vec<_>, Vec<_>) = others.into_iter().partition(|(_, s)| **s == SOLUTION);
+        // one layer a cell thick on the floor, the strip too, and a strip only if the way is marked
+        assert!(stones.len() > 100 && stones.iter().chain(&strip).all(|(b, _)| b.min[2] == floor && b.ext[2] == 1), "{name}: {} stone bricks", stones.len());
+        assert_eq!(strip.is_empty(), !solution, "{name}: {} bricks of strip", strip.len());
+        // The cells the bricks fill, any part of, and not their boxes: a ramp
+        // joined from ramps that run on has open air in its box beyond its
+        // slope (`fit_volume::join`).
+        let filled = |bricks: &[(&crate::shapes::CellBrick, &u8)]| -> Vec<[i32; 3]> { crate::occupied::cells(&bricks.iter().map(|(b, _)| **b).collect::<Vec<_>>(), &[]).into_iter().map(|c| c.0).collect() };
+        // clear of the hedges: no cell of a stone within two of the footprint
+        let foot: HashSet<[i32; 2]> = filled(&others).into_iter().map(|c| [c[0], c[1]]).collect();
+        let near_foot = |[x, y]: [i32; 2], by: i32| (-by..=by).any(|dx| (-by..=by).any(|dy| foot.contains(&[x + dx, y + dy])));
+        let boxed: Vec<[i32; 2]> = filled(&stones).into_iter().map(|c| [c[0], c[1]]).collect();
+        assert!(boxed.iter().all(|c| !near_foot(*c, 2)), "{name}: a stone within two cells of a hedge at {:?}", boxed.iter().find(|c| near_foot(**c, 2)));
+        // apart: the cells their bricks hold, each with its stone's number
+        let mut held: std::collections::HashMap<[i32; 2], u8> = std::collections::HashMap::new();
+        for (brick, shade) in &stones {
+            for c in boxes(&[**brick]) {
+                held.insert([c[0], c[1]], **shade);
+            }
+        }
+        let round = |[x, y]: [i32; 2]| (-1..=1).flat_map(move |dx| (-1..=1).map(move |dy| [x + dx, y + dy]));
+        let touching = held.iter().find(|(c, s)| round(**c).any(|n| held.get(&n).is_some_and(|t| t != *s)));
+        assert!(touching.is_none(), "{name}: two stones touch at {touching:?}");
+        // (each group of touching cells, and the most a stone can be: within the points' least distance apart, and the fitter's cell, of its middle)
+        let mut group: std::collections::HashMap<[i32; 2], usize> = std::collections::HashMap::new();
+        let mut sizes: Vec<usize> = Vec::new();
+        for start in held.keys().copied().collect::<Vec<_>>() {
+            if group.contains_key(&start) {
+                continue;
+            }
+            let (mut next, n) = (vec![start], sizes.len());
+            group.insert(start, n);
+            sizes.push(0);
+            while let Some(c) = next.pop() {
+                sizes[n] += 1;
+                for m in round(c).filter(|m| held.contains_key(m)).collect::<Vec<_>>() {
+                    if group.insert(m, n).is_none() {
+                        next.push(m);
+                    }
+                }
+            }
+        }
+        let widest = std::f64::consts::PI * 7.2f64.powi(2);
+        assert!(sizes.iter().all(|s| (*s as f64) < widest), "{name}: a stone of {} cells", sizes.iter().max().unwrap());
+        // walkable: every corridor cell within seven of a stone
+        let layout = laid(&maze, 72.0, 10.0);
+        let lack = (-80..80).flat_map(|x| (-80..80).map(move |y| [x, y])).filter(|[x, y]| { let p = DVec2::new(*x as f64 + 0.5, *y as f64 + 0.5); layout.ground(p) < 0.0 && layout.wall(p) > 0.0 && !foot.contains(&[*x, *y]) }).find(|[x, y]| !(-7..=7).any(|dx: i32| (-7..=7).any(|dy: i32| dx * dx + dy * dy <= 49 && held.contains_key(&[x + dx, y + dy]))));
+        assert!(lack.is_none(), "{name}: no stone within seven cells of {lack:?}");
+        // and the stones one group, those within five cells of each other joined
+        let within = |cells: &dyn Fn(&[i32; 2]) -> bool| {
+            let l = 5;
+            let mut parent: Vec<usize> = (0..sizes.len()).collect();
+            fn root(parent: &mut Vec<usize>, mut n: usize) -> usize {
+                while parent[n] != n {
+                    parent[n] = parent[parent[n]];
+                    n = parent[n];
+                }
+                n
+            }
+            for (c, n) in group.iter().filter(|(c, _)| cells(c)) {
+                for (dx, dy) in (-l..=l).flat_map(|dx: i32| (-l..=l).map(move |dy: i32| (dx, dy))).filter(|(dx, dy)| dx * dx + dy * dy <= l * l) {
+                    if let Some(m) = group.get(&[c[0] + dx, c[1] + dy]).filter(|_| cells(&[c[0] + dx, c[1] + dy])) {
+                        let (a, b) = (root(&mut parent, *n), root(&mut parent, *m));
+                        parent[a] = b;
+                    }
+                }
+            }
+            let roots: HashSet<usize> = group.iter().filter(|(c, _)| cells(c)).map(|(_, n)| root(&mut parent, *n)).collect();
+            roots.len()
+        };
+        let pieces = within(&|_| true);
+        assert_eq!(pieces, 1, "{name}: the stones are in {pieces} groups more than five cells apart");
+        // the way through: the strip under no stone's brick and no hedge's in its layer, even in part
+        if solution {
+            let cells = |bricks: &[(&crate::shapes::CellBrick, &u8)]| -> HashSet<[i32; 2]> { bricks.iter().filter(|(b, _)| b.min[2] <= floor && floor < b.min[2] + b.ext[2]).flat_map(|(b, _)| (0..b.ext[0] * b.ext[1]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]])).collect() };
+            let (way, under) = (cells(&strip), cells(&stones).union(&cells(&others)).copied().collect::<HashSet<_>>());
+            assert!(way.len() > 100 && way.is_disjoint(&under), "{name}: {} cells of strip, {:?} under a stone or a hedge", way.len(), way.intersection(&under).next());
+            // The stones as they are with the way unmarked, each in its own
+            // colour: none in the strip's. The room they fill and its colours,
+            // cell by cell, and not their bricks: where the strip runs beside
+            // the slope of two stones' ramps that run on, it is in the box the
+            // one ramp would have, so they are not joined there
+            // (`fit_volume::join`), and are with the way unmarked.
+            let unmarked = build(&Spec { thick: 10.0, rise: Some(14.0), ..spec(Maze { solution: false, ..maze }, 72.0) }).unwrap();
+            let alone: Vec<_> = unmarked.bricks.iter().zip(&unmarked.shades).filter(|(b, s)| b.min[2] >= floor && **s >= PATH).collect();
+            let room = |bricks: &[(&crate::shapes::CellBrick, &u8)]| crate::occupied::cells(&bricks.iter().map(|(b, _)| **b).collect::<Vec<_>>(), &bricks.iter().map(|(_, s)| **s).collect::<Vec<_>>());
+            assert!(room(&alone) == room(&stones), "{name}: the stones are not as they are with the way unmarked");
+            // and, with the stones it runs under, one line: one group of touching cells of the strip and the stones holds every cell of the strip
+            let line: HashSet<[i32; 2]> = way.union(&cells(&stones)).copied().collect();
+            let mut seen: HashSet<[i32; 2]> = HashSet::new();
+            let mut parts = 0;
+            for start in &way {
+                if seen.insert(*start) {
+                    parts += 1;
+                    let mut next = vec![*start];
+                    while let Some(c) = next.pop() {
+                        next.extend(round(c).filter(|m| line.contains(m) && seen.insert(*m)));
+                    }
+                }
+            }
+            assert_eq!(parts, 1, "{name}: the strip and its stones are in {parts} pieces");
+        }
+    }
+    // a plain maze has none, whatever it is asked
+    let plain = build(&spec(Maze { path: true, ..maze(Kind::Theta, 3, 5) }, 54.0)).unwrap();
+    assert!(plain.shades.iter().all(|s| *s < PATH));
 }

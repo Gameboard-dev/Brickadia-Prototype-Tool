@@ -1,14 +1,15 @@
 //! Tables: a dining table, a coffee table, a side table and a desk.
 //!
 //! All four are one thing, a top on what carries it, and differ in what
-//! their settings start at and in one part each: a coffee table may have
-//! a shelf, a side table a drawer, a desk a pedestal of drawers. So they
-//! are one function, and a style's leg or top is the same on all of them.
+//! their settings start at and in one part each: a coffee table's top is a
+//! pane of glass in a wooden frame and it may have a shelf, a side table
+//! may have a drawer, a desk a pedestal of drawers. So they are one function, and a
+//! seed's leg or top is the same on all of them.
 
-use super::parts::{centred, four_legs, octagon, share, Room};
+use super::parts::{centred, four_legs, share, Room};
 use super::storage::{fronts, Front};
-use super::style::{Leg, Style};
-use super::{mask_of, Kind, METAL, PANEL, TOP, WOOD};
+use super::kinds::Leg;
+use super::{mask_of, Kind, GLASS, METAL, PANEL, TOP, WOOD};
 
 /// A table filling the piece's box, its top at the top of it.
 pub(super) fn table(r: &mut Room, kind: Kind) {
@@ -17,17 +18,27 @@ pub(super) fn table(r: &mut Room, kind: Kind) {
         return r.block(lo, hi, WOOD);
     }
     let least = w.min(d);
-    // The top: an eighth of the height, and a cell more where the style is heavy or carries a slab on a thin frame.
-    let slab = set.heavy > 0 || set.style == Style::Industrial;
+    // The top: an eighth of the height, and a cell more where the seed's sections are heavy or carries a slab on a thin frame.
+    let slab = set.heavy > 0 || set.frame == METAL;
     let thick = (h / 8 + slab as i32).clamp(1, 4).min(h - 1);
     let under = hi[2] - thick;
-    // A leg: a ninth of the shorter side, heavier or thinner as the style is, and never so thick that two meet.
+    // A leg: a ninth of the shorter side, heavier or thinner as the seed's sections are, and never so thick that two meet.
     let s = (((least as f64) / 9.0).round() as i32 + set.heavy).clamp(1, (least / 4).max(1));
-    // (a desk's top is a rectangle whatever the style: it stands against a wall)
-    let round = set.round && kind != Kind::Desk && least >= 5;
+    // (a desk's top is a rectangle whatever the seed: it stands against a wall; and a coffee table's, which is a frame round a pane)
+    let round = set.round && !matches!(kind, Kind::Desk | Kind::Coffee) && least >= 5;
+    // A coffee table's top: a wooden rim, a sixth of the shorter side wide, round a pane of glass as thick as the top, so the floor shows through it. (A pane only a cell thick at the top left nothing for a pedestal to carry it by: the frame hung in the air.)
+    let rim = share(least, 0.16, 2, 4);
+    let glazed = kind == Kind::Coffee && least >= 2 * rim + 3;
     let top_shade = if set.frame == METAL || set.planks { TOP } else { WOOD };
-    if round {
-        octagon(r, [lo[0], lo[1], under], hi, top_shade);
+    if glazed {
+        r.block([lo[0], lo[1], under], [hi[0], lo[1] + rim, hi[2]], WOOD);
+        r.block([lo[0], hi[1] - rim, under], [hi[0], hi[1], hi[2]], WOOD);
+        r.block([lo[0], lo[1] + rim, under], [lo[0] + rim, hi[1] - rim, hi[2]], WOOD);
+        r.block([hi[0] - rim, lo[1] + rim, under], [hi[0], hi[1] - rim, hi[2]], WOOD);
+        r.block([lo[0] + rim, lo[1] + rim, under], [hi[0] - rim, hi[1] - rim, hi[2]], GLASS);
+    } else if round {
+        // (a round slab where the top is as wide as it is deep, and an octagon on a long table: see `Room::disc`)
+        r.disc([lo[0], lo[1], under], hi, top_shade);
     } else if set.planks && d >= 6 {
         // boards along its length, in two tones turn about, each three or four cells wide
         let boards = super::shared(d, (d / 4).max(2), false);
@@ -43,7 +54,7 @@ pub(super) fn table(r: &mut Room, kind: Kind) {
     if tall < 1 {
         return;
     }
-    // What carries it stands in from the top's edge: by the style's overhang, and under a round top far enough that a leg's corner is under the top and not out past its cut corner.
+    // What carries it stands in from the top's edge: by the seed's overhang, and under a round top far enough that a leg's corner is under the top and not out past its cut corner.
     let cut = if round { ((least as f64 * 0.3).round() as i32 + 1) / 2 } else { 0 };
     let inset = set.overhang.max(cut).min((least - 2 * s) / 4).max(if round { cut.min((least - 2 * s) / 2) } else { 0 });
     let (x, y) = ((lo[0] + inset, hi[0] - inset), (lo[1] + inset, hi[1] - inset));
@@ -53,9 +64,10 @@ pub(super) fn table(r: &mut Room, kind: Kind) {
             // a base on the floor, a column, and a block spreading the top's weight
             let foot = (tall / 8).max(1);
             let (bx, by) = (centred(lo[0], hi[0], share(w, 0.55, 3, w)), centred(lo[1], hi[1], share(d, 0.55, 3, d)));
-            octagon(r, [bx.0, by.0, lo[2]], [bx.1, by.1, lo[2] + foot], frame);
+            // a round foot under a square table, and a pole for the column (both round in the bricks phase, 2026-11-18)
+            r.disc([bx.0, by.0, lo[2]], [bx.1, by.1, lo[2] + foot], frame);
             let (cx, cy) = (centred(lo[0], hi[0], share(least, 0.2, 2, least)), centred(lo[1], hi[1], share(least, 0.2, 2, least)));
-            r.block([cx.0, cy.0, lo[2] + foot], [cx.1, cy.1, under - 1], frame);
+            r.pole([cx.0, cy.0, lo[2] + foot], [cx.1, cy.1, under - 1], 2, frame);
             r.block([(cx.0 - 1).max(bx.0), (cy.0 - 1).max(by.0), under - 1], [(cx.1 + 1).min(bx.1), (cy.1 + 1).min(by.1), under], frame);
         }
         Leg::Trestle if w >= 8 && tall >= 4 && kind != Kind::Desk => {
@@ -66,7 +78,7 @@ pub(super) fn table(r: &mut Room, kind: Kind) {
                 r.block([tx, y.0, lo[2]], [tx + s, y.1, lo[2] + bar], frame);
                 r.block([tx, post.0, lo[2] + bar], [tx + s, post.1, under - bar], frame);
                 r.block([tx, y.0, under - bar], [tx + s, y.1, under], frame);
-                // a brace under each end of the head, where the style is heavy enough to want one
+                // a brace under each end of the head, where the sections are heavy enough to want one
                 let brace = ((y.1 - post.1).min(under - bar - lo[2] - bar) - 1).min(tall / 4);
                 if set.heavy > 0 && brace >= 1 && r.sloped(brace, brace) {
                     r.lay.piece(mask_of(|_, y, z| !(y == 1 && z == 0)), [tx, post.1, under - bar - brace], [tx + s, post.1 + brace, under - bar], frame, 0);

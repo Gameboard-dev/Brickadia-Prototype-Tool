@@ -1,25 +1,33 @@
 //! Parts that more than one kind of furniture is made of: a round top, a
 //! tapering ring, a leg of each sort, a chair's back.
 
-use super::style::{Back, Leg, Set};
+use super::kinds::{Back, Leg, Set};
 use super::{mask_of, shared, Furniture, Lay};
 
 /// What a piece is laid into: the box it fills, the bricks so far, and
-/// the choices its style and seed have made.
+/// the choices its seed has made.
 pub(super) struct Room<'a> {
     pub lay: &'a mut Lay,
     pub lo: [i32; 3],
     pub hi: [i32; 3],
     pub set: Set,
     pub f: Furniture,
-    pub slopes: bool,
     /// the bricks that carry a light in the game (see `Model::lamps`), by their place in `lay`
     pub lamps: Vec<usize>,
+    /// the bricks of hanging cloth (see `Model::drapes`), by their place in `lay`
+    pub drapes: Vec<usize>,
     /// for a plant fitted into the piece (see `pots::grow`): the volume of its shape, the volume where its bricks disagree with it, and the volume of its bricks
     pub grown: (f64, f64, f64),
+    /// why the piece cannot be built, if it cannot: too many cells drawn (see `cells::MOST_CELLS`)
+    pub refused: Option<String>,
 }
 
 impl Room<'_> {
+    /// What the piece is called in a message.
+    pub fn name(&self) -> &'static str {
+        super::KINDS.iter().find(|(k, _)| *k == self.f.kind).map_or("piece", |(_, word)| word)
+    }
+
     /// Its width, depth and height.
     pub fn size(&self) -> (i32, i32, i32) {
         (self.hi[0] - self.lo[0], self.hi[1] - self.lo[1], self.hi[2] - self.lo[2])
@@ -28,6 +36,24 @@ impl Room<'_> {
     /// A box: see `Lay::block`.
     pub fn block(&mut self, lo: [i32; 3], hi: [i32; 3], shade: u8) {
         self.lay.block(lo, hi, shade);
+    }
+
+    /// A round post along `axis`: see `Lay::pole`.
+    pub fn pole(&mut self, lo: [i32; 3], hi: [i32; 3], axis: usize, shade: u8) {
+        self.lay.pole(lo, hi, axis, shade);
+    }
+
+    /// A round slab lying flat, filling `lo..hi` if its two sizes across
+    /// are equal (`Lay::disc`). An oval or one wider than a brick may be
+    /// long is an octagon (see [`octagon`]): a leg set in under a round
+    /// top is kept inside a circle, and under a long oval it would not be.
+    pub fn disc(&mut self, lo: [i32; 3], hi: [i32; 3], shade: u8) {
+        let (w, d) = (hi[0] - lo[0], hi[1] - lo[1]);
+        if w == d && w <= self.lay.longest {
+            self.lay.disc(lo, hi, shade);
+        } else {
+            octagon(self, lo, hi, shade);
+        }
     }
 
     /// A box that is a light in the game: the brick of it laid first
@@ -40,9 +66,9 @@ impl Room<'_> {
     }
 
     /// Whether a sloped piece `across` by `tall` in section may be laid:
-    /// sloped pieces are wanted, and a brick may be that long.
+    /// a brick may be that long.
     pub fn sloped(&self, across: i32, tall: i32) -> bool {
-        self.slopes && across >= 1 && tall >= 1 && across.max(tall) <= self.lay.longest
+        across >= 1 && tall >= 1 && across.max(tall) <= self.lay.longest
     }
 }
 
@@ -158,6 +184,8 @@ pub(super) fn leg(r: &mut Room, at: [i32; 2], s: i32, z: (i32, i32), kind: Leg, 
                 at += high;
             }
         }
+        // (a pole as thick as the square leg it stands for, so a table keeps its proportions whichever leg it has)
+        Leg::Round => r.pole([x, y, z.0], [x + s, y + s, z.1], 2, shade),
         _ => r.block([x, y, z.0], [x + s, y + s, z.1], shade),
     }
 }
@@ -183,15 +211,22 @@ pub(super) fn back(r: &mut Room, x: (i32, i32), y: i32, z: (i32, i32), kind: Bac
     let rail = (tall / 6).clamp(1, 3) + (heavy && tall >= 10) as i32;
     // (how far above the seat the lowest member is: a gap to sit back into)
     let gap = if tall >= 5 { (tall / 5).max(1) } else { 0 };
-    // upright members a cell wide with gaps between, as many as leave each gap a cell at least
+    // upright members a cell wide with gaps between, as many as leave each gap a cell at least,
+    // and the same from each side: an odd number of them across an even width cannot be, so one
+    // fewer there, and a lone one there two cells wide (the user, 2026-11-23: a bed's slatted
+    // headboard was lopsided at an odd width, its gaps' odd cells at one side)
     let uprights = |r: &mut Room, z: (i32, i32), most: i32| {
-        let n = ((wide - 1) / 2).clamp(1, most);
-        let gaps = shared(wide - n, n + 1, false);
+        let mut n = ((wide - 1) / 2).clamp(1, most);
+        let mut one = 1;
+        if n % 2 == 1 && wide % 2 == 0 {
+            if n > 1 { n -= 1 } else { one = 2.min(wide) }
+        }
+        let gaps = shared(wide - n * one, n + 1, false);
         let mut at = x.0;
         for gap in &gaps[..n as usize] {
             at += gap;
-            r.block([at, y, z.0], [at + 1, y + 1, z.1], shade);
-            at += 1;
+            r.block([at, y, z.0], [at + one, y + 1, z.1], shade);
+            at += one;
         }
     };
     match kind {
